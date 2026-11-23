@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { InfoModal } from "@/components/ui/info-modal";
 import { AccountingHelpContent } from "@/components/accounting/accounting-help-content";
 import { AddLedgerAccount } from "@/components/accounting/add-ledger-account";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PageShell } from "@/components/layout/page-shell";
 import {
   Calculator,
@@ -397,26 +398,23 @@ export default function AccountingPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
+                  <SearchableSelect
                     value={newFy}
-                    onChange={(e) => setNewFy(e.target.value)}
-                    className="h-10 rounded-xl border border-blue-300 bg-white px-3 text-sm"
+                    onChange={setNewFy}
                     disabled={fyBusy}
-                  >
-                    {FINANCIAL_YEARS.map((y) => {
+                    searchPlaceholder={t("accounting.ledgerSearch")}
+                    className="min-w-[14rem] rounded-xl border-blue-300"
+                    options={FINANCIAL_YEARS.map((y) => {
                       const row = data?.allFinancialYears?.find((f) => f.label === y);
                       const tag = row
                         ? ` · ${row.vouchers || 0} V / ${row.accounts || 0} A`
                         : "";
-                      return (
-                        <option key={y} value={y}>
-                          {y}
-                          {row?.isActive ? " ★" : ""}
-                          {tag}
-                        </option>
-                      );
+                      return {
+                        value: y,
+                        label: `${y}${row?.isActive ? " ★" : ""}${tag}`,
+                      };
                     })}
-                  </select>
+                  />
                   <Button
                     size="sm"
                     onClick={() => void setFinancialYear(newFy)}

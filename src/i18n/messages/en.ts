@@ -3572,6 +3572,7 @@ const en = {
     smallExpenses: "School Small Expenses (quick add)",
     pickBank: "— Select bank —",
     pickExpense: "— Select expense type —",
+    ledgerSearch: "Type to search…",
     customAccountPlaceholder: "e.g. Water Bill, HDFC Current A/c, Bus Diesel",
     customAccountHint:
       "Type any name — create a separate ledger for each small expense.",

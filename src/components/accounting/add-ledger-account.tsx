@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { InfoModal } from "@/components/ui/info-modal";
 import { Plus, Building2, Receipt, BookOpen } from "lucide-react";
 import {
@@ -107,11 +107,12 @@ export function AddLedgerAccount({ onAdded, size = "default" }: AddLedgerAccount
                 <Building2 className="h-3.5 w-3.5 text-blue-600" />
                 {t("accounting.indianBanks")}
               </p>
-              <Select
+              <SearchableSelect
                 value={form.groupType === "assets" ? form.template : ""}
-                onChange={(e) => applyTemplate(e.target.value, "assets")}
+                onChange={(value) => applyTemplate(value, "assets")}
                 options={bankOptions}
-                emptyLabel={t("accounting.pickBank")}
+                placeholder={t("accounting.pickBank")}
+                searchPlaceholder={t("accounting.ledgerSearch")}
               />
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
@@ -119,11 +120,12 @@ export function AddLedgerAccount({ onAdded, size = "default" }: AddLedgerAccount
                 <Receipt className="h-3.5 w-3.5 text-emerald-600" />
                 {t("accounting.smallExpenses")}
               </p>
-              <Select
+              <SearchableSelect
                 value={form.groupType === "expenses" ? form.template : ""}
-                onChange={(e) => applyTemplate(e.target.value, "expenses")}
+                onChange={(value) => applyTemplate(value, "expenses")}
                 options={expenseOptions}
-                emptyLabel={t("accounting.pickExpense")}
+                placeholder={t("accounting.pickExpense")}
+                searchPlaceholder={t("accounting.ledgerSearch")}
               />
             </div>
           </div>
@@ -136,11 +138,11 @@ export function AddLedgerAccount({ onAdded, size = "default" }: AddLedgerAccount
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="text-sm font-medium text-slate-700">{t("accounting.group")}</label>
-                <Select
+                <SearchableSelect
                   value={form.groupType}
-                  onChange={(e) => setForm({ ...form, groupType: e.target.value, template: "" })}
+                  onChange={(value) => setForm({ ...form, groupType: value, template: "" })}
                   options={groupOptions}
-                  emptyLabel=""
+                  searchPlaceholder={t("accounting.ledgerSearch")}
                 />
               </div>
               <div>

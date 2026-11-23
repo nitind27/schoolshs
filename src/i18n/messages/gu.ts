@@ -3537,6 +3537,7 @@ const gu: Messages = {
     smallExpenses: "શાળાની નાની ખર્ચ (ઝડપી ઉમેરો)",
     pickBank: "— બેંક પસંદ કરો —",
     pickExpense: "— ખર્ચ પ્રકાર પસંદ કરો —",
+    ledgerSearch: "લખીને શોધો…",
     customAccountPlaceholder: "દા.ત. પાણી બિલ, HDFC ચાલુ ખાતું",
     customAccountHint:
       "કોઈ પણ નામ લખી શકો — દરેક નાની ખર્ચ માટે અલગ લેજર બનાવો.",

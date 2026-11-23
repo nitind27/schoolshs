@@ -55,7 +55,7 @@ const SUFFIX_LATIN_VARIANTS: Record<string, string[]> = {
 
 /** Fixed Gujarati spellings for honorific / patronymic suffixes (not personal names) */
 const SUFFIX_GU_CANONICAL: Record<string, string> = {
-  bhai: "\u0AAD\u0ABE\u0AC0", // ભાઈ
+  bhai: "\u0AAD\u0ABE\u0A88", // ભાઈ
   ben: "\u0AAC\u0AC7\u0AA8", // બેન
   behn: "\u0AAC\u0AC7\u0AA8", // બેન
   bai: "\u0AAC\u0ABE\u0A88", // બાઈ

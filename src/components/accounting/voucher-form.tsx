@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
 import { Textarea } from "@/components/ui/textarea";
-import { Select } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { VOUCHER_TYPES, PAYMENT_MODES } from "@/lib/accounting";
 import { useT } from "@/i18n/locale-provider";
@@ -235,14 +235,14 @@ export function VoucherForm({
         <CardContent className="grid sm:grid-cols-2 gap-4">
           <div>
             <label className="text-sm font-medium">{t("accounting.voucherType")}</label>
-            <Select
+            <SearchableSelect
               value={form.voucherType}
-              onChange={(e) => setForm({ ...form, voucherType: e.target.value })}
+              onChange={(value) => setForm({ ...form, voucherType: value })}
               options={VOUCHER_TYPES.map((v) => ({
                 value: v.value,
                 label: voucherTypeLabel(v.value),
               }))}
-              hideEmptyOption
+              searchPlaceholder={t("accounting.ledgerSearch")}
               disabled={disabled}
             />
           </div>
@@ -265,11 +265,11 @@ export function VoucherForm({
           </div>
           <div>
             <label className="text-sm font-medium">{t("accounting.paymentMode")}</label>
-            <Select
+            <SearchableSelect
               value={form.paymentMode}
-              onChange={(e) => setForm({ ...form, paymentMode: e.target.value })}
+              onChange={(value) => setForm({ ...form, paymentMode: value })}
               options={paymentModeOptions}
-              hideEmptyOption
+              searchPlaceholder={t("accounting.ledgerSearch")}
               disabled={disabled}
             />
           </div>
@@ -345,14 +345,15 @@ export function VoucherForm({
           {lines.map((line, i) => (
             <div key={i} className="grid grid-cols-12 gap-2 items-end">
               <div className="col-span-5">
-                <Select
+                <SearchableSelect
                   value={line.accountId}
-                  onChange={(e) => updateLine(i, { accountId: e.target.value })}
+                  onChange={(value) => updateLine(i, { accountId: value })}
                   options={accounts.map((a) => ({
                     value: a.id,
                     label: `${a.code} — ${a.name}`,
                   }))}
-                  emptyLabel={t("accounting.selectAccount")}
+                  placeholder={t("accounting.selectAccount")}
+                  searchPlaceholder={t("accounting.ledgerSearch")}
                   disabled={disabled}
                 />
               </div>
