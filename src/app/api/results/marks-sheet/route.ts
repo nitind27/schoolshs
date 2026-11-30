@@ -130,13 +130,13 @@ export async function GET(request: NextRequest) {
         footer: {
           ...row.computed.footer,
           rank: row.rank,
-          result: row.computed.footer.result || (row.percentage && row.percentage >= 33 ? "પાસ" : ""),
+          result: row.computed.footer.result || "",
           percentage: row.percentage,
         },
         summaryCells: {
           ...row.computed.summaryCells,
           rank: row.rank,
-          result: row.computed.footer.result || (row.percentage && row.percentage >= 33 ? "પાસ" : ""),
+          result: row.computed.footer.result || "",
           percentage: row.percentage,
         },
       },

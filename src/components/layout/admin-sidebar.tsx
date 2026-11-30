@@ -19,8 +19,10 @@ import {
   FolderKanban,
   UserCog,
   KeyRound,
+  Languages,
   type LucideIcon,
 } from "lucide-react";
+
 import { SchoolLogo } from "@/components/brand/school-logo";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n/locale-provider";
@@ -60,6 +62,12 @@ const NAV_ITEMS: NavItem[] = [
     labelKey: "admin.navFormats",
     icon: FolderKanban,
     groupKey: "admin.navGroupSchools",
+  },
+  {
+    href: "/admin/tools/gujarati-unicode",
+    labelKey: "admin.navGujaratiUnicode",
+    icon: Languages,
+    groupKey: "admin.navGroupSystem",
   },
   {
     href: "/admin/admins",

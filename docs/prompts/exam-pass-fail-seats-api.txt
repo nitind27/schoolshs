@@ -10,7 +10,7 @@ Replace:
   CLASS  = classId
   EXAM   = examId (class Annual exam id)
   TERM   = term key: mid1 | mid2 | final | custom key from terms[]
-  STUDENT_TOKEN = student Bearer token
+  STUDENT_TOKEN = student Bearer tokenR
 
 All staff APIs (teacher / clerk / school_admin):
   Header: Authorization: Bearer TOKEN

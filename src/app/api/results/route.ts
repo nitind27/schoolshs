@@ -276,16 +276,14 @@ export async function POST(request: NextRequest) {
         include: { subject: true },
       });
 
-      const totals = computeStudentTotals(
-        savedResults.map((r) => ({
-          marksObtained: r.marksObtained,
-          achievementMarks: r.achievementMarks,
-          graceMarks: r.graceMarks,
-          maxMarks: r.subject.maxMarks,
-          isAbsent: r.isAbsent,
-        })),
-        examRules,
-      );
+      const subjectInputs = savedResults.map((r) => ({
+        marksObtained: r.marksObtained,
+        achievementMarks: r.achievementMarks,
+        graceMarks: r.graceMarks,
+        maxMarks: r.subject.maxMarks,
+        isAbsent: r.isAbsent,
+      }));
+      const totals = computeStudentTotals(subjectInputs, examRules);
 
       const existing = await prisma.reportCard.findFirst({ where: { studentId, examId } });
       const rcData = {
@@ -301,7 +299,12 @@ export async function POST(request: NextRequest) {
         totalMarks: totals.totalFinal,
         percentage: totals.percentage,
         grade: totals.grade,
-        result: computeResultStatus(totals.percentage, totals.totalGrace, examRules),
+        result: computeResultStatus(
+          totals.percentage,
+          totals.totalGrace,
+          examRules,
+          subjectInputs,
+        ),
         isPublished: exam.isPublished,
       };
       if (existing) await prisma.reportCard.update({ where: { id: existing.id }, data: rcData });
@@ -499,16 +502,14 @@ export async function POST(request: NextRequest) {
       const summaryRows: { studentId: string; percentage: number; totalFinal: number; totalGrace: number; data: Record<string, unknown> }[] = [];
 
       for (const [studentId, studentResults] of byStudent) {
-        const totals = computeStudentTotals(
-          studentResults.map((r) => ({
-            marksObtained: r.marksObtained,
-            achievementMarks: r.achievementMarks,
-            graceMarks: r.graceMarks,
-            maxMarks: r.subject.maxMarks,
-            isAbsent: r.isAbsent,
-          })),
-          examRules,
-        );
+        const subjectInputs = studentResults.map((r) => ({
+          marksObtained: r.marksObtained,
+          achievementMarks: r.achievementMarks,
+          graceMarks: r.graceMarks,
+          maxMarks: r.subject.maxMarks,
+          isAbsent: r.isAbsent,
+        }));
+        const totals = computeStudentTotals(subjectInputs, examRules);
         summaryRows.push({
           studentId,
           percentage: totals.percentage,
@@ -518,7 +519,12 @@ export async function POST(request: NextRequest) {
             totalMarks: totals.totalFinal,
             percentage: totals.percentage,
             grade: totals.grade,
-            result: computeResultStatus(totals.percentage, totals.totalGrace, examRules),
+            result: computeResultStatus(
+              totals.percentage,
+              totals.totalGrace,
+              examRules,
+              subjectInputs,
+            ),
           },
         });
       }

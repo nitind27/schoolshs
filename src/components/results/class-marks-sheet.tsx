@@ -273,6 +273,20 @@ function StudentInfoHeader({
           <td style={CELL}>
             {editable ? (
               <MarksInput
+                value={student.attendanceTotal}
+                onChange={(v) =>
+                  onMetaChange({
+                    attendanceTotal: v === "" ? null : Number(v),
+                  })
+                }
+              />
+            ) : (
+              displayValue(student.attendanceTotal)
+            )}
+          </td>
+          <td style={CELL}>
+            {editable ? (
+              <MarksInput
                 value={student.attendancePresent}
                 onChange={(v) =>
                   onMetaChange({
@@ -282,18 +296,6 @@ function StudentInfoHeader({
               />
             ) : (
               displayValue(student.attendancePresent)
-            )}
-          </td>
-          <td style={CELL}>
-            {editable ? (
-              <MarksInput
-                value={student.attendanceTotal}
-                onChange={(v) =>
-                  onMetaChange({ attendanceTotal: v === "" ? null : Number(v) })
-                }
-              />
-            ) : (
-              displayValue(student.attendanceTotal)
             )}
           </td>
         </tr>
@@ -347,7 +349,7 @@ function StudentFooter({
               fontWeight: 600,
             }}
           >
-            {isFail ? null : `રેંક :- ${rank ?? ""}`}
+            {isFail ? null : `રેન્ક :- ${rank ?? ""}`}
           </td>
         </tr>
       </tbody>

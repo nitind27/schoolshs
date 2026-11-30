@@ -1,6 +1,5 @@
 "use client";
 
-import { PageLoader } from "@/components/ui/loader";
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -30,6 +29,7 @@ import {
 import { CERTIFICATE_PACK_BRANDS } from "@/lib/certificates/school-brand";
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
 import { usePragatiLayout } from "@/components/results/pragati-layout-editor";
+import { SONGADH_HS_SCHOOL_CODE } from "@/lib/results/exam-terms";
 
 type PrintCard = ResultCardData & {
   hasMarks?: boolean;
@@ -51,6 +51,10 @@ function PrintInner() {
     useState<HigherSecondaryTermPrintData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [orientation, setOrientation] = useState<"portrait" | "landscape">(
+    "landscape",
+  );
+  const [orientationTouched, setOrientationTouched] = useState(false);
 
   const isParticular = mode === "particular" && !!studentId;
   const isAll = mode === "all" || (!studentId && mode !== "particular");
@@ -61,6 +65,20 @@ function PrintInner() {
 
   useEffect(() => {
     if (!examId && !classId) return;
+    if (!featuresReady) return;
+
+    const loadTermPrint = async (resolvedClassId: string, term: string) => {
+      const response = await fetch(
+        `/api/results/term-marks?classId=${encodeURIComponent(resolvedClassId)}&term=${encodeURIComponent(term)}`,
+        { cache: "no-store" },
+      );
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || "Failed to load term result");
+      }
+      setCards([]);
+      setTermPrintData(payload as HigherSecondaryTermPrintData);
+    };
 
     const loadPrint = async (resolvedExamId: string) => {
       const q = new URLSearchParams({ examId: resolvedExamId });
@@ -74,6 +92,34 @@ function PrintInner() {
       const code = String(d.school?.code || d.school?.udiseCode || "").trim();
       if (code) setSchoolCode(code);
 
+      const std = String(d.exam?.standard || "").replace(/^0+/, "");
+      const resolvedClassId =
+        classId ||
+        (d.cards?.[0]?.student as { classId?: string } | undefined)?.classId ||
+        "";
+
+      // Std 11–12 mid-term 3-up cards (Songadh physical format + other HS)
+      if (!termKey && (std === "11" || std === "12")) {
+        let meta = d.exam?.termMeta;
+        if (typeof meta === "string") {
+          try {
+            meta = JSON.parse(meta);
+          } catch {
+            meta = null;
+          }
+        }
+        const firstComp = Array.isArray(meta?.terms)
+          ? meta.terms.find(
+              (item: { role?: string; key?: string }) =>
+                item?.role === "component",
+            )
+          : null;
+        if (resolvedClassId && firstComp?.key) {
+          await loadTermPrint(resolvedClassId, firstComp.key);
+          return;
+        }
+      }
+
       const mapped: PrintCard[] = (d.cards || []).map((c: PrintCard) => ({
         student: c.student,
         exam: d.exam,
@@ -82,6 +128,7 @@ function PrintInner() {
         totals: c.totals,
         hasMarks: c.hasMarks,
       }));
+      setTermPrintData(null);
       setCards(mapped);
     };
 
@@ -91,16 +138,8 @@ function PrintInner() {
       void (async () => {
         try {
           if (termKey && classId) {
-            const response = await fetch(
-              `/api/results/term-marks?classId=${encodeURIComponent(classId)}&term=${encodeURIComponent(termKey)}`,
-              { cache: "no-store" },
-            );
-            const payload = await response.json();
-            if (!response.ok) {
-              throw new Error(payload.error || "Failed to load term result");
-            }
-            setCards([]);
-            setTermPrintData(payload as HigherSecondaryTermPrintData);
+            await loadTermPrint(classId, termKey);
+            if (featureCode) setSchoolCode(featureCode);
             return;
           }
 
@@ -124,7 +163,17 @@ function PrintInner() {
       })();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [examId, studentId, classId, termKey, mode, isParticular, t]);
+  }, [
+    examId,
+    studentId,
+    classId,
+    termKey,
+    mode,
+    isParticular,
+    t,
+    featuresReady,
+    featureCode,
+  ]);
 
   const printCards = isParticular
     ? cards.filter((c) => (c.student as { id?: string }).id === studentId)
@@ -133,6 +182,7 @@ function PrintInner() {
   const printStandard =
     printCards[0]?.student.standard ||
     (printCards[0]?.exam as { standard?: string } | undefined)?.standard ||
+    termPrintData?.class.standard ||
     "";
 
   const usePragatiPatrak =
@@ -175,11 +225,26 @@ function PrintInner() {
     !usePragatiPatrak &&
     printCards.length > 0 &&
     printCards.every((card) => String(card.student.standard || "") === "9");
+
   const isHigherSecondaryTermPrint = Boolean(
     visibleTermData &&
-      ["11", "12"].includes(String(visibleTermData.class.standard)) &&
-      visibleTermData.term.role === "component",
+      ["11", "12"].includes(
+        String(visibleTermData.class.standard || "").replace(/^0+/, ""),
+      ) &&
+      (visibleTermData.term.role === "component" ||
+        effectiveSchoolCode === SONGADH_HS_SCHOOL_CODE),
   );
+
+  const defaultLandscape =
+    isHigherSecondaryTermPrint || isStandard9Print;
+
+  useEffect(() => {
+    if (orientationTouched || loading) return;
+    setOrientation(defaultLandscape ? "landscape" : "portrait");
+  }, [defaultLandscape, orientationTouched, loading]);
+
+  const useLandscape = orientation === "landscape";
+
   const canPrint = visibleTermData
     ? isHigherSecondaryTermPrint && visibleTermData.students.length > 0
     : printCards.length > 0;
@@ -234,15 +299,58 @@ function PrintInner() {
     <CertificatePrintShell
       title={pageTitle}
       canPrint={canPrint}
-      landscape={isStandard9Print || isHigherSecondaryTermPrint}
+      landscape={useLandscape}
       printMargin={
-        usePragatiPatrak
+        usePragatiPatrak || isHigherSecondaryTermPrint
           ? "0"
-          : isStandard9Print || isHigherSecondaryTermPrint
+          : useLandscape
             ? "5mm"
             : undefined
       }
     >
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div>
+          <p className="text-sm font-semibold text-slate-800">
+            {t("results.printOrientation")}
+          </p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {useLandscape
+              ? t("results.printOrientationHintLandscape")
+              : t("results.printOrientationHintPortrait")}
+          </p>
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setOrientationTouched(true);
+              setOrientation("portrait");
+            }}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              orientation === "portrait"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "text-slate-600 hover:bg-white"
+            }`}
+          >
+            {t("results.printPortrait")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOrientationTouched(true);
+              setOrientation("landscape");
+            }}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              orientation === "landscape"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "text-slate-600 hover:bg-white"
+            }`}
+          >
+            {t("results.printLandscape")}
+          </button>
+        </div>
+      </div>
+
       {!visibleTermData && isAll && printCards.length > 1 && (
         <div className="no-print mb-4 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
           <strong>
@@ -254,7 +362,28 @@ function PrintInner() {
         </div>
       )}
 
+      {visibleTermData && isAll && visibleTermData.students.length > 1 && (
+        <div className="no-print mb-4 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
+          <strong>
+            {t("results.printAllHint", {
+              count: visibleTermData.students.length,
+            })}
+          </strong>
+          <p className="text-xs mt-1 text-pink-700">
+            {useLandscape
+              ? t("results.printOrientationHintLandscape")
+              : t("results.printOrientationHintPortrait")}
+          </p>
+        </div>
+      )}
+
       {!visibleTermData && isParticular && printCards.length === 1 && (
+        <div className="no-print mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          {t("results.printParticularHint", { name: studentName })}
+        </div>
+      )}
+
+      {visibleTermData && isParticular && visibleTermData.students.length === 1 && (
         <div className="no-print mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
           {t("results.printParticularHint", { name: studentName })}
         </div>
@@ -274,8 +403,15 @@ function PrintInner() {
           )}
         </div>
       ) : visibleTermData && isHigherSecondaryTermPrint ? (
-        <div className="result-print-bundle result-print-bundle-hs-mid">
-          <HigherSecondaryMidResultCards data={visibleTermData} />
+        <div
+          className={`result-print-bundle result-print-bundle-hs-mid ${
+            useLandscape ? "hs-mid-bundle-landscape" : "hs-mid-bundle-portrait"
+          }`}
+        >
+          <HigherSecondaryMidResultCards
+            data={visibleTermData}
+            orientation={orientation}
+          />
         </div>
       ) : usePragatiPatrak ? (
         <>
@@ -286,9 +422,13 @@ function PrintInner() {
           )}
           {usePragatiPatrak && isPragatiResultStandard(printStandard) ? (
             <p className="no-print mb-3 text-xs text-slate-500">
-              પરિણામ (પ્રગતિપત્રક) · ધોરણ 1–8 · A4 Portrait · Scale 100% · Fit to page OFF
+              પરિણામ (પ્રગતિપત્રક) · ધોરણ 1–8 · A4 Portrait · Scale 100% · Fit to
+              page OFF
               {" · "}
-              <Link href={`/results/exam-report/print?examId=${examId}&classId=${classId}${studentId ? `&studentId=${studentId}&mode=particular` : "&mode=all"}`} className="text-blue-600 underline">
+              <Link
+                href={`/results/exam-report/print?examId=${examId}&classId=${classId}${studentId ? `&studentId=${studentId}&mode=particular` : "&mode=all"}`}
+                className="text-blue-600 underline"
+              >
                 પરીક્ષા અહેવાલ (અલગ)
               </Link>
             </p>
@@ -323,6 +463,19 @@ function PrintInner() {
       )}
 
       <style jsx global>{`
+        .result-print-bundle-hs-mid {
+          max-width: 100%;
+          margin: 0 auto;
+          overflow-x: auto;
+          background: #e8ecf0;
+          padding: 12px 0;
+        }
+        .hs-mid-bundle-landscape {
+          width: 297mm;
+        }
+        .hs-mid-bundle-portrait {
+          width: 210mm;
+        }
         @media print {
           main.shell-main,
           main.shell-main > div,
@@ -342,6 +495,20 @@ function PrintInner() {
             margin: 0 !important;
             padding: 0 !important;
             width: 100% !important;
+          }
+          .print-area:has(.result-print-bundle-hs-mid),
+          .result-print-bundle-hs-mid {
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #fff !important;
+            overflow: visible !important;
+          }
+          .hs-mid-bundle-landscape {
+            width: 297mm !important;
+          }
+          .hs-mid-bundle-portrait {
+            width: 210mm !important;
           }
           .result-print-bundle-pragati,
           .result-print-bundle-pragati .pp-sheet {
@@ -375,9 +542,6 @@ function PrintInner() {
           .result-front {
             page-break-after: always;
           }
-          .result-back {
-            page-break-after: always;
-          }
         }
       `}</style>
     </CertificatePrintShell>
@@ -386,7 +550,7 @@ function PrintInner() {
 
 export default function ResultsPrintPage() {
   return (
-    <Suspense fallback={<PageLoader />}>
+    <Suspense>
       <PrintInner />
     </Suspense>
   );

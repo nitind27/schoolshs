@@ -15,6 +15,9 @@ import {
   filterMarksSheetExamRowsForSchool,
   upperPrimaryResultTermMeta,
   isReplaceableUpperPrimaryMeta,
+  songadhHs1112TermMeta,
+  isReplaceableSongadhHsMeta,
+  SONGADH_HS_SCHOOL_CODE,
 } from "@/lib/results/exam-terms";
 import { resultSessionName } from "@/lib/results/config";
 
@@ -259,7 +262,19 @@ export async function getClassMarksSheetConfig(
     return getMarksSheetConfig(standard || "10", stream, schoolCode);
   }
 
-  return classSubjectsToMarksSheetConfig(subjects);
+  const config = classSubjectsToMarksSheetConfig(subjects);
+  // Defense: never expose Computer on HS 11–12 sheets even if leftover in DB
+  if (!standardAllowsComputerSubject(standard)) {
+    return {
+      ...config,
+      subjects: config.subjects.filter(
+        (s) =>
+          s.code.toUpperCase() !== "COMP" &&
+          !/કોમ્પ્યુટર|કમ્પ્યુટર|computer|ict/i.test(s.name),
+      ),
+    };
+  }
+  return config;
 }
 
 function foldSubjectName(value: string) {
@@ -292,13 +307,38 @@ function subjectNamesMatch(def: MarksSheetSubjectDef, name: string, code: string
 }
 
 /**
+ * Computer is part of secondary (9–10) and Songadh upper-primary (6–8).
+ * Higher secondary Arts/Commerce (11–12) does not offer Computer.
+ */
+export function standardAllowsComputerSubject(standard?: string | null): boolean {
+  const std = String(standard || "")
+    .trim()
+    .replace(/^0+/, "")
+    .toLowerCase();
+  if (!std) return true;
+  if (std === "11" || std === "12") return false;
+  return true;
+}
+
+/**
  * When a Computer-only exam is applied, ensure the class has COMP as a
  * numeric subject so paper/internal marks can be entered separately.
+ * No-op for standards 11–12 (HS Arts/Commerce).
  */
 export async function ensureComputerSubjectNumeric(
   classId: string,
-  options?: { maxMarks?: number },
+  options?: { maxMarks?: number; standard?: string | null },
 ): Promise<boolean> {
+  let standard = options?.standard ?? null;
+  if (standard == null) {
+    const cls = await prisma.schoolClass.findUnique({
+      where: { id: classId },
+      select: { standard: true },
+    });
+    standard = cls?.standard ?? null;
+  }
+  if (!standardAllowsComputerSubject(standard)) return false;
+
   const maxMarks = Math.max(1, Number(options?.maxMarks) || 100);
   const existing = await listClassSubjects(classId);
   const found =
@@ -343,6 +383,33 @@ export async function ensureComputerSubjectNumeric(
   }
 
   return false;
+}
+
+/** Remove exam subjects that are not in the active class sheet (used for HS cleanup). */
+export async function pruneExamSubjectsNotInConfig(
+  examId: string,
+  configSubjects: MarksSheetSubjectDef[],
+) {
+  const keepCodes = new Set(
+    configSubjects.map((s) => s.code.trim().toUpperCase()).filter(Boolean),
+  );
+  const keepNames = new Set(configSubjects.map((s) => s.name.trim()).filter(Boolean));
+  const existing = await prisma.examSubject.findMany({ where: { examId } });
+  const toRemove = existing.filter((s) => {
+    const code = String(s.code || "").trim().toUpperCase();
+    const name = String(s.name || "").trim();
+    if (code && keepCodes.has(code)) return false;
+    if (name && keepNames.has(name)) return false;
+    // Always drop Computer on prune
+    if (code === "COMP" || /કોમ્પ્યુટર|કમ્પ્યુટર|computer|ict/i.test(name)) return true;
+    // Drop stock Arts extras that don't belong on this class sheet
+    return true;
+  });
+  for (const sub of toRemove) {
+    await prisma.examResult.deleteMany({ where: { subjectId: sub.id } });
+    await prisma.examSubject.delete({ where: { id: sub.id } });
+  }
+  return toRemove.length;
 }
 
 export async function syncExamSubjects(
@@ -411,8 +478,10 @@ export async function ensureClassExam(
   schoolClass: SchoolClassRef,
   options?: { reopeningDate?: string | null },
 ) {
-  // COMP is a normal numeric subject (paper + internal), not a separate exam
-  await ensureComputerSubjectNumeric(schoolClass.id);
+  // COMP only for secondary / upper-primary — never force onto 11–12
+  await ensureComputerSubjectNumeric(schoolClass.id, {
+    standard: schoolClass.standard,
+  });
 
   const sheetConfig = await getClassMarksSheetConfig(
     schoolClass.id,
@@ -425,11 +494,16 @@ export async function ensureClassExam(
     where: { id: schoolId },
     select: { code: true, udiseCode: true },
   });
-  const upperPrimaryResult =
-    school?.code === "24261004404" || school?.udiseCode === "24261004404";
+  const schoolCode = (school?.code || school?.udiseCode || "").trim();
+  const upperPrimaryResult = schoolCode === "24261004404";
+  const songadhHs1112 =
+    schoolCode === SONGADH_HS_SCHOOL_CODE &&
+    ["11", "12"].includes(String(schoolClass.standard || "").replace(/^0+/, ""));
   const starterMeta = upperPrimaryResult
     ? upperPrimaryResultTermMeta()
-    : defaultExamTermMeta(2);
+    : songadhHs1112
+      ? songadhHs1112TermMeta()
+      : defaultExamTermMeta(2);
 
   let exam = await prisma.exam.findFirst({
     where: {
@@ -469,6 +543,10 @@ export async function ensureClassExam(
     });
   } else {
     await syncExamSubjects(exam.id, sheetConfig.subjects);
+    // Drop Computer (and other orphans) from HS exams so totals/% stay correct
+    if (!standardAllowsComputerSubject(schoolClass.standard)) {
+      await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
+    }
     exam = await prisma.exam.findFirst({
       where: { id: exam.id },
       include: { subjects: { orderBy: { sortOrder: "asc" } } },
@@ -491,13 +569,57 @@ export async function ensureClassExam(
     }
   }
 
+  if (songadhHs1112 && exam) {
+    const currentMeta = parseExamTermMeta(exam.termMeta);
+    if (isReplaceableSongadhHsMeta(currentMeta)) {
+      const entered = await prisma.examResult.count({ where: { examId: exam.id } });
+      if (entered === 0) {
+        await prisma.exam.update({
+          where: { id: exam.id },
+          data: { termMeta: serializeExamTermMeta(songadhHs1112TermMeta()) },
+        });
+        exam = await prisma.exam.findFirst({
+          where: { id: exam.id },
+          include: { subjects: { orderBy: { sortOrder: "asc" } } },
+        });
+      }
+    } else {
+      // Keep existing mid keys; ensure annual has આંતરિક 20 for the physical sheet
+      const fin = currentMeta.terms.find((t) => t.role === "final");
+      if (fin && (fin.internalMax ?? 0) <= 0) {
+        const patched = {
+          ...currentMeta,
+          terms: currentMeta.terms.map((t) =>
+            t.role === "final"
+              ? {
+                  ...t,
+                  internalMax: 20,
+                  totalMax: (Number(t.maxMarks) || 80) + 20,
+                  marksDisplay: "split" as const,
+                  labelGu: "વાર્ષિક",
+                  labelEn: t.labelEn || "Annual Exam",
+                }
+              : t,
+          ),
+        };
+        await prisma.exam.update({
+          where: { id: exam.id },
+          data: { termMeta: serializeExamTermMeta(patched) },
+        });
+        exam = await prisma.exam.findFirst({
+          where: { id: exam.id },
+          include: { subjects: { orderBy: { sortOrder: "asc" } } },
+        });
+      }
+    }
+  }
+
   if (!exam) throw new Error("Failed to ensure class exam");
 
   const meta = parseExamTermMeta(exam.termMeta);
-  const schoolCode = (school?.code || school?.udiseCode || "").trim() || null;
   const sheetWithTerms = filterMarksSheetExamRowsForSchool(
     applyTermMetaToSheetConfig(sheetConfig, meta),
-    { schoolCode, standard: schoolClass.standard },
+    { schoolCode: schoolCode || null, standard: schoolClass.standard },
   );
 
   return { exam, sheetConfig: sheetWithTerms };

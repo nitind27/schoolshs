@@ -1,6 +1,7 @@
 import { ANNUAL_RESULT_TOTAL_MARKS } from "./config";
 import {
   DEFAULT_EXAM_RULES,
+  allSubjectsPassing,
   gradeFromPercent,
   isPassingPercent,
   type ExamRules,
@@ -40,12 +41,28 @@ export function computeStudentTotals(
   };
 }
 
+/**
+ * Pass only if every subject has ≥33/100 (33% of that subject's max).
+ * One subject below 33 → નાપાસ, even if overall % is high.
+ */
 export function computeResultStatus(
   percentage: number,
   totalGrace: number,
   rules: ExamRules = DEFAULT_EXAM_RULES,
+  subjects?: SubjectMarkInput[],
 ): string {
-  if (!isPassingPercent(percentage, rules)) return "નાપાસ થાય છે";
+  if (subjects && subjects.length > 0) {
+    const rows = subjects
+      .filter((m) => Number(m.maxMarks) > 0)
+      .map((m) => ({
+        obtained: subjectFinalMarks(m),
+        maxMarks: Number(m.maxMarks) || 0,
+        isAbsent: Boolean(m.isAbsent),
+      }));
+    if (!allSubjectsPassing(rows, rules)) return "નાપાસ થાય છે";
+  } else if (!isPassingPercent(percentage, rules)) {
+    return "નાપાસ થાય છે";
+  }
   if (totalGrace > 0) return "ઉપર ચઢાવવામાં આવે છે";
   return "પાસ થાય છે";
 }
