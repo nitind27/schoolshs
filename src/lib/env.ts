@@ -61,7 +61,8 @@ export function getMysqlConfig(): MysqlConnectionConfig {
     );
   }
   const isProd = process.env.NODE_ENV === "production";
-  const connectionLimit = Number(read("DB_CONNECTION_LIMIT") || (isProd ? "8" : "12"));
+  // Shared hosts (Hostinger) count connection *opens* per hour — prefer a small pool.
+  const connectionLimit = Number(read("DB_CONNECTION_LIMIT") || (isProd ? "5" : "3"));
   // minimumIdle=0 breaks mariadb pool (0 < 0 → no connections created)
   const minimumIdle = Math.max(1, Math.min(Number(read("DB_MINIMUM_IDLE") ?? "1"), connectionLimit));
   return {
@@ -69,7 +70,8 @@ export function getMysqlConfig(): MysqlConnectionConfig {
     connectionLimit,
     connectTimeout: Number(read("DB_CONNECT_TIMEOUT") || "30000"),
     acquireTimeout: Number(read("DB_ACQUIRE_TIMEOUT") || "30000"),
-    idleTimeout: Number(read("DB_IDLE_TIMEOUT") || "120"),
+    // Default 30m idle — closing every 2m was exhausting max_connections_per_hour.
+    idleTimeout: Number(read("DB_IDLE_TIMEOUT") || "1800"),
     minimumIdle,
     resetAfterUse: read("DB_RESET_AFTER_USE") !== "false",
     keepAliveDelay: Number(read("DB_KEEP_ALIVE_DELAY") || "10000"),

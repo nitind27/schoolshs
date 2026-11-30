@@ -76,9 +76,11 @@ export function getPrisma(): PrismaClient {
   if (cached && isClientFresh(cached) && globalForPrisma.prismaSchemaVersion === SCHEMA_VERSION) {
     return cached;
   }
-  // Do not disconnect the previous client during dev HMR. Requests already
-  // using its pool would otherwise fail with "pool is ending". The old module
-  // instance is reclaimed with the dev process; schema bumps are rare.
+  // Drop the old pool so HMR / schema bumps do not leave zombie connections
+  // that keep opening sockets against Hostinger's max_connections_per_hour.
+  if (cached) {
+    void cached.$disconnect().catch(() => undefined);
+  }
   const client = createPrismaClient();
   globalForPrisma.prisma = client;
   globalForPrisma.prismaSchemaVersion = SCHEMA_VERSION;
