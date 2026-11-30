@@ -36,6 +36,9 @@ function MonthlyAttendanceContent() {
   const [admissions, setAdmissions] = useState<AdmissionReportRow[]>([]);
   const [leavers, setLeavers] = useState<LeaverReportRow[]>([]);
   const [patrakFonts, setPatrakFonts] = useState<Record<PatrakFontKey, number>>(() => defaultPatrakFonts());
+  const onPatrakFontsChange = useCallback((next: Record<PatrakFontKey, number>) => {
+    setPatrakFonts(next);
+  }, []);
 
   const showPreview = useCallback(() => setSource("preview"), []);
 
@@ -85,7 +88,7 @@ function MonthlyAttendanceContent() {
     >
       <CertificateFilters value={filters} onChange={setFilters} onLoad={load} showMonth />
       <div className="no-print mb-3">
-        <PatrakFontEditor fonts={patrakFonts} onChange={setPatrakFonts} />
+        <PatrakFontEditor fonts={patrakFonts} onChange={onPatrakFontsChange} />
       </div>
       {loadError ? (
         <p className="no-print text-center text-sm text-red-700">{loadError}</p>
