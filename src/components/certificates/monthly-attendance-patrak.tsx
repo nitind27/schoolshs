@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { DayColumn } from "@/lib/attendance-day-columns";
 import { useT } from "@/i18n/locale-provider";
 import { toGujaratiDigits } from "@/lib/certificates/gujarati-date";
@@ -14,6 +14,11 @@ import {
   type MonthlyPatrakData,
   type PatrakMovementRow,
 } from "@/lib/certificates/types";
+import {
+  defaultPatrakFonts,
+  patrakFontCssVars,
+  type PatrakFontKey,
+} from "@/lib/certificates/patrak-fonts";
 
 const INK = "#1a5f7a";
 const FONT = '"Noto Sans Gujarati", "Noto Sans", Arial, sans-serif';
@@ -791,12 +796,16 @@ export function MonthlyAttendancePatrakView({
   registerRows = [],
   admissions = [],
   leavers = [],
+  fonts,
 }: {
   data: MonthlyPatrakData;
   registerRows?: ClassRegisterRow[];
   admissions?: AdmissionReportRow[];
   leavers?: LeaverReportRow[];
+  fonts?: Record<PatrakFontKey, number>;
 }) {
+  const resolvedFonts = fonts || defaultPatrakFonts();
+  const fontVars = patrakFontCssVars(resolvedFonts);
   const monthName = GUJARATI_MONTHS[parseInt(data.month, 10) - 1] || data.month;
   const yearShort = data.year.slice(-2);
   const cls = data.classification;
@@ -809,6 +818,16 @@ export function MonthlyAttendancePatrakView({
   const [dayDraft, setDayDraft] = useState<Record<string, string>>({});
   const [daySaving, setDaySaving] = useState(false);
   const [dayNote, setDayNote] = useState("");
+  const [monthDayCount, setMonthDayCount] = useState(31);
+  const [manualDay, setManualDay] = useState("");
+  const [manualName, setManualName] = useState("");
+
+  const applyDayColumns = (columns: DayColumn[]) => {
+    setDayColumns(columns);
+    const next: Record<string, string> = {};
+    for (const column of columns) next[column.date] = column.message;
+    setDayDraft(next);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -818,11 +837,10 @@ export function MonthlyAttendancePatrakView({
       .then((response) => (response.ok ? response.json() : null))
       .then((json) => {
         if (cancelled || !json?.columns) return;
-        const columns = json.columns as DayColumn[];
-        setDayColumns(columns);
-        const next: Record<string, string> = {};
-        for (const column of columns) next[column.date] = column.message;
-        setDayDraft(next);
+        applyDayColumns(json.columns as DayColumn[]);
+        if (typeof json.daysInMonth === "number") setMonthDayCount(json.daysInMonth);
+        setManualDay("");
+        setManualName("");
         setDayNote("");
       })
       .catch(() => {});
@@ -847,23 +865,77 @@ export function MonthlyAttendancePatrakView({
       const response = await fetch("/api/attendance/day-notes", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ month: data.month, year: data.year, notes: dayDraft }),
+        body: JSON.stringify({ action: "save", month: data.month, year: data.year, notes: dayDraft }),
       });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(typeof json.error === "string" ? json.error : t("certificates.dayNotesFailed"));
-      if (Array.isArray(json.columns)) {
-        const columns = json.columns as DayColumn[];
-        setDayColumns(columns);
-        const next: Record<string, string> = {};
-        for (const column of columns) next[column.date] = column.message;
-        setDayDraft(next);
-      }
+      if (Array.isArray(json.columns)) applyDayColumns(json.columns as DayColumn[]);
       setDayNote(t("certificates.dayNotesSaved"));
     } catch (error) {
       setDayNote(error instanceof Error ? error.message : t("certificates.dayNotesFailed"));
     } finally {
       setDaySaving(false);
     }
+  };
+
+  const addManualHoliday = async () => {
+    setDaySaving(true);
+    setDayNote("");
+    try {
+      const response = await fetch("/api/attendance/day-notes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add",
+          month: data.month,
+          year: data.year,
+          day: Number(manualDay),
+          name: manualName,
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof json.error === "string" ? json.error : t("certificates.dayNotesAddFailed"));
+      if (Array.isArray(json.columns)) applyDayColumns(json.columns as DayColumn[]);
+      setManualDay("");
+      setManualName("");
+      setDayNote(t("certificates.dayNotesAdded"));
+    } catch (error) {
+      setDayNote(error instanceof Error ? error.message : t("certificates.dayNotesAddFailed"));
+    } finally {
+      setDaySaving(false);
+    }
+  };
+
+  const removeDayColumn = async (column: DayColumn) => {
+    setDaySaving(true);
+    setDayNote("");
+    try {
+      const response = await fetch("/api/attendance/day-notes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "remove",
+          month: data.month,
+          year: data.year,
+          date: column.date,
+          holidayId: column.holidayId,
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof json.error === "string" ? json.error : t("certificates.dayNotesRemoveFailed"));
+      if (Array.isArray(json.columns)) applyDayColumns(json.columns as DayColumn[]);
+      setDayNote(t("certificates.dayNotesRemoved"));
+    } catch (error) {
+      setDayNote(error instanceof Error ? error.message : t("certificates.dayNotesRemoveFailed"));
+    } finally {
+      setDaySaving(false);
+    }
+  };
+
+  const kindLabel = (kind: DayColumn["kind"]) => {
+    if (kind === "holiday") return t("certificates.dayNotesHoliday");
+    if (kind === "manual") return t("certificates.dayNotesManual");
+    return t("certificates.dayNotesSunday");
   };
 
   const computerNoKey = `patrak-computer-no-${data.standard}-${data.section}`;
@@ -877,39 +949,91 @@ export function MonthlyAttendancePatrakView({
   }, [computerNo, computerNoKey]);
 
   return (
-    <div className="patrak-root">
-      {dayColumns.length > 0 ? (
-        <div className="patrak-day-notes no-print">
-          <div className="patrak-day-notes-head">
-            <div>
-              <strong>{t("certificates.dayNotesTitle")}</strong>
-              <p>{t("certificates.dayNotesHint")}</p>
-            </div>
-            <button type="button" onClick={() => void saveDayNotes()} disabled={daySaving}>
-              {daySaving ? t("common.saving") : t("certificates.dayNotesSave")}
+    <div className="patrak-root" style={fontVars as CSSProperties}>
+      <div className="patrak-day-notes no-print">
+        <div className="patrak-day-notes-head">
+          <div>
+            <strong>{t("certificates.dayNotesTitle")}</strong>
+            <p>{t("certificates.dayNotesHint")}</p>
+          </div>
+          <button type="button" onClick={() => void saveDayNotes()} disabled={daySaving}>
+            {daySaving ? t("common.saving") : t("certificates.dayNotesSave")}
+          </button>
+        </div>
+
+        <div className="patrak-day-notes-add">
+          <strong>{t("certificates.dayNotesAddTitle")}</strong>
+          <div className="patrak-day-notes-add-row">
+            <label>
+              <span>{t("certificates.dayNotesPickDay")}</span>
+              <select value={manualDay} onChange={(e) => setManualDay(e.target.value)}>
+                <option value="">{t("common.select")}</option>
+                {Array.from({ length: monthDayCount }, (_, i) => i + 1).map((day) => (
+                  <option key={day} value={String(day)}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="patrak-day-notes-add-name">
+              <span>{t("certificates.dayNotesHolidayName")}</span>
+              <input
+                value={manualName}
+                maxLength={40}
+                placeholder={t("certificates.dayNotesHolidayPlaceholder")}
+                onChange={(e) => setManualName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void addManualHoliday();
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void addManualHoliday()}
+              disabled={daySaving || !manualDay || !manualName.trim()}
+            >
+              {t("certificates.dayNotesAdd")}
             </button>
           </div>
+        </div>
+
+        {dayColumns.length > 0 ? (
           <div className="patrak-day-notes-grid">
             {dayColumns.map((column) => (
-              <label key={column.date}>
-                <span>
-                  {column.date.slice(8)}
-                  <em>{column.kind === "holiday" ? t("certificates.dayNotesHoliday") : t("certificates.dayNotesSunday")}</em>
-                </span>
-                <input
-                  value={dayDraft[column.date] ?? column.message}
-                  maxLength={40}
-                  placeholder={column.title}
-                  onChange={(event) =>
-                    setDayDraft((prev) => ({ ...prev, [column.date]: event.target.value }))
-                  }
-                />
-              </label>
+              <div key={column.date} className="patrak-day-notes-item">
+                <label>
+                  <span>
+                    {column.date.slice(8)}
+                    <em>{kindLabel(column.kind)}</em>
+                  </span>
+                  <input
+                    value={dayDraft[column.date] ?? column.message}
+                    maxLength={40}
+                    placeholder={column.title}
+                    onChange={(event) =>
+                      setDayDraft((prev) => ({ ...prev, [column.date]: event.target.value }))
+                    }
+                  />
+                </label>
+                {column.removable ? (
+                  <button
+                    type="button"
+                    className="patrak-day-notes-remove"
+                    onClick={() => void removeDayColumn(column)}
+                    disabled={daySaving}
+                    title={t("certificates.dayNotesRemove")}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
             ))}
           </div>
-          {dayNote ? <p className="patrak-day-notes-status">{dayNote}</p> : null}
-        </div>
-      ) : null}
+        ) : (
+          <p className="patrak-day-notes-empty">{t("certificates.dayNotesEmpty")}</p>
+        )}
+        {dayNote ? <p className="patrak-day-notes-status">{dayNote}</p> : null}
+      </div>
 
       <p className="patrak-print-hint no-print">
         સ્ક્રીન પર જોડેલું દેખાય છે. Print: <strong>Legal 8.5×14 in · Portrait</strong> —
@@ -1224,7 +1348,7 @@ export function MonthlyAttendancePatrakView({
         }
         .patrak-root .patrak-title {
           text-align: center;
-          font-size: 14pt;
+          font-size: var(--patrak-fs-title, 14pt);
           font-weight: 700;
           margin: 0 0 2.5mm;
           letter-spacing: 0.03em;
@@ -1250,7 +1374,7 @@ export function MonthlyAttendancePatrakView({
         }
         .patrak-root .patrak-head + .patrak-move { margin-top: 0; }
         .patrak-root .patrak-head-school {
-          font-size: 19pt;
+          font-size: var(--patrak-fs-school, 19pt);
           font-weight: 800;
           letter-spacing: 0.02em;
           line-height: 1.2;
@@ -1280,7 +1404,7 @@ export function MonthlyAttendancePatrakView({
           padding: 0;
         }
         .patrak-root .patrak-head .patrak-title {
-          font-size: 16pt;
+          font-size: var(--patrak-fs-title, 16pt);
           font-weight: 800;
           margin: 0.5mm 0 2mm;
         }
@@ -1618,7 +1742,7 @@ export function MonthlyAttendancePatrakView({
         /* Gujarati matras sit above/below the line box: keep generous line-height and never clip the text box itself */
         .patrak-root .patrak-unified td.patrak-caste-cell {
           white-space: nowrap;
-          font-size: 8pt;
+          font-size: var(--patrak-fs-caste, 8pt);
           line-height: 1.4;
           text-align: center;
           vertical-align: middle;
@@ -1628,9 +1752,9 @@ export function MonthlyAttendancePatrakView({
           display: block;
           overflow: visible;
         }
-        .patrak-root .patrak-unified td.patrak-cat-cell { font-size: 8pt; font-weight: 600; }
-        .patrak-root .patrak-unified td.patrak-dob-cell { font-size: 9pt; }
-        .patrak-root .patrak-unified td.patrak-ser-cell { font-size: 9pt; font-weight: 700; }
+        .patrak-root .patrak-unified td.patrak-cat-cell { font-size: var(--patrak-fs-caste, 8pt); font-weight: 600; }
+        .patrak-root .patrak-unified td.patrak-dob-cell { font-size: var(--patrak-fs-dob, 9pt); }
+        .patrak-root .patrak-unified td.patrak-ser-cell { font-size: var(--patrak-fs-ser, 9pt); font-weight: 700; }
         .patrak-root .patrak-reg-left-only .patrak-w-ser { width: 10mm !important; min-width: 10mm; }
         .patrak-root .patrak-reg-left-only .patrak-w-name { width: auto; min-width: 58mm; }
         .patrak-root .patrak-reg-left-only .patrak-fee-sub { width: 10mm; }
@@ -1666,7 +1790,7 @@ export function MonthlyAttendancePatrakView({
           transform: rotate(180deg);
           display: inline-block;
           max-height: none !important;
-          font-size: 10pt !important;
+          font-size: var(--patrak-fs-vhdr, 10pt) !important;
           font-weight: 600;
           line-height: 1.2 !important;
           letter-spacing: 0.015em;
@@ -1726,7 +1850,7 @@ export function MonthlyAttendancePatrakView({
           font-weight: 600;
         }
         .patrak-root .patrak-unified .patrak-name-hdr {
-          font-size: 14pt !important;
+          font-size: var(--patrak-fs-nameHdr, 14pt) !important;
           line-height: 1.2 !important;
           padding: 2px 3px !important;
           white-space: normal !important;
@@ -1741,7 +1865,7 @@ export function MonthlyAttendancePatrakView({
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          font-size: 12.5pt;
+          font-size: var(--patrak-fs-name, 12.5pt);
           font-weight: 600;
           line-height: 1.1;
           letter-spacing: 0.01em;
@@ -1867,7 +1991,7 @@ export function MonthlyAttendancePatrakView({
           max-width: 6.2mm;
           padding: 0 !important;
           text-align: center;
-          font-size: 7pt;
+          font-size: var(--patrak-fs-day, 7pt);
         }
         .patrak-root .patrak-reg-left-page tbody td,
         .patrak-root .patrak-reg-left-page tfoot td,
@@ -1881,7 +2005,7 @@ export function MonthlyAttendancePatrakView({
           overflow: hidden;
         }
         .patrak-root .patrak-reg-left-page tbody td.patrak-name-cell {
-          font-size: 12.5pt !important;
+          font-size: var(--patrak-fs-name, 12.5pt) !important;
           font-weight: 600;
           line-height: 1.1;
           letter-spacing: 0.01em;
@@ -1889,8 +2013,8 @@ export function MonthlyAttendancePatrakView({
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .patrak-root .patrak-reg-left-page tbody td { font-size: 8pt; }
-        .patrak-root .patrak-reg-right-page tbody td { font-size: 7.5pt; }
+        .patrak-root .patrak-reg-left-page tbody td { font-size: var(--patrak-fs-body, 8pt); }
+        .patrak-root .patrak-reg-right-page tbody td { font-size: var(--patrak-fs-day, 7.5pt); }
         .patrak-root .patrak-day-c {
           height: var(--patrak-row-h) !important;
         }
@@ -1950,36 +2074,112 @@ export function MonthlyAttendancePatrakView({
           padding: 8px 14px;
           cursor: pointer;
         }
-        .patrak-root .patrak-day-notes-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-          gap: 8px;
+        .patrak-root .patrak-day-notes-add {
+          margin: 0 0 10px;
+          padding: 10px;
+          border: 1px dashed #93c5fd;
+          border-radius: 10px;
+          background: #fff;
         }
-        .patrak-root .patrak-day-notes-grid label {
+        .patrak-root .patrak-day-notes-add > strong {
+          display: block;
+          font-size: 13px;
+          color: #0f172a;
+          margin-bottom: 8px;
+        }
+        .patrak-root .patrak-day-notes-add-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          align-items: end;
+        }
+        .patrak-root .patrak-day-notes-add-row label {
           display: flex;
           flex-direction: column;
           gap: 4px;
           font-size: 12px;
-          color: #0f172a;
-        }
-        .patrak-root .patrak-day-notes-grid span {
-          display: flex;
-          justify-content: space-between;
-          gap: 8px;
-          font-weight: 700;
-        }
-        .patrak-root .patrak-day-notes-grid em {
-          font-style: normal;
           font-weight: 600;
-          color: #1d4ed8;
+          color: #334155;
         }
-        .patrak-root .patrak-day-notes-grid input {
+        .patrak-root .patrak-day-notes-add-name { flex: 1 1 180px; }
+        .patrak-root .patrak-day-notes-add-row select,
+        .patrak-root .patrak-day-notes-add-row input {
           border: 1px solid #cbd5e1;
           border-radius: 8px;
           padding: 6px 8px;
           font-size: 13px;
           color: #0f172a;
           background: #fff;
+          min-height: 36px;
+        }
+        .patrak-root .patrak-day-notes-add-row button {
+          border: none;
+          border-radius: 8px;
+          background: #0369a1;
+          color: #fff;
+          font-weight: 600;
+          padding: 8px 14px;
+          cursor: pointer;
+          min-height: 36px;
+        }
+        .patrak-root .patrak-day-notes-add-row button:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+        .patrak-root .patrak-day-notes-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+          gap: 8px;
+        }
+        .patrak-root .patrak-day-notes-item {
+          display: flex;
+          align-items: end;
+          gap: 4px;
+        }
+        .patrak-root .patrak-day-notes-item label {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          font-size: 12px;
+          color: #0f172a;
+        }
+        .patrak-root .patrak-day-notes-item span {
+          display: flex;
+          justify-content: space-between;
+          gap: 8px;
+          font-weight: 700;
+        }
+        .patrak-root .patrak-day-notes-item em {
+          font-style: normal;
+          font-weight: 600;
+          color: #1d4ed8;
+        }
+        .patrak-root .patrak-day-notes-item input {
+          border: 1px solid #cbd5e1;
+          border-radius: 8px;
+          padding: 6px 8px;
+          font-size: 13px;
+          color: #0f172a;
+          background: #fff;
+          width: 100%;
+        }
+        .patrak-root .patrak-day-notes-remove {
+          border: 1px solid #fecaca;
+          background: #fff1f2;
+          color: #be123c;
+          border-radius: 8px;
+          width: 34px;
+          height: 34px;
+          font-size: 18px;
+          line-height: 1;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .patrak-root .patrak-day-notes-empty {
+          margin: 0;
+          font-size: 12px;
+          color: #64748b;
         }
         .patrak-root .patrak-day-notes-status {
           margin: 8px 0 0;
@@ -2009,7 +2209,7 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-summary-row .patrak-name-cell {
           white-space: nowrap;
           text-align: left;
-          font-size: 11pt;
+          font-size: var(--patrak-fs-summary, 11pt);
           font-weight: 600;
           line-height: 1.1;
         }
@@ -2207,7 +2407,7 @@ export function MonthlyAttendancePatrakView({
             --patrak-foot-h: 5mm;
           }
 
-          .patrak-root .patrak-title { font-size: 13pt; margin-bottom: 2mm; }
+          .patrak-root .patrak-title { font-size: var(--patrak-fs-title, 13pt); margin-bottom: 2mm; }
           .patrak-root .patrak-meta { font-size: 9.5pt; margin-bottom: 2mm; gap: 1.5mm 4mm; }
           .patrak-root .patrak-summary.patrak-sheet,
           .patrak-root .patrak-summary.patrak-portrait {

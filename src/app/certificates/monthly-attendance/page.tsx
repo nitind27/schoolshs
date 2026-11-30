@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { CertificatePrintShell } from "@/components/certificates/certificate-print-shell";
 import { CertificateFilters } from "@/components/certificates/certificate-filters";
 import { MonthlyAttendancePatrakView } from "@/components/certificates/monthly-attendance-patrak";
+import { PatrakFontEditor } from "@/components/certificates/patrak-font-editor";
 import {
   SAMPLE_PATRAK,
   SAMPLE_CLASS_REGISTER,
@@ -17,6 +18,7 @@ import type {
   AdmissionReportRow,
   LeaverReportRow,
 } from "@/lib/certificates/types";
+import { defaultPatrakFonts, type PatrakFontKey } from "@/lib/certificates/patrak-fonts";
 import { useT } from "@/i18n/locale-provider";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 
@@ -33,6 +35,7 @@ function MonthlyAttendanceContent() {
   const [registerRows, setRegisterRows] = useState<ClassRegisterRow[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionReportRow[]>([]);
   const [leavers, setLeavers] = useState<LeaverReportRow[]>([]);
+  const [patrakFonts, setPatrakFonts] = useState<Record<PatrakFontKey, number>>(() => defaultPatrakFonts());
 
   const showPreview = useCallback(() => setSource("preview"), []);
 
@@ -81,6 +84,9 @@ function MonthlyAttendanceContent() {
       printMargin="3mm"
     >
       <CertificateFilters value={filters} onChange={setFilters} onLoad={load} showMonth />
+      <div className="no-print mb-3">
+        <PatrakFontEditor fonts={patrakFonts} onChange={setPatrakFonts} />
+      </div>
       {loadError ? (
         <p className="no-print text-center text-sm text-red-700">{loadError}</p>
       ) : null}
@@ -90,6 +96,7 @@ function MonthlyAttendanceContent() {
           registerRows={displayRegister}
           admissions={displayAdmissions}
           leavers={displayLeavers}
+          fonts={patrakFonts}
         />
       ) : (
         <p className="no-print text-slate-500 text-center py-12">{t("certificates.previewOrLoad")}</p>

@@ -391,6 +391,11 @@ model SchoolSettings {
    */
   lcFontJson           Json?
   /**
+   * Monthly attendance patrak font sizes in pt, keyed by column/role
+   * (name, body, day, title, …). Per-school; edited on the patrak page.
+   */
+  patrakFontJson       Json?
+  /**
    * Printed text for Sunday / holiday columns on the monthly attendance patrak.
    * Keys are YYYY-MM-DD. Empty string means print no banner on that date.
    */
