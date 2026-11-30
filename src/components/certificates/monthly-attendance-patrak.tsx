@@ -1632,7 +1632,7 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-unified td.patrak-dob-cell { font-size: 9pt; }
         .patrak-root .patrak-unified td.patrak-ser-cell { font-size: 9pt; font-weight: 700; }
         .patrak-root .patrak-reg-left-only .patrak-w-ser { width: 10mm !important; min-width: 10mm; }
-        .patrak-root .patrak-reg-left-only .patrak-w-name { width: auto; min-width: 55mm; }
+        .patrak-root .patrak-reg-left-only .patrak-w-name { width: auto; min-width: 58mm; }
         .patrak-root .patrak-reg-left-only .patrak-fee-sub { width: 10mm; }
         .patrak-root .patrak-reg-left-only .patrak-w-date { width: 10mm; }
         .patrak-root .patrak-reg-left-only .patrak-w-sign { width: 10mm; }
@@ -1641,7 +1641,7 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-unified .patrak-w-caste { width: 20mm; }
         .patrak-root .patrak-unified .patrak-w-cat { width: 12mm; }
         .patrak-root .patrak-unified .patrak-w-ser { width: 7mm !important; min-width: 7mm; }
-        .patrak-root .patrak-unified .patrak-w-name { width: 50mm; min-width: 40mm; }
+        .patrak-root .patrak-unified .patrak-w-name { width: 54mm; min-width: 44mm; }
         .patrak-root .patrak-unified .patrak-w-sum {
           width: 13.5mm !important;
           min-width: 12.5mm !important;
@@ -1726,7 +1726,7 @@ export function MonthlyAttendancePatrakView({
           font-weight: 600;
         }
         .patrak-root .patrak-unified .patrak-name-hdr {
-          font-size: 13pt !important;
+          font-size: 14pt !important;
           line-height: 1.2 !important;
           padding: 2px 3px !important;
           white-space: normal !important;
@@ -1735,15 +1735,18 @@ export function MonthlyAttendancePatrakView({
           overflow: visible !important;
           text-align: center;
           vertical-align: middle !important;
-          font-weight: 600;
+          font-weight: 700;
         }
         .patrak-root .patrak-unified .patrak-name-cell {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          font-size: 10pt;
+          font-size: 12.5pt;
+          font-weight: 600;
+          line-height: 1.1;
+          letter-spacing: 0.01em;
           text-align: left;
-          padding: 0 2px !important;
+          padding: 0 2.5px !important;
         }
         .patrak-root .patrak-pg-marker {
           font-size: 10pt;
@@ -1878,6 +1881,12 @@ export function MonthlyAttendancePatrakView({
           overflow: hidden;
         }
         .patrak-root .patrak-reg-left-page tbody td.patrak-name-cell {
+          font-size: 12.5pt !important;
+          font-weight: 600;
+          line-height: 1.1;
+          letter-spacing: 0.01em;
+          white-space: nowrap !important;
+          overflow: hidden;
           text-overflow: ellipsis;
         }
         .patrak-root .patrak-reg-left-page tbody td { font-size: 8pt; }
@@ -2000,7 +2009,8 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-summary-row .patrak-name-cell {
           white-space: nowrap;
           text-align: left;
-          font-size: 8.5pt;
+          font-size: 11pt;
+          font-weight: 600;
           line-height: 1.1;
         }
 

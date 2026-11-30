@@ -915,8 +915,9 @@ model Student {
   dateOfBirth        String
   /**
    * Place of birth (village/city). Optional multi-line for GR: place / Ta. / Dist.
+   * TEXT — student row is near InnoDB max size; VARCHAR would fail ALTER.
    */
-  birthPlace         String?  @db.VarChar(300)
+  birthPlace         String?  @db.Text
   gender             String
   aadhaarNumber      String
   rationCardNumber   String?
@@ -962,7 +963,7 @@ model Student {
   panNumber            String?      @db.VarChar(10)
   bloodGroup           String?
   idCardValidUpto      String?
-  idPhotoProcessedPath String?
+  idPhotoProcessedPath String? @db.Text
 
   currentAddress    String  @db.Text
   currentDistrict   String
@@ -1013,17 +1014,17 @@ model Student {
   accountHolderName String
 
   dgLoginId     String?
-  dgPassword    String?
+  dgPassword    String? @db.Text
   dgLoginMethod String? @default("mobile")
 
-  photoPath        String?
-  aadhaarDocPath   String?
-  incomeCertPath   String?
-  casteCertPath    String?
-  marksheet10Path  String?
-  marksheet12Path  String?
-  bankPassbookPath String?
-  feeReceiptPath   String?
+  photoPath        String? @db.Text
+  aadhaarDocPath   String? @db.Text
+  incomeCertPath   String? @db.Text
+  casteCertPath    String? @db.Text
+  marksheet10Path  String? @db.Text
+  marksheet12Path  String? @db.Text
+  bankPassbookPath String? @db.Text
+  feeReceiptPath   String? @db.Text
 
   lastAutomationAt  DateTime?
   lastAutomationLog String?   @db.Text
