@@ -141,7 +141,7 @@ export async function PUT(request: NextRequest) {
         });
       }
       saved[date] = name;
-      await writeSaved(session.schoolId, session.schoolName, settings, saved);
+      await writeSaved(session.schoolId, session.schoolName ?? undefined, settings, saved);
     } else if (action === "remove") {
       const date = String(body.date || "").trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -165,7 +165,7 @@ export async function PUT(request: NextRequest) {
         await prisma.holiday.delete({ where: { id: holiday.id } });
       }
       delete saved[date];
-      await writeSaved(session.schoolId, session.schoolName, settings, saved);
+      await writeSaved(session.schoolId, session.schoolName ?? undefined, settings, saved);
     } else {
       const incoming = cleanAttendanceDayNotes(body.notes);
       const allowed = new Set<string>();
@@ -174,7 +174,7 @@ export async function PUT(request: NextRequest) {
         if (!allowed.has(date)) continue;
         saved[date] = message;
       }
-      await writeSaved(session.schoolId, session.schoolName, settings, saved);
+      await writeSaved(session.schoolId, session.schoolName ?? undefined, settings, saved);
     }
 
     const holidays = await loadHolidays(session.schoolId, parts.year, parts.month);
