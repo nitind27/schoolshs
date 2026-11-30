@@ -223,9 +223,8 @@ export function createFinalTerm(opts?: {
 
 /**
  * School 24261004404 result scheme.
- * First exam: internal 20 + theory 80 = 100.
- * Second exam: theory 80 + internal 20 = 100.
- * Year total is the sum: theory 160 + internal 40 = 200.
+ * Each exam is out of 100 (paper only).
+ * Legacy rows stored as 80 paper + 20 internal are folded together on read.
  */
 export function upperPrimaryResultTermMeta(): ExamTermMeta {
   return {
@@ -235,20 +234,34 @@ export function upperPrimaryResultTermMeta(): ExamTermMeta {
         key: "mid1",
         labelEn: "First Exam",
         labelGu: "પ્રથમ પરીક્ષા",
-        maxMarks: 80,
-        internalMax: 20,
+        maxMarks: 100,
+        internalMax: 0,
         totalMax: 100,
+        marksDisplay: "paper",
       }),
       createFinalTerm({
         labelEn: "Second Exam",
         labelGu: "દ્વિતીય પરીક્ષા",
-        maxMarks: 80,
-        internalMax: 20,
+        maxMarks: 100,
+        internalMax: 0,
         totalMax: 100,
+        marksDisplay: "paper",
       }),
     ],
     midExamCount: 1,
   };
+}
+
+/**
+ * Fold legacy paper + internal into one mark when the term is no longer split
+ * (e.g. old 80+20 rows after switching to paper /100). Both empty → null.
+ */
+export function combineStoredTermMarks(
+  paper: number | null | undefined,
+  internal: number | null | undefined,
+): number | null {
+  if (paper == null && internal == null) return null;
+  return Number(paper || 0) + Number(internal || 0);
 }
 
 function sameSplit(term: ExamTermDef, maxMarks: number, internalMax: number) {
@@ -260,7 +273,7 @@ function sameSplit(term: ExamTermDef, maxMarks: number, internalMax: number) {
 }
 
 /**
- * Stock defaults that should become the 80+20 / 80+20 scheme
+ * Stock / legacy defaults that should become paper-only /100
  * when this class has no saved marks yet.
  */
 export function isReplaceableUpperPrimaryMeta(meta: ExamTermMeta): boolean {
@@ -279,6 +292,21 @@ export function isReplaceableUpperPrimaryMeta(meta: ExamTermMeta): boolean {
     })
   ) {
     return true;
+  }
+
+  // Previous upper-primary default: mid1 + final as 80+20
+  if (meta.terms.length === 2) {
+    const [first, final] = meta.terms;
+    return (
+      !!first &&
+      !!final &&
+      first.key === "mid1" &&
+      first.role === "component" &&
+      sameSplit(first, 80, 20) &&
+      final.key === "final" &&
+      final.role === "final" &&
+      sameSplit(final, 80, 20)
+    );
   }
 
   if (meta.terms.length !== 3) return false;
@@ -1048,11 +1076,11 @@ export function computeTermCompletion(
       pending++;
       continue;
     }
+    const needInternal = resolveTermInternalMax(term) > 0;
     const filled = numeric.filter((s) => {
       if (s.isAbsent) return true;
       const paperDone = s.termValue != null;
-      const internalDone =
-        (term.internalMax ?? 0) <= 0 || s.internalValue != null;
+      const internalDone = !needInternal || s.internalValue != null;
       return paperDone && internalDone;
     }).length;
     if (filled >= numeric.length) complete++;
@@ -1191,15 +1219,13 @@ export function buildStudentTermRows(
               (Number(term.maxMarks) || 0) + (Number(term.internalMax) || 0),
           )
         : term.maxMarks;
-      // Total mode: show combined paper+internal as the single entered value
+      // Paper-only / total: fold legacy 80+20 (or any leftover internal) into one value
       const displayTermValue =
         def.type === "grade"
           ? null
-          : entryAsTotal
-            ? termValue == null && internalValue == null
-              ? null
-              : Number(termValue || 0) + Number(internalValue || 0)
-            : termValue;
+          : showInternal
+            ? termValue
+            : combineStoredTermMarks(termValue, internalValue);
 
       return {
         subjectCode: def.code,

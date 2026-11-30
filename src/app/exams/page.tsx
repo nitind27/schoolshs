@@ -75,7 +75,7 @@ function emptyTemplate(): TemplateItem[] {
   return [];
 }
 
-/** 24261004404: two exams, year total theory 160 + internal 40 = 200. */
+/** 24261004404: two exams, each paper-only out of 100. */
 function upperPrimaryTemplate(): TemplateItem[] {
   return [
     {
@@ -83,9 +83,9 @@ function upperPrimaryTemplate(): TemplateItem[] {
       labelEn: "First Exam",
       labelGu: "પ્રથમ પરીક્ષા",
       totalMax: 100,
-      maxMarks: 80,
-      internalMax: 20,
-      marksDisplay: "split",
+      maxMarks: 100,
+      internalMax: 0,
+      marksDisplay: "paper",
       role: "component",
     },
     {
@@ -93,9 +93,9 @@ function upperPrimaryTemplate(): TemplateItem[] {
       labelEn: "Second Exam",
       labelGu: "દ્વિતીય પરીક્ષા",
       totalMax: 100,
-      maxMarks: 80,
-      internalMax: 20,
-      marksDisplay: "split",
+      maxMarks: 100,
+      internalMax: 0,
+      marksDisplay: "paper",
       role: "final",
     },
   ];
@@ -106,6 +106,17 @@ function isLegacyUpperPrimaryTemplate(items: TemplateItem[]) {
     item.maxMarks === paper &&
     (item.internalMax ?? 0) === internal &&
     item.totalMax === paper + internal;
+  if (items.length === 2) {
+    const [first, final] = items;
+    return (
+      !!first &&
+      !!final &&
+      final.role === "final" &&
+      first.key === "mid1" &&
+      split(first, 80, 20) &&
+      split(final, 80, 20)
+    );
+  }
   if (items.length !== 3) return false;
   const [first, second, final] = items;
   if (!first || !second || !final || final.role !== "final") return false;

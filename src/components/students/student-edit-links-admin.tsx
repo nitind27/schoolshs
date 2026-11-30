@@ -56,7 +56,14 @@ export function StudentEditLinksAdmin() {
   const [classId, setClassId] = useState("");
   const [students, setStudents] = useState<PreviewStudent[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
-  const [fields, setFields] = useState<EditLinkField[]>(["caste", "category", "religion", "mobileNumber"]);
+  const [fields, setFields] = useState<EditLinkField[]>([
+    "caste",
+    "category",
+    "religion",
+    "mobileNumber",
+    "startDate",
+    "birthPlace",
+  ]);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [created, setCreated] = useState<LinkRow | null>(null);
   const [editing, setEditing] = useState<LinkRow | null>(null);

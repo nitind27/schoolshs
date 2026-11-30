@@ -1592,16 +1592,16 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-unified .patrak-day-h,
         .patrak-root .patrak-unified .patrak-day-c,
         .patrak-root .patrak-unified .patrak-day-f {
-          width: 4.05mm !important;
-          max-width: 4.05mm !important;
-          min-width: 3.8mm !important;
+          width: 4.4mm !important;
+          max-width: 4.4mm !important;
+          min-width: 4.2mm !important;
           padding: 0 !important;
           text-align: center;
           font-size: 7.5pt;
         }
-        .patrak-root .patrak-reg-right-only col.patrak-col-day { width: 4.05mm; }
+        .patrak-root .patrak-reg-right-only col.patrak-col-day { width: 4.4mm; }
         .patrak-root .patrak-reg-right-only col.patrak-col-ser { width: 7mm; }
-        .patrak-root .patrak-reg-right-only col.patrak-col-sum { width: 16.5mm; }
+        .patrak-root .patrak-reg-right-only col.patrak-col-sum { width: 13.5mm; }
         .patrak-root .patrak-reg-right-only col.patrak-col-note { width: 15mm; }
         .patrak-root .patrak-unified th.patrak-day-h { font-weight: 700; }
         /* Left register page: fixed mm columns (same for sheet 2 and 3, and class-register); name takes the rest */
@@ -1643,9 +1643,9 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-unified .patrak-w-ser { width: 7mm !important; min-width: 7mm; }
         .patrak-root .patrak-unified .patrak-w-name { width: 50mm; min-width: 40mm; }
         .patrak-root .patrak-unified .patrak-w-sum {
-          width: 16.5mm !important;
-          min-width: 15.5mm !important;
-          max-width: 17.5mm !important;
+          width: 13.5mm !important;
+          min-width: 12.5mm !important;
+          max-width: 14.5mm !important;
         }
         .patrak-root .patrak-unified .patrak-w-note {
           width: 15mm !important;
@@ -1900,7 +1900,7 @@ export function MonthlyAttendancePatrakView({
           writing-mode: vertical-rl;
           transform: rotate(180deg);
           display: inline-block;
-          max-width: 5.4mm;
+          max-width: 5.8mm;
           font-size: 7pt;
           font-weight: 700;
           line-height: 1.05;
@@ -1985,7 +1985,7 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-w-ser { width: 9mm; }
         .patrak-root .patrak-w-date { width: 10mm; }
         .patrak-root .patrak-w-sign { width: 12mm; }
-        .patrak-root .patrak-w-sum { width: 11mm; max-width: 11mm; }
+        .patrak-root .patrak-w-sum { width: 13.5mm; max-width: 13.5mm; }
         .patrak-root .patrak-w-note { width: 11mm; }
         .patrak-root .patrak-foot-lbl { font-weight: 700; font-size: 9.5pt; }
         .patrak-root .patrak-summary-row td { font-size: 8.5pt; }

@@ -2444,6 +2444,7 @@ const gu: Messages = {
     nameGujaratiSelected: "પસંદ",
     aadhaarName: "નામ (આધાર પ્રમાણે)",
     dateOfBirth: "જન્મ તારીખ (DD/MM/YYYY)",
+    birthPlace: "જન્મ સ્થળ",
     gender: "લિંગ",
     aadhaarNumber: "આધાર નંબર",
     rationCardNumber: "રાશન કાર્ડ નંબર",

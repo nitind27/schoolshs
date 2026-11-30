@@ -37,6 +37,7 @@ export function grEntryToStudentPartial(entry: {
     fatherName: entry.fatherName || undefined,
     motherName: entry.motherName || undefined,
     dateOfBirth: entry.dateOfBirth || undefined,
+    birthPlace: birthPlaceLines.length ? birthPlaceLines.join("\n") : undefined,
     childUid: entry.childUidDigits || undefined,
     standard: entry.standard || undefined,
     section: entry.section || undefined,

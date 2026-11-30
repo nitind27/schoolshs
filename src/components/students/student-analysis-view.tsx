@@ -721,6 +721,7 @@ export function StudentAnalysisView({ student, id }: { student: Student; id: str
               <Field label={t("fields.aadhaarName")} value={student.aadhaarName} />
               <Field label={t("fields.aadhaarNumber")} value={student.aadhaarNumber} mono />
               <Field label={t("fields.dateOfBirth")} value={student.dateOfBirth} />
+              <Field label={t("fields.birthPlace")} value={student.birthPlace} />
               <Field label={t("fields.gender")} value={student.gender} />
               <Field label={t("fields.mobileNumber")} value={student.mobileNumber} />
               <Field label={t("fields.email")} value={student.email} />

@@ -3,10 +3,13 @@ import { prisma } from "@/lib/db";
 import { requireStudentAuth, AuthError } from "@/lib/auth";
 import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
+  combineStoredTermMarks,
   parseExamTermMeta,
   readTermInternalScore,
   readTermScore,
   resolveTermInternalMax,
+  termEntryMax,
+  termShowsInternalSplit,
 } from "@/lib/results/exam-terms";
 import { parseTermRemarks } from "@/lib/results/marks-sheet-config";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
@@ -114,14 +117,21 @@ export async function GET(request: NextRequest) {
       const meta = parseExamTermMeta(exam.termMeta);
       for (const term of meta.terms) {
         if (!term.published && !exam.isPublished) continue;
+        const showSplit = termShowsInternalSplit(term);
+        const paperMax = termEntryMax(term);
+        const internalMax = resolveTermInternalMax(term);
         const subjectMarks = rows.map((row) => {
           const termData = parseTermRemarks(row.remarks);
+          const paper = readTermScore(term, termData, row.marksObtained);
+          const internal = readTermInternalScore(term, termData);
           return {
             subjectType: "numeric" as const,
-            termValue: readTermScore(term, termData, row.marksObtained),
-            internalValue: readTermInternalScore(term, termData),
-            paperMax: term.maxMarks,
-            internalMax: resolveTermInternalMax(term),
+            termValue: showSplit
+              ? paper
+              : combineStoredTermMarks(paper, internal),
+            internalValue: showSplit ? internal : null,
+            paperMax,
+            internalMax,
           };
         });
         const summary = summarizeTermMarks(subjectMarks, rules);

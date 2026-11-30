@@ -216,6 +216,7 @@ export function normalizeStudentRow(row: Record<string, unknown>): Partial<Stude
     aadhaarName: en(row.aadhaarName),
     aadhaarNameGu: guOrNull(row.aadhaarNameGu),
     dateOfBirth: parseImportDate(row.dateOfBirth),
+    birthPlace: String(row.birthPlace || "").trim() || null,
     gender: String(row.gender || "").trim(),
     aadhaarNumber: String(row.aadhaarNumber || "").replace(/\s/g, "").trim(),
     rationCardNumber: String(row.rationCardNumber || "").trim() || null,

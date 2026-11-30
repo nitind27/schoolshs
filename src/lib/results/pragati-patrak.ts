@@ -170,7 +170,11 @@ export type PragatiSubjectInput = {
   letterGrade?: string | null;
 };
 
-/** 24261004404: theory + internal for one exam. Empty stored 0 stays blank. */
+/**
+ * Fold legacy paper + internal into one out-of-100 mark.
+ * Used for 24261004404 when old 80+20 rows must display as a single total.
+ * Empty stored 0 stays blank when both sides are empty.
+ */
 export function combineTheoryInternal(
   theory: number | null | undefined,
   internal: number | null | undefined,
@@ -182,7 +186,7 @@ export function combineTheoryInternal(
   return (paper || 0) + (teacher || 0);
 }
 
-/** 24261004404 written / internal split on a 100-mark term. */
+/** @deprecated Card is paper-only /100; kept for legacy split totals helpers. */
 export const UPPER_PRIMARY_PAPER_MAX = 80;
 export const UPPER_PRIMARY_INTERNAL_MAX = 20;
 

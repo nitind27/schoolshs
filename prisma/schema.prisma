@@ -913,6 +913,10 @@ model Student {
   aadhaarName        String
   aadhaarNameGu      String?
   dateOfBirth        String
+  /**
+   * Place of birth (village/city). Optional multi-line for GR: place / Ta. / Dist.
+   */
+  birthPlace         String?  @db.VarChar(300)
   gender             String
   aadhaarNumber      String
   rationCardNumber   String?

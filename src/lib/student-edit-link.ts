@@ -35,6 +35,7 @@ export const EDIT_LINK_FIELDS = [
   "aadhaarName",
   "aadhaarNameGu",
   "dateOfBirth",
+  "birthPlace",
   "gender",
   "aadhaarNumber",
   "rationCardNumber",
@@ -63,7 +64,6 @@ export const EDIT_LINK_FIELDS = [
   "penNumber",
   "panNumber",
   "bloodGroup",
-  "startDate",
   "currentAddress",
   "currentDistrict",
   "currentCity",
@@ -77,6 +77,8 @@ export const EDIT_LINK_FIELDS = [
   "isHosteler",
   "hostelType",
   "hostelName",
+  "startDate",
+  "admissionType",
   "scholarshipScheme",
   "financialYear",
   "courseType",
@@ -84,7 +86,6 @@ export const EDIT_LINK_FIELDS = [
   "institutionDistrict",
   "institutionName",
   "currentYear",
-  "admissionType",
   "board10th",
   "percentage10th",
   "year10th",
@@ -137,7 +138,7 @@ export const EDIT_LINK_GROUPS: { id: string; fields: readonly EditLinkField[] }[
   { id: "community", fields: ["category", "caste", "religion", "maritalStatus"] },
   {
     id: "contact",
-    fields: ["gender", "dateOfBirth", "mobileNumber", "email", "bloodGroup", "startDate"],
+    fields: ["gender", "dateOfBirth", "birthPlace", "mobileNumber", "email", "bloodGroup"],
   },
   {
     id: "ids",
@@ -171,6 +172,8 @@ export const EDIT_LINK_GROUPS: { id: string; fields: readonly EditLinkField[] }[
   {
     id: "academic",
     fields: [
+      "startDate",
+      "admissionType",
       "scholarshipScheme",
       "financialYear",
       "courseType",
@@ -178,7 +181,6 @@ export const EDIT_LINK_GROUPS: { id: string; fields: readonly EditLinkField[] }[
       "institutionDistrict",
       "institutionName",
       "currentYear",
-      "admissionType",
     ],
   },
   {
@@ -242,6 +244,7 @@ const MAX_LEN: Partial<Record<EditLinkField, number>> = {
   religion: 80,
   parentOccupation: 80,
   dateOfBirth: 20,
+  birthPlace: 300,
   startDate: 20,
   mobileNumber: 10,
   email: 120,
@@ -347,7 +350,8 @@ export const EDIT_LINK_LABELS: Record<EditLinkField, { en: string; gu: string }>
   maritalStatus: { en: "Marital status", gu: "વિવાહિત સ્થિતિ" },
   gender: { en: "Gender", gu: "જાતિ (લિંગ)" },
   dateOfBirth: { en: "Date of birth", gu: "જન્મ તારીખ" },
-  startDate: { en: "Admission date", gu: "પ્રવેશ તારીખ" },
+  birthPlace: { en: "Place of birth", gu: "જન્મ સ્થળ" },
+  startDate: { en: "Admission date", gu: "દાખલ તારીખ" },
   mobileNumber: { en: "Mobile", gu: "મોબાઈલ" },
   email: { en: "Email", gu: "ઈમેલ" },
   bloodGroup: { en: "Blood group", gu: "બ્લડ ગ્રુપ" },
@@ -433,6 +437,7 @@ export const EDIT_LINK_DATE_FIELDS = new Set<EditLinkField>(["dateOfBirth", "sta
 export const EDIT_LINK_AREA_FIELDS = new Set<EditLinkField>([
   "currentAddress",
   "permanentAddress",
+  "birthPlace",
   "notes",
 ]);
 
@@ -546,6 +551,33 @@ function pickListed(list: readonly string[], text: string) {
   return list.find((item) => item.toLowerCase() === text.toLowerCase()) || null;
 }
 
+/** Normalize date text to dd/mm/yyyy for Student.startDate / dateOfBirth. */
+function normalizeEditLinkDate(text: string): string | null {
+  const raw = text.trim();
+  if (!raw) return null;
+  const dmy = raw.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+  const iso = raw.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+  let d = 0;
+  let m = 0;
+  let y = 0;
+  if (dmy) {
+    d = Number(dmy[1]);
+    m = Number(dmy[2]);
+    y = Number(dmy[3]);
+  } else if (iso) {
+    y = Number(iso[1]);
+    m = Number(iso[2]);
+    d = Number(iso[3]);
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(d) || !Number.isFinite(m) || !Number.isFinite(y)) return null;
+  if (y < 1950 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+}
+
 function parentAadhaar(text: string, label: string): { ok: true; value: string | null } | { ok: false; error: string } {
   const digits = text.replace(/\D/g, "");
   if (!digits) return { ok: true, value: null };
@@ -564,7 +596,11 @@ export function sanitizeEditLinkValue(
     return { ok: false, error: `${field} must be yes or no` };
   }
 
-  const keepLines = field === "currentAddress" || field === "permanentAddress" || field === "notes";
+  const keepLines =
+    field === "currentAddress" ||
+    field === "permanentAddress" ||
+    field === "birthPlace" ||
+    field === "notes";
   const text = keepLines
     ? String(raw ?? "").trim()
     : String(raw ?? "").trim().replace(/\s+/g, " ");
@@ -575,6 +611,16 @@ export function sanitizeEditLinkValue(
   const max = MAX_LEN[field];
   if (max && text.length > max) return { ok: false, error: `${field} is too long` };
 
+  if (field === "dateOfBirth" || field === "startDate") {
+    const normalized = normalizeEditLinkDate(text);
+    if (!normalized) {
+      return {
+        ok: false,
+        error: field === "startDate" ? "Enter a valid admission date (dd/mm/yyyy)" : "Enter a valid date of birth (dd/mm/yyyy)",
+      };
+    }
+    return { ok: true, value: normalized };
+  }
   if (field === "mobileNumber") {
     const digits = text.replace(/\D/g, "");
     if (!/^[6-9]\d{9}$/.test(digits)) return { ok: false, error: "Enter a valid 10-digit mobile" };

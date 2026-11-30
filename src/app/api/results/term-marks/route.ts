@@ -22,6 +22,7 @@ import {
   TERM_INTERNAL_MARK_KEYS,
   TERM_PAPER_MARK_KEYS,
   termAllowsSubject,
+  termShowsInternalSplit,
   readTermAbsent,
   writeTermAbsent,
   writeTermInternalScore,
@@ -392,9 +393,12 @@ export async function POST(request: NextRequest) {
               );
               if (annual != null) marksObtained = annual;
             }
-            if (term.marksDisplay === "total") {
-              // Combined total stored as paper; clear internal split
-              remarks = writeTermInternalScore(term, remarks, null);
+            if (!termShowsInternalSplit(term)) {
+              // Paper-only / total: keep combined value as paper; drop legacy internal
+              // so the next GET does not double-count folded 80+20 rows.
+              if (paperRaw !== undefined) {
+                remarks = writeTermInternalScore(term, remarks, null);
+              }
             } else if (internalRaw !== undefined && internalMax > 0) {
               const internal = clampTermMarks(
                 { ...term, maxMarks: internalMax },
@@ -409,8 +413,10 @@ export async function POST(request: NextRequest) {
               const written = writeTermScore(term, remarks, val);
               remarks = written.termData;
             }
-            if (term.marksDisplay === "total") {
-              remarks = writeTermInternalScore(term, remarks, null);
+            if (!termShowsInternalSplit(term)) {
+              if (paperRaw !== undefined) {
+                remarks = writeTermInternalScore(term, remarks, null);
+              }
             } else if (internalRaw !== undefined && internalMax > 0) {
               const internal = clampTermMarks(
                 { ...term, maxMarks: internalMax },

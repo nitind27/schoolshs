@@ -299,6 +299,7 @@ export function StudentDetailView({ student, id }: { student: Student; id: strin
               <InfoField label={t("fields.aadhaarName")} value={student.aadhaarName} />
               <InfoField label={t("fields.aadhaarNumber")} value={student.aadhaarNumber} mono />
               <InfoField label={t("fields.dateOfBirth")} value={student.dateOfBirth} />
+              <InfoField label={t("fields.birthPlace")} value={student.birthPlace} />
               <InfoField label={t("fields.gender")} value={student.gender} />
               <InfoField label={t("fields.mobileNumber")} value={student.mobileNumber} />
               <InfoField label={t("fields.email")} value={student.email} />
@@ -326,6 +327,7 @@ export function StudentDetailView({ student, id }: { student: Student; id: strin
             <InfoField label={t("fields.aadhaarName")} value={student.aadhaarName} />
             <InfoField label={t("fields.aadhaarNumber")} value={student.aadhaarNumber} mono />
             <InfoField label={t("fields.dateOfBirth")} value={student.dateOfBirth} />
+            <InfoField label={t("fields.birthPlace")} value={student.birthPlace} className="sm:col-span-2" />
             <InfoField label={t("fields.gender")} value={student.gender} />
             <InfoField label={t("fields.mobileNumber")} value={student.mobileNumber} />
             <InfoField label={t("fields.email")} value={student.email} />

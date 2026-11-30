@@ -82,6 +82,7 @@ type StudentLike = {
   permanentDistrict?: string | null;
   currentCity?: string | null;
   currentDistrict?: string | null;
+  birthPlace?: string | null;
   dateOfBirth: string;
   previousQualification?: string | null;
   institutionName?: string;
@@ -138,6 +139,29 @@ function formatBirthPlaceLines(city?: string | null, district?: string | null): 
   if (place) lines.push(`તા. ${place}`);
   if (dist) lines.push(`જિ. ${dist}`);
   return lines;
+}
+
+/** Prefer explicit birthPlace (multi-line OK); else city + district. */
+function studentBirthPlaceLines(student: {
+  birthPlace?: string | null;
+  permanentCity?: string | null;
+  permanentDistrict?: string | null;
+  currentCity?: string | null;
+  currentDistrict?: string | null;
+}): string[] {
+  const raw = student.birthPlace?.trim();
+  if (raw) {
+    const lines = raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length > 1) return lines;
+    const district = student.permanentDistrict || student.currentDistrict;
+    return formatBirthPlaceLines(lines[0], district);
+  }
+  const city = student.permanentCity || student.currentCity;
+  const district = student.permanentDistrict || student.currentDistrict;
+  return formatBirthPlaceLines(city, district);
 }
 
 function formatReligionCaste(religion: string, caste?: string | null, category?: string): string {
@@ -201,9 +225,6 @@ export function mapStudentToGrRow(
     studentDisplayFirstName(student),
     studentDisplayMiddleName(student),
   ].filter(Boolean).join(" ");
-  const city = student.permanentCity || student.currentCity;
-  const district = student.permanentDistrict || student.currentDistrict;
-
   let admissionDate = student.startDate || "";
   if (!admissionDate && student.verifiedAt) {
     admissionDate = new Date(student.verifiedAt).toLocaleDateString("en-GB");
@@ -223,7 +244,7 @@ export function mapStudentToGrRow(
   row.fatherName = studentDisplayFatherName(student);
   row.motherName = studentDisplayMotherName(student);
   row.religionCaste = formatReligionCaste(student.religion, student.caste, student.category);
-  row.birthPlaceLines = formatBirthPlaceLines(city, district);
+  row.birthPlaceLines = studentBirthPlaceLines(student);
   applyDobFields(row, student.dateOfBirth);
   row.childUidDigits = childUid;
   row.lastSchool = lastSchool;

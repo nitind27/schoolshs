@@ -1197,6 +1197,16 @@ export function StudentForm({
                 />
                 <p className="sf-hint">{t("studentForm.ageHint")}</p>
               </div>
+              <div className="sf-span-full">
+                <Textarea
+                  label={t("fields.birthPlace")}
+                  value={form.birthPlace || ""}
+                  onChange={(e) => update("birthPlace", e.target.value)}
+                  rows={2}
+                  placeholder="Village / Ta. … / Dist. …"
+                  maxLength={300}
+                />
+              </div>
               <Select label={t("fields.gender")} required options={genderOptions} value={form.gender || ""} onChange={(e) => update("gender", e.target.value)} />
               <Input
                 label={t("fields.aadhaarNumber")}
@@ -1857,6 +1867,7 @@ export function StudentForm({
                   [t("fields.email"), form.email],
                   [t("fields.category"), form.category],
                   [t("fields.dob"), form.dateOfBirth],
+                  [t("fields.birthPlace"), form.birthPlace],
                   [t("fields.class"),
                     form.classId
                       ? (classes.find((c) => c.id === form.classId)?.name ||

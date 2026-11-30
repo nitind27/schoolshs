@@ -2465,6 +2465,7 @@ const en = {
     nameGujaratiSelected: "Selected",
     aadhaarName: "Name (As per Aadhaar)",
     dateOfBirth: "Date of Birth (DD/MM/YYYY)",
+    birthPlace: "Place of Birth",
     gender: "Gender",
     aadhaarNumber: "Aadhaar Number",
     rationCardNumber: "Ration Card Number",

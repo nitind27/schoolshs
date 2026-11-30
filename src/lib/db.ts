@@ -10,7 +10,7 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 /** Bump when schema changes — forces fresh client in dev HMR */
-const SCHEMA_VERSION = 46;
+const SCHEMA_VERSION = 47;
 
 function isClientFresh(client: PrismaClient): boolean {
   const hasLoginSecurity =
@@ -30,6 +30,7 @@ function isClientFresh(client: PrismaClient): boolean {
   const hasAttendanceDayNotes = "attendanceDayNotesJson" in Prisma.SchoolSettingsScalarFieldEnum;
   const hasScholarshipDue = "scholarshipPapersDue" in Prisma.SchoolSettingsScalarFieldEnum;
   const hasThemeId = "themeId" in Prisma.SchoolSettingsScalarFieldEnum;
+  const hasBirthPlace = "birthPlace" in Prisma.StudentScalarFieldEnum;
 
   return (
     "user" in client &&
@@ -65,6 +66,7 @@ function isClientFresh(client: PrismaClient): boolean {
     hasAttendanceDayNotes &&
     hasScholarshipDue &&
     hasThemeId &&
+    hasBirthPlace &&
     "changeLog" in client
   );
 }

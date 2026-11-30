@@ -87,7 +87,9 @@ function splitEnStemSuffix(word: string): { stem: string; suffix: string } | nul
 
 /** Join trailing Gujarati honorific onto previous token (no space). */
 export function normalizeNamePartGu(value: string | null | undefined): string {
-  const raw = collapseSpaces(String(value ?? ""));
+  const raw = collapseSpaces(String(value ?? ""))
+    .replace(/ભાી/gu, "ભાઈ")
+    .replace(/ભાઇ/gu, "ભાઈ");
   if (!raw) return "";
 
   const tokens = raw.split(" ").filter(Boolean);

@@ -116,6 +116,29 @@ function rowMax(config: MarksSheetConfig, kind: string, fallback: number): numbe
   return fallback;
 }
 
+/** True when the sheet still has separate internal columns for a term. */
+function hasInternalColumnForTerm(
+  config: MarksSheetConfig,
+  termKey: string | undefined,
+): boolean {
+  if (!termKey) return false;
+  return config.examRows.some(
+    (r) => r.scoreType === "internal" && r.termKey === termKey,
+  );
+}
+
+function paperWithLegacyInternal(
+  paper: number | null | undefined,
+  termKey: string | undefined,
+  input: SubjectMarksInput,
+  config: MarksSheetConfig,
+): number {
+  const base = num(paper);
+  if (!termKey || hasInternalColumnForTerm(config, termKey)) return base;
+  // No internal column → fold leftover 80+20 internal into the paper cell
+  return base + num(input.internalScores?.[termKey]);
+}
+
 function sumComponentMarks(input: SubjectMarksInput, config: MarksSheetConfig): number {
   // Prefer summing from configured component rows so order/count stays correct
   const componentRows = componentRowsForSubject(input.subject, config);
@@ -123,10 +146,30 @@ function sumComponentMarks(input: SubjectMarksInput, config: MarksSheetConfig): 
     let sum = 0;
     for (const row of componentRows) {
       const key = row.termKey || row.key;
-      if (row.kind === "first") sum += num(input.scores[key] ?? input.first);
-      else if (row.kind === "second") sum += num(input.scores[key] ?? input.second);
-      else if (row.kind === "third") sum += num(input.scores[key] ?? input.third);
-      else sum += num(input.scores[key]);
+      if (row.kind === "first") {
+        sum += paperWithLegacyInternal(
+          input.scores[key] ?? input.first,
+          key,
+          input,
+          config,
+        );
+      } else if (row.kind === "second") {
+        sum += paperWithLegacyInternal(
+          input.scores[key] ?? input.second,
+          key,
+          input,
+          config,
+        );
+      } else if (row.kind === "third") {
+        sum += paperWithLegacyInternal(
+          input.scores[key] ?? input.third,
+          key,
+          input,
+          config,
+        );
+      } else {
+        sum += paperWithLegacyInternal(input.scores[key], key, input, config);
+      }
     }
     return sum;
   }
@@ -151,13 +194,19 @@ function sumInternalForSubject(input: SubjectMarksInput, config: MarksSheetConfi
       0,
     );
   }
-  const dynamicInternal = Object.values(input.internalScores || {}).reduce<number>(
-    (sum, value) => sum + num(value),
-    0,
-  );
-  return Object.keys(input.internalScores || {}).length > 0
-    ? dynamicInternal
-    : num(input.internal);
+  // No internal columns: paper/annual cells fold leftover internals — do not add twice
+  return 0;
+}
+
+function annualWithLegacyInternal(
+  annual: number,
+  input: SubjectMarksInput,
+  config: MarksSheetConfig,
+): number {
+  const finalKey =
+    config.examRows.find((r) => r.kind === "annual")?.termKey || "final";
+  if (hasInternalColumnForTerm(config, finalKey)) return annual;
+  return annual + num(input.internalScores?.[finalKey] ?? input.internal);
 }
 
 export function computeSubjectMarks(
@@ -200,7 +249,10 @@ export function computeSubjectMarks(
 
   const internal = sumInternalForSubject(input, config);
   // Computer column does not use the general annual / achievement rows
-  const annual = computerSub ? 0 : num(input.annual);
+  const annualRaw = computerSub ? 0 : num(input.annual);
+  const annual = computerSub
+    ? 0
+    : annualWithLegacyInternal(annualRaw, input, config);
   const achievement = computerSub ? 0 : num(input.achievement);
   const special = computerSub ? 0 : num(input.special);
   const grace = computerSub ? 0 : num(input.grace);
@@ -214,17 +266,36 @@ export function computeSubjectMarks(
   const absentCell = (keys: string[], value: number | null): RowCellValue =>
     keys.some((key) => input.absent?.[key]) ? "AB" : value;
 
+  const foldedFirst = paperWithLegacyInternal(
+    input.first ?? input.scores.mid1,
+    "mid1",
+    input,
+    config,
+  );
+  const foldedSecond = paperWithLegacyInternal(
+    input.second ?? input.scores.mid2,
+    "mid2",
+    input,
+    config,
+  );
+  const foldedThird = paperWithLegacyInternal(
+    input.third ?? input.scores.mid3,
+    "mid3",
+    input,
+    config,
+  );
+
   const cells: Record<string, RowCellValue> = {
     max: "",
     first: computerSub
       ? null
-      : absentCell(["mid1", "first"], num(input.first) || num(input.scores.mid1) || null),
+      : absentCell(["mid1", "first"], foldedFirst || null),
     second: computerSub
       ? null
-      : absentCell(["mid2", "second"], num(input.second) || num(input.scores.mid2) || null),
+      : absentCell(["mid2", "second"], foldedSecond || null),
     third: computerSub
       ? null
-      : absentCell(["mid3", "third"], num(input.third) || num(input.scores.mid3) || null),
+      : absentCell(["mid3", "third"], foldedThird || null),
     internal: computerSub ? null : input.absent?.final ? "AB" : internal || null,
     annual: computerSub
       ? null
@@ -262,12 +333,14 @@ export function computeSubjectMarks(
         (row.kind === "first" ? input.first : null) ??
         (row.kind === "second" ? input.second : null) ??
         (row.kind === "third" ? input.third : null);
-      cells[row.key] = num(v) || null;
-    } else if (
-      (row.kind === "annual" || row.key === "annual") &&
-      (input.absent?.final || input.absent?.annual)
-    ) {
-      cells[row.key] = "AB";
+      const folded = paperWithLegacyInternal(v, key, input, config);
+      cells[row.key] = folded || null;
+    } else if (row.kind === "annual" || row.key === "annual") {
+      if (input.absent?.final || input.absent?.annual) {
+        cells[row.key] = "AB";
+      } else {
+        cells[row.key] = annual || null;
+      }
     }
   }
 

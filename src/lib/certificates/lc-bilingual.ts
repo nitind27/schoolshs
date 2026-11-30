@@ -491,11 +491,22 @@ export function formatReligionCasteGu(s: {
   return `${rel} ${caste}`;
 }
 
+function formatStoredBirthPlace(raw?: string | null): string {
+  return String(raw || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function lcBirthPlaceEn(s: {
+  birthPlace?: string | null;
   currentCity?: string | null;
   birthTaluka?: string | null;
   currentDistrict?: string | null;
 }): string {
+  const stored = formatStoredBirthPlace(s.birthPlace);
+  if (stored) return stored;
   return [
     s.currentCity,
     s.birthTaluka ? `Ta. ${s.birthTaluka}` : null,
@@ -514,10 +525,13 @@ export function lcPlaceGu(parts: Array<string | null | undefined>): string {
 }
 
 export function lcBirthPlaceGu(s: {
+  birthPlace?: string | null;
   currentCity?: string | null;
   birthTaluka?: string | null;
   currentDistrict?: string | null;
 }): string {
+  const stored = formatStoredBirthPlace(s.birthPlace);
+  if (stored) return lcGuText(stored);
   return lcPlaceGu([
     s.currentCity,
     s.birthTaluka ? `Ta. ${s.birthTaluka}` : null,

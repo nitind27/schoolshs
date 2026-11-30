@@ -7,6 +7,7 @@ import {
   PRAGATI_GRADE_BANDS,
   PRAGATI_SCHOOL_BRAND,
   buildPragatiSubjectRows,
+  combineTheoryInternal,
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
@@ -476,7 +477,9 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
   };
 
   const schoolCode = String(data.schoolCode || brand.diseCode || "").trim();
-  const splitScheme = schoolCode === "24261004404";
+  // 24261004404: show out-of-100 only (no 80+20 columns). Legacy paper+internal
+  // scores are folded into one total before the card renders.
+  const upperPrimary = schoolCode === "24261004404";
   const inputs: PragatiSubjectInput[] = data.subjects.map((s) => {
     const extra = s as {
       first?: number | null;
@@ -489,15 +492,19 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
       absent1?: boolean;
       absent2?: boolean;
     };
+    const first =
+      combineTheoryInternal(extra.theory1, extra.internal1) ?? extra.first ?? null;
+    const second =
+      combineTheoryInternal(extra.theory2, extra.internal2) ?? extra.second ?? null;
     return {
       name: s.name,
       maxMarks: s.maxMarks,
-      first: extra.first ?? null,
-      second: extra.second ?? null,
-      theory1: splitScheme ? (extra.theory1 ?? null) : null,
-      theory2: splitScheme ? (extra.theory2 ?? null) : null,
-      internal1: splitScheme ? (extra.internal1 ?? null) : null,
-      internal2: splitScheme ? (extra.internal2 ?? null) : null,
+      first,
+      second,
+      theory1: null,
+      theory2: null,
+      internal1: null,
+      internal2: null,
       absent1: Boolean(extra.absent1),
       absent2: Boolean(extra.absent2),
       obtained: s.finalMarks ?? s.marksObtained,
@@ -517,7 +524,7 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
   const year = data.exam.academicYear || "";
 
   return (
-    <div className={`pp-sheet annual-result-card${splitScheme ? " pp-sheet--upper" : ""}`}>
+    <div className={`pp-sheet annual-result-card${upperPrimary ? " pp-sheet--upper" : ""}`}>
       {/* Use div (not header/aside) — CertificatePrintShell hides aside/header in print */}
       <div className="pp-header">
         <div className="pp-header-badge">પ્રગતિપત્રક</div>
@@ -580,7 +587,7 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
 
       <div className="pp-body">
         <div className="pp-marks-wrap">
-          <MarksTable rows={rows} splitScheme={splitScheme} />
+          <MarksTable rows={rows} splitScheme={false} />
         </div>
         <div className="pp-remarks" aria-label="શેરો">
           <div className="pp-remarks-title">શેરો</div>

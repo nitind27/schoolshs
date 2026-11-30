@@ -20,6 +20,7 @@ export const STUDENT_FORM_FIELD_KEYS = [
   "aadhaarName",
   "aadhaarNameGu",
   "dateOfBirth",
+  "birthPlace",
   "gender",
   "aadhaarNumber",
   "rationCardNumber",
