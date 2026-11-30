@@ -4,6 +4,8 @@ import type {
   MarksSheetSubjectDef,
   MarksSheetTermData,
 } from "./marks-sheet-config";
+import { RESULT_PASS_PERCENTAGE } from "./config";
+import { isSubjectPassing } from "./exam-rules";
 
 export type SubjectMarksInput = {
   subject: MarksSheetSubjectDef;
@@ -343,6 +345,28 @@ export function computeStudentMarksSheet(
   const numericCount = numericSubjects.length;
   const maxConverted = numericCount * 100;
 
+  // Pass only if every numeric subject has ≥33 out of 100 (મેળવેલ/રૂપાંતરણ)
+  let decidedSubjects = 0;
+  let allSubjectsPass = true;
+  for (const sub of subjects) {
+    if (sub.subject.type !== "numeric") continue;
+    if (subjectUsesComputerRows(sub.subject, config)) continue;
+    const cells = subjectCells[sub.subject.code];
+    if (!cells) continue;
+    const finalMark = Number(cells.final);
+    const hasMarks =
+      (Number.isFinite(finalMark) && finalMark > 0) ||
+      num(cells.total as number | null) > 0 ||
+      Object.values(sub.absent || {}).some(Boolean);
+    if (!hasMarks) continue;
+    decidedSubjects += 1;
+    const obtained = Number.isFinite(finalMark) ? finalMark : 0;
+    const absent = Object.values(sub.absent || {}).some(Boolean);
+    if (absent || !isSubjectPassing(obtained, 100)) {
+      allSubjectsPass = false;
+    }
+  }
+
   const summaryCells: Record<string, RowCellValue> = {
     max: "",
     first: componentTotals.first ?? componentTotals.mid1 ?? null,
@@ -364,7 +388,12 @@ export function computeStudentMarksSheet(
     maxAnnual: numericCount * rowMax(config, "annual", 80),
     maxTotal: numericCount * totalTermMax,
     percentage: pct(totalFinal, maxConverted),
-    result: totalFinal >= maxConverted * 0.33 ? "પાસ" : totalFinal > 0 ? "નાપાસ" : "",
+    result:
+      decidedSubjects > 0
+        ? allSubjectsPass
+          ? "પાસ"
+          : "નાપાસ"
+        : "",
     rank: null,
   };
 
@@ -426,8 +455,9 @@ export function buildSubjectInput(
 
 export function rowPassFail(obtained: number | null | undefined, max: number | null): string {
   if (obtained == null || max == null || max <= 0) return "";
-  const p = (Number(obtained) / max) * 100;
-  return p < 33 ? "નાપાસ" : "";
+  return isSubjectPassing(Number(obtained), max)
+    ? ""
+    : "નાપાસ";
 }
 
 export function assignSheetRanks<T extends { id: string; percentage: number | null; finalTotal: number }>(

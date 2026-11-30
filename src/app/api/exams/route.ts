@@ -226,9 +226,10 @@ export async function PUT(request: NextRequest) {
 
     let applied = 0;
     for (const schoolClass of classes) {
-      // COMP is a normal numeric subject (paper + internal) on the marks sheet
+      // COMP only for secondary / upper-primary — not 11–12
       await ensureComputerSubjectNumeric(schoolClass.id, {
         maxMarks: totalTermMaxFromMeta(base) || 100,
+        standard: schoolClass.standard,
       });
 
       const { exam } = await ensureClassExam(session.schoolId, schoolClass);
@@ -401,9 +402,10 @@ async function applySingleExam(
       `${schoolClass.standard}::${schoolClass.section}::${schoolClass.academicYear}`,
     );
 
-    // COMP is a normal numeric subject on every class exam sheet
+    // COMP only for secondary / upper-primary — not 11–12
     await ensureComputerSubjectNumeric(schoolClass.id, {
       maxMarks: normalized.totalMax || 100,
+      standard: schoolClass.standard,
     });
 
     const { exam } = await ensureClassExam(schoolId, schoolClass);

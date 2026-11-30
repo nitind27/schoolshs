@@ -101,6 +101,31 @@ export function isPassingPercent(percent: number, rules: ExamRules = DEFAULT_EXA
   return percent + 1e-9 >= (rules.passPercent ?? RESULT_PASS_PERCENTAGE);
 }
 
+/**
+ * Per-subject pass: 33 marks out of 100 (or 33% of that subject's max).
+ * e.g. max 100 → need ≥33; max 50 → need ≥16.5.
+ */
+export function isSubjectPassing(
+  obtained: number,
+  maxMarks: number,
+  rules: ExamRules = DEFAULT_EXAM_RULES,
+): boolean {
+  if (!(maxMarks > 0) || !Number.isFinite(obtained)) return false;
+  return (Number(obtained) / maxMarks) * 100 + 1e-9 >= (rules.passPercent ?? RESULT_PASS_PERCENTAGE);
+}
+
+/** True only when every numeric subject clears the 33/100 rule (absent = fail). */
+export function allSubjectsPassing(
+  subjects: Array<{ obtained: number; maxMarks: number; isAbsent?: boolean }>,
+  rules: ExamRules = DEFAULT_EXAM_RULES,
+): boolean {
+  const rows = subjects.filter((s) => Number(s.maxMarks) > 0);
+  if (!rows.length) return false;
+  return rows.every(
+    (s) => !s.isAbsent && isSubjectPassing(Number(s.obtained) || 0, Number(s.maxMarks), rules),
+  );
+}
+
 export function resultFromPercent(
   percent: number,
   rules: ExamRules = DEFAULT_EXAM_RULES,
@@ -110,7 +135,8 @@ export function resultFromPercent(
 
 export function requiredMarksForTotal(max: number, rules: ExamRules = DEFAULT_EXAM_RULES): number {
   if (max <= 0) return 0;
-  return Math.ceil((rules.passPercent / 100) * max * 10) / 10;
+  // 100 → 33; keep integer-friendly ceil for non-100 totals
+  return Math.ceil(((rules.passPercent ?? RESULT_PASS_PERCENTAGE) / 100) * max - 1e-9);
 }
 
 export type TermMarkLike = {
@@ -140,32 +166,44 @@ export function summarizeTermMarks(
   let obtained = 0;
   let max = 0;
   let filled = 0;
+  const subjectRows: Array<{ obtained: number; maxMarks: number; isAbsent?: boolean }> = [];
 
   for (const item of numeric) {
     const paperMax = Math.max(0, Number(item.paperMax) || 0);
     const internalMax = Math.max(0, Number(item.internalMax) || 0);
-    max += paperMax + internalMax;
+    const subjectMax = paperMax + internalMax;
+    max += subjectMax;
     if (item.isAbsent) {
       filled += 1;
+      subjectRows.push({ obtained: 0, maxMarks: subjectMax, isAbsent: true });
       continue;
     }
     const paperDone = item.termValue != null && item.termValue !== undefined;
-    const internalDone = internalMax <= 0 || (item.internalValue != null && item.internalValue !== undefined);
-    if (paperDone && internalDone) filled += 1;
-    if (paperDone) obtained += Number(item.termValue) || 0;
+    const internalDone =
+      internalMax <= 0 ||
+      (item.internalValue != null && item.internalValue !== undefined);
+    let subjectObtained = 0;
+    if (paperDone) subjectObtained += Number(item.termValue) || 0;
     if (item.internalValue != null && item.internalValue !== undefined) {
-      obtained += Number(item.internalValue) || 0;
+      subjectObtained += Number(item.internalValue) || 0;
     }
+    if (paperDone && internalDone) {
+      filled += 1;
+      subjectRows.push({ obtained: subjectObtained, maxMarks: subjectMax });
+    }
+    obtained += subjectObtained;
   }
 
   const percent = max > 0 ? Math.round((obtained / max) * 1000) / 10 : 0;
-  const pending = numeric.length === 0 || filled === 0;
+  const complete = numeric.length > 0 && filled === numeric.length;
+  const pending = !complete;
+  const passed = complete && allSubjectsPassing(subjectRows, rules);
   return {
     obtained: Math.round(obtained * 10) / 10,
     max: Math.round(max * 10) / 10,
     percent,
     grade: pending ? "—" : gradeFromPercent(percent, rules),
-    result: pending ? "pending" : resultFromPercent(percent, rules),
+    result: pending ? "pending" : passed ? "pass" : "fail",
     filled,
     totalSubjects: numeric.length,
   };

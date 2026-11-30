@@ -657,10 +657,65 @@ function resultRows(config: MarksSheetConfig): MarksSheetExamRowDef[] {
 export const SONGADH_HS_SCHOOL_CODE = "24261004405";
 
 /**
- * School 24261004405 · Std 12 only:
- * show પ્રથમ પરીક્ષા — પેપર + વાર્ષિક/અંતિમ — પેપર (and header).
- * Hide internal / total / converted / achievement / special / grace / obtained.
- * Other standards / schools keep the full sheet.
+ * Official Songadh HS (24261004405) Std 11–12 marksheet scheme:
+ * પ્રથમ 50 + દ્વિતીય 50 + આંતરિક 20 + વાર્ષિક 80 = 200 → રૂપાંતરણ 100.
+ */
+export function songadhHs1112TermMeta(): ExamTermMeta {
+  return {
+    version: 2,
+    terms: [
+      createComponentTerm({
+        key: "mid1",
+        labelEn: "First Exam",
+        labelGu: "પ્રથમ",
+        maxMarks: 50,
+      }),
+      createComponentTerm({
+        key: "mid2",
+        labelEn: "Second Exam",
+        labelGu: "દ્વિતીય",
+        maxMarks: 50,
+      }),
+      createFinalTerm({
+        labelEn: "Annual Exam",
+        labelGu: "વાર્ષિક",
+        maxMarks: 80,
+        internalMax: 20,
+        totalMax: 100,
+        marksDisplay: "split",
+      }),
+    ],
+    midExamCount: 2,
+  };
+}
+
+/** Stock mid1/mid2/final defaults that should become the Songadh HS 50+50+20+80 sheet. */
+export function isReplaceableSongadhHsMeta(meta: ExamTermMeta): boolean {
+  const matchesStock = (count: 1 | 2) => {
+    const stock = defaultExamTermMeta(count);
+    return (
+      meta.terms.length === stock.terms.length &&
+      meta.terms.every((term, index) => {
+        const base = stock.terms[index];
+        return (
+          !!base &&
+          term.key === base.key &&
+          term.role === base.role &&
+          term.maxMarks === base.maxMarks &&
+          (term.internalMax ?? 0) === (base.internalMax ?? 0)
+        );
+      })
+    );
+  };
+  return matchesStock(1) || matchesStock(2);
+}
+
+const SONGADH_HS_ROW_LABELS = ["પ્રથમ", "દ્વિતીય", "તૃતીય"] as const;
+
+/**
+ * School 24261004405 · Std 11–12:
+ * Physical marksheet layout — subjects as columns; rows
+ * પ્રથમ / દ્વિતીય / આંતરિક / વાર્ષિક / કુલ / રૂપાંતરણ / સિધ્ધિ / વિશિષ્ટ / કૃપા / મેળવેલ.
  */
 export function filterMarksSheetExamRowsForSchool(
   config: MarksSheetConfig,
@@ -670,16 +725,110 @@ export function filterMarksSheetExamRowsForSchool(
   const std = String(opts.standard || "")
     .trim()
     .replace(/^0+/, "");
-  if (code !== SONGADH_HS_SCHOOL_CODE || std !== "12") return config;
+  if (code !== SONGADH_HS_SCHOOL_CODE || (std !== "11" && std !== "12")) return config;
 
-  const examRows = config.examRows.filter((row) => {
-    if (row.kind === "max") return true;
-    if (row.kind === "first" && row.scoreType !== "internal") return true;
-    if (row.kind === "annual" && row.scoreType !== "internal") return true;
-    return false;
+  const maxRow =
+    config.examRows.find((row) => row.kind === "max") ||
+    ({ key: "max", label: "પરીક્ષા", maxMarks: null, kind: "max" } as MarksSheetExamRowDef);
+
+  const componentPapers = config.examRows
+    .filter(
+      (row) =>
+        row.scoreType !== "internal" &&
+        (row.kind === "first" ||
+          row.kind === "second" ||
+          row.kind === "third" ||
+          row.kind === "term"),
+    )
+    .map((row, index) => {
+      const classicKind =
+        index === 0 ? "first" : index === 1 ? "second" : index === 2 ? "third" : "term";
+      return {
+        ...row,
+        kind: classicKind as MarksSheetExamRowDef["kind"],
+        label:
+          SONGADH_HS_ROW_LABELS[index] ||
+          String(row.label || "")
+            .replace(/\s*—\s*પેપર\s*$/u, "")
+            .trim() ||
+          row.label,
+        scoreType: "paper" as const,
+      };
+    });
+
+  const annualPaper = config.examRows.find(
+    (row) => row.kind === "annual" && row.scoreType !== "internal",
+  );
+  const annualTermKey = annualPaper?.termKey || "final";
+
+  let internalRow = config.examRows.find(
+    (row) =>
+      row.kind === "internal" ||
+      (row.scoreType === "internal" &&
+        (row.termKey === annualTermKey || row.termKey === "final")),
+  );
+  if (!internalRow) {
+    internalRow = {
+      key: "internal",
+      label: "આંતરિક",
+      maxMarks: 20,
+      kind: "internal",
+      termKey: annualTermKey,
+      scoreType: "internal",
+    };
+  } else {
+    internalRow = {
+      ...internalRow,
+      key: "internal",
+      label: "આંતરિક",
+      kind: "internal",
+      scoreType: "internal",
+      termKey: internalRow.termKey || annualTermKey,
+      maxMarks: internalRow.maxMarks && internalRow.maxMarks > 0 ? internalRow.maxMarks : 20,
+    };
+  }
+
+  const annualRow: MarksSheetExamRowDef | null = annualPaper
+    ? {
+        ...annualPaper,
+        key: "annual",
+        label: "વાર્ષિક",
+        kind: "annual",
+        scoreType: "paper",
+      }
+    : null;
+
+  const totalMax =
+    componentPapers.reduce((sum, row) => sum + (Number(row.maxMarks) || 0), 0) +
+    (Number(internalRow.maxMarks) || 0) +
+    (Number(annualRow?.maxMarks) || 0);
+
+  const totalRow: MarksSheetExamRowDef = {
+    key: "total",
+    label: "કુલ પ્રાપ્ત ગુણ",
+    maxMarks: totalMax > 0 ? totalMax : config.totalTermMax || 200,
+    kind: "total",
+  };
+
+  const ensuredResults = resultRows(config).map((row) => {
+    const existing = config.examRows.find((r) => r.kind === row.kind);
+    return existing ? { ...row, ...existing, label: row.label, kind: row.kind } : row;
   });
 
-  return { ...config, examRows };
+  const examRows: MarksSheetExamRowDef[] = [
+    maxRow,
+    ...componentPapers,
+    internalRow,
+    ...(annualRow ? [annualRow] : []),
+    totalRow,
+    ...ensuredResults,
+  ];
+
+  return {
+    ...config,
+    examRows,
+    totalTermMax: totalMax > 0 ? totalMax : config.totalTermMax || 200,
+  };
 }
 
 function sheetRowsForTerm(
@@ -848,7 +997,11 @@ export function readTermScore(
   if (fromScores != null && fromScores !== undefined) return Number(fromScores);
 
   if (term.role === "final" || term.fieldKey === "annual") {
-    return annualMarks ?? null;
+    // marksObtained defaults to 0 in DB — only trust it when an explicit
+    // final/annual score was saved into remarks, or the value is > 0.
+    if (annualMarks == null) return null;
+    if (Number(annualMarks) === 0) return null;
+    return Number(annualMarks);
   }
 
   if (term.fieldKey === "first") return termData.first ?? null;
@@ -879,6 +1032,11 @@ export function writeTermScore(
 
   if (term.role === "final" || term.fieldKey === "annual") {
     annual = value;
+    // Mirror into scores so 0 is distinguishable from "not entered"
+    next.scores![term.key] = value;
+    if (term.fieldKey && term.fieldKey !== term.key) {
+      next.scores![term.fieldKey] = value;
+    }
     return { termData: next, annual };
   }
 

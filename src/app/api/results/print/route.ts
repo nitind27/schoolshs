@@ -132,7 +132,7 @@ function splitSemesterMarks(
         ? null
         : finalTerm(meta);
   const firstExam = comps[0] || null;
-  const theory1 = firstExam ? readTermScore(firstExam, term, annualMarks) : null;
+  const theory1 = firstExam ? readTermScore(firstExam, term, null) : null;
   const internal1 = firstExam ? readTermInternalScore(firstExam, term) : null;
   const theory2 = second ? readTermScore(second, term, annualMarks) : null;
   const internal2 = second ? readTermInternalScore(second, term) : null;
@@ -145,6 +145,122 @@ function splitSemesterMarks(
     second: combineTheoryInternal(theory2, internal2),
     absent1: firstExam ? readTermAbsent(firstExam, term) : false,
     absent2: second ? readTermAbsent(second, term) : false,
+  };
+}
+
+function termOutOf(term: ExamTermDef): number {
+  return Math.max(
+    0,
+    Number(term.totalMax) ||
+      (Number(term.maxMarks) || 0) + (Number(term.internalMax) || 0),
+  );
+}
+
+/**
+ * Build print-card marks from term remarks + annual column.
+ * Mid-only classes (HS 11/12) store scores in remarks.scores[examKey]
+ * while marksObtained stays 0 until the final exam is entered.
+ */
+function resolvePrintSubjectMarks(opts: {
+  termMeta: ReturnType<typeof parseExamTermMeta>;
+  termData: MarksSheetTermData;
+  annualMarks: number | null;
+  subjectMax: number;
+  achievementMarks: number;
+  graceMarks: number;
+  isAbsent: boolean;
+  subjectCode?: string | null;
+  subjectName?: string | null;
+  split: ReturnType<typeof splitSemesterMarks>;
+}): {
+  marksObtained: number | null;
+  maxMarks: number;
+  finalMarks: number | null;
+} {
+  if (opts.isAbsent) {
+    return { marksObtained: 0, maxMarks: opts.subjectMax, finalMarks: 0 };
+  }
+
+  const useComputer =
+    isComputerSubject(opts.subjectCode, opts.subjectName) &&
+    hasComputerExams(opts.termMeta);
+  const comps = useComputer
+    ? computerTerms(opts.termMeta)
+    : componentTerms(opts.termMeta).filter((t) => !isComputerTerm(t));
+  const fin = useComputer ? null : finalTerm(opts.termMeta);
+
+  const finalPaper = fin
+    ? readTermScore(fin, opts.termData, opts.annualMarks)
+    : opts.annualMarks != null && Number(opts.annualMarks) > 0
+      ? Number(opts.annualMarks)
+      : null;
+  const finalInternal = fin
+    ? readTermInternalScore(fin, opts.termData)
+    : null;
+  const hasFinal = finalPaper != null || finalInternal != null;
+
+  if (hasFinal) {
+    const obtained =
+      Number(finalPaper || 0) + Number(finalInternal || 0);
+    const max = fin ? termOutOf(fin) || opts.subjectMax : opts.subjectMax;
+    return {
+      marksObtained: obtained,
+      maxMarks: max,
+      finalMarks: subjectFinalMarks({
+        marksObtained: obtained,
+        achievementMarks: opts.achievementMarks,
+        graceMarks: opts.graceMarks,
+        maxMarks: max,
+        isAbsent: false,
+      }),
+    };
+  }
+
+  // Mid / component exams only — sum whatever is entered
+  let obtained = 0;
+  let max = 0;
+  let any = false;
+  for (const c of comps) {
+    const paper = readTermScore(c, opts.termData, null);
+    const internal = readTermInternalScore(c, opts.termData);
+    const absent = readTermAbsent(c, opts.termData);
+    if (paper == null && internal == null && !absent) continue;
+    any = true;
+    obtained += absent ? 0 : Number(paper || 0) + Number(internal || 0);
+    max += termOutOf(c);
+  }
+
+  // Fallback: any numeric score key in remarks
+  if (!any) {
+    const scores = opts.termData.scores || {};
+    const values = Object.values(scores).filter(
+      (v): v is number => typeof v === "number" && !Number.isNaN(v),
+    );
+    if (values.length) {
+      any = true;
+      obtained = values.reduce((s, v) => s + v, 0);
+      max = opts.subjectMax || values.length * 100;
+    }
+  }
+
+  if (!any) {
+    return {
+      marksObtained: null,
+      maxMarks: opts.subjectMax,
+      finalMarks: null,
+    };
+  }
+
+  return {
+    marksObtained: obtained,
+    maxMarks: max || opts.subjectMax,
+    finalMarks: subjectFinalMarks({
+      marksObtained: obtained,
+      achievementMarks: opts.achievementMarks,
+      graceMarks: opts.graceMarks,
+      maxMarks: max || opts.subjectMax,
+      isAbsent: false,
+    }),
   };
 }
 
@@ -174,7 +290,6 @@ export async function GET(request: NextRequest) {
       select: { code: true, udiseCode: true, name: true },
     });
     const schoolCode = String(schoolRow?.code || schoolRow?.udiseCode || "").trim();
-    const splitResult = schoolCode === "24261004404";
 
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
@@ -182,7 +297,9 @@ export async function GET(request: NextRequest) {
     });
     if (!exam) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    const termMeta = splitResult ? parseExamTermMeta(exam.termMeta) : null;
+    // Always parse term meta — HS mid marks live in remarks.scores[termKey]
+    // (e.g. "exam"), not only in marksObtained.
+    const termMeta = parseExamTermMeta(exam.termMeta);
 
     const results = await prisma.examResult.findMany({
       where: { examId, ...(filterStudentId ? { studentId: filterStudentId } : {}) },
@@ -241,7 +358,11 @@ export async function GET(request: NextRequest) {
           };
       const studentResults = results.filter((r) => r.studentId === student.id);
       const rc = reportCards.find((r) => r.studentId === student.id);
-      const subjectRows = exam.subjects.map((sub) => {
+      const printSubjects = exam.subjects.filter(
+        (sub) => !isComputerSubject(sub.code, sub.name) || hasComputerExams(termMeta),
+      );
+
+      const subjectRows = printSubjects.map((sub) => {
         const r = studentResults.find((x) => x.subjectId === sub.id);
         const term = parseTermRemarks(r?.remarks);
         const scoreMap = term.scores || {};
@@ -252,21 +373,22 @@ export async function GET(request: NextRequest) {
           }
           return null;
         };
+        const split = splitSemesterMarks(
+          termMeta,
+          term,
+          r?.marksObtained ?? null,
+          sub.code,
+          sub.name,
+        );
+        // Prefer structured term scores (mid1/exam/…) over legacy first/second fields
         const first =
+          split.first ??
           term.first ??
-          pickScore("first", "sem1", "term1", "પ્રથમ", "mid1");
+          pickScore("first", "sem1", "term1", "પ્રથમ", "mid1", "exam");
         const second =
+          split.second ??
           term.second ??
           pickScore("second", "sem2", "term2", "દ્વિતીય", "mid2");
-        const split = termMeta
-          ? splitSemesterMarks(
-              termMeta,
-              term,
-              r?.marksObtained ?? null,
-              sub.code,
-              sub.name,
-            )
-          : null;
         const formative = pickScore(
           "formative",
           "omr",
@@ -276,47 +398,56 @@ export async function GET(request: NextRequest) {
         );
         const internal =
           term.internal ?? pickScore("internal", "આંતરિક", "self", "selfstudy");
+
+        const resolved = resolvePrintSubjectMarks({
+          termMeta,
+          termData: term,
+          annualMarks: r?.marksObtained ?? null,
+          subjectMax: sub.maxMarks,
+          achievementMarks: r?.achievementMarks ?? 0,
+          graceMarks: r?.graceMarks ?? 0,
+          isAbsent: r?.isAbsent ?? false,
+          subjectCode: sub.code,
+          subjectName: sub.name,
+          split,
+        });
+
         return {
           subjectId: sub.id,
           name: sub.name,
-          maxMarks: sub.maxMarks,
-          marksObtained: r?.marksObtained != null ? r.marksObtained : null,
+          maxMarks: resolved.maxMarks,
+          marksObtained: resolved.marksObtained,
           achievementMarks: r?.achievementMarks ?? 0,
           graceMarks: r?.graceMarks ?? 0,
-          finalMarks: r
-            ? subjectFinalMarks({
-                marksObtained: r.marksObtained,
-                achievementMarks: r.achievementMarks,
-                graceMarks: r.graceMarks,
-                maxMarks: sub.maxMarks,
-                isAbsent: r.isAbsent,
-              })
-            : null,
+          finalMarks: resolved.finalMarks,
           grade: r?.grade ?? null,
           letterGrade: term.letterGrade ?? r?.grade ?? null,
-          first: split?.first ?? first,
-          second: split?.second ?? second,
-          theory1: split?.theory1 ?? null,
-          internal1: split?.internal1 ?? null,
-          theory2: split?.theory2 ?? null,
-          internal2: split?.internal2 ?? null,
-          absent1: split?.absent1 ?? false,
-          absent2: split?.absent2 ?? false,
+          first,
+          second,
+          theory1: split.theory1,
+          internal1: split.internal1,
+          theory2: split.theory2,
+          internal2: split.internal2,
+          absent1: split.absent1,
+          absent2: split.absent2,
           formative,
           internal,
           isAbsent: r?.isAbsent ?? false,
         };
       });
-      const totals = studentResults.length
-        ? computeStudentTotals(
-            studentResults.map((r) => ({
-              marksObtained: r.marksObtained,
-              achievementMarks: r.achievementMarks,
-              graceMarks: r.graceMarks,
-              maxMarks: r.subject.maxMarks,
-              isAbsent: r.isAbsent,
-            })),
-          )
+
+      const numericForTotals = subjectRows
+        .filter((row) => row.marksObtained != null || row.finalMarks != null || row.isAbsent)
+        .map((row) => ({
+          marksObtained: Number(row.marksObtained || 0),
+          achievementMarks: row.achievementMarks || 0,
+          graceMarks: row.graceMarks || 0,
+          maxMarks: row.maxMarks,
+          isAbsent: row.isAbsent,
+        }));
+
+      const totals = numericForTotals.length
+        ? computeStudentTotals(numericForTotals)
         : rc
           ? {
               totalObtained: 0,
@@ -333,7 +464,14 @@ export async function GET(request: NextRequest) {
         reportCard: rc,
         subjects: subjectRows,
         totals,
-        hasMarks: studentResults.some((r) => r.marksObtained > 0 || r.achievementMarks > 0 || r.graceMarks > 0 || r.isAbsent),
+        hasMarks: subjectRows.some(
+          (row) =>
+            (row.marksObtained != null && Number(row.marksObtained) > 0) ||
+            (row.finalMarks != null && Number(row.finalMarks) > 0) ||
+            row.isAbsent ||
+            row.first != null ||
+            row.second != null,
+        ),
       };
     });
 
