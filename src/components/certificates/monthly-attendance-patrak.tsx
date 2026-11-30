@@ -806,6 +806,46 @@ export function MonthlyAttendancePatrakView({
 }) {
   const resolvedFonts = fonts || defaultPatrakFonts();
   const fontVars = patrakFontCssVars(resolvedFonts);
+  /** Force live sizes — plain CSS vars were losing to later !important rules. */
+  const liveFontCss = `
+.patrak-root[data-patrak-fonts="1"]{
+  --patrak-fs-school:${resolvedFonts.school}pt;
+  --patrak-fs-title:${resolvedFonts.title}pt;
+  --patrak-fs-name:${resolvedFonts.name}pt;
+  --patrak-fs-nameHdr:${resolvedFonts.nameHdr}pt;
+  --patrak-fs-body:${resolvedFonts.body}pt;
+  --patrak-fs-ser:${resolvedFonts.ser}pt;
+  --patrak-fs-gr:${resolvedFonts.gr}pt;
+  --patrak-fs-dob:${resolvedFonts.dob}pt;
+  --patrak-fs-caste:${resolvedFonts.caste}pt;
+  --patrak-fs-day:${resolvedFonts.day}pt;
+  --patrak-fs-vhdr:${resolvedFonts.vhdr}pt;
+  --patrak-fs-summary:${resolvedFonts.summary}pt;
+}
+.patrak-root[data-patrak-fonts="1"] .patrak-head-school{font-size:${resolvedFonts.school}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-title,
+.patrak-root[data-patrak-fonts="1"] .patrak-head .patrak-title{font-size:${resolvedFonts.title}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-name-hdr,
+.patrak-root[data-patrak-fonts="1"] .patrak-unified .patrak-name-hdr{font-size:${resolvedFonts.nameHdr}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-name-cell,
+.patrak-root[data-patrak-fonts="1"] .patrak-unified .patrak-name-cell,
+.patrak-root[data-patrak-fonts="1"] .patrak-reg-left-page tbody td.patrak-name-cell{font-size:${resolvedFonts.name}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-reg-left-page,
+.patrak-root[data-patrak-fonts="1"] .patrak-reg-left-page tbody td{font-size:${resolvedFonts.body}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-reg-left-page tbody td.patrak-name-cell{font-size:${resolvedFonts.name}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-ser-cell,
+.patrak-root[data-patrak-fonts="1"] .patrak-unified td.patrak-ser-cell{font-size:${resolvedFonts.ser}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-unified td.patrak-dob-cell{font-size:${resolvedFonts.dob}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-unified td.patrak-caste-cell,
+.patrak-root[data-patrak-fonts="1"] .patrak-unified td.patrak-cat-cell{font-size:${resolvedFonts.caste}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-reg-right-page,
+.patrak-root[data-patrak-fonts="1"] .patrak-reg-right-page tbody td,
+.patrak-root[data-patrak-fonts="1"] .patrak-day-h,
+.patrak-root[data-patrak-fonts="1"] .patrak-day-c,
+.patrak-root[data-patrak-fonts="1"] .patrak-day-f{font-size:${resolvedFonts.day}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-unified th.patrak-vhdr > span{font-size:${resolvedFonts.vhdr}pt !important;}
+.patrak-root[data-patrak-fonts="1"] .patrak-summary-row .patrak-name-cell{font-size:${resolvedFonts.summary}pt !important;}
+`.replace(/\s+/g, " ");
   const monthName = GUJARATI_MONTHS[parseInt(data.month, 10) - 1] || data.month;
   const yearShort = data.year.slice(-2);
   const cls = data.classification;
@@ -949,7 +989,8 @@ export function MonthlyAttendancePatrakView({
   }, [computerNo, computerNoKey]);
 
   return (
-    <div className="patrak-root" style={fontVars as CSSProperties}>
+    <div className="patrak-root" data-patrak-fonts="1" style={fontVars as CSSProperties}>
+      <style dangerouslySetInnerHTML={{ __html: liveFontCss }} />
       <div className="patrak-day-notes no-print">
         <div className="patrak-day-notes-head">
           <div>
@@ -1896,8 +1937,8 @@ export function MonthlyAttendancePatrakView({
           table-layout: fixed;
           border-spacing: 0;
         }
-        .patrak-root .patrak-reg-left-page { font-size: 8pt; }
-        .patrak-root .patrak-reg-right-page { font-size: 7.5pt; }
+        .patrak-root .patrak-reg-left-page { font-size: var(--patrak-fs-body, 8pt); }
+        .patrak-root .patrak-reg-right-page { font-size: var(--patrak-fs-day, 7.5pt); }
         .patrak-root .patrak-reg-h1 { height: var(--patrak-meta-h); }
         .patrak-root .patrak-reg-h2 { height: var(--patrak-colhdr-h); }
         .patrak-root .patrak-reg-left-page thead th[rowspan="2"],
@@ -1921,7 +1962,7 @@ export function MonthlyAttendancePatrakView({
         .patrak-root .patrak-name-hdr {
           writing-mode: horizontal-tb !important;
           transform: none !important;
-          font-size: 8pt !important;
+          font-size: var(--patrak-fs-nameHdr, 14pt) !important;
           font-weight: 600;
           line-height: 1.25;
           white-space: normal;
@@ -1983,7 +2024,7 @@ export function MonthlyAttendancePatrakView({
           font-size: 7.5pt;
           font-weight: 700;
         }
-        .patrak-root .patrak-ser-cell { font-weight: 700; font-size: 8pt; }
+        .patrak-root .patrak-ser-cell { font-weight: 700; font-size: var(--patrak-fs-ser, 8pt); }
         .patrak-root .patrak-day-h,
         .patrak-root .patrak-day-c,
         .patrak-root .patrak-day-f {
