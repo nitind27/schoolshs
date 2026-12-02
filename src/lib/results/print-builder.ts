@@ -970,19 +970,30 @@ export async function buildExamPrintPayload(opts: {
     }),
   );
 
-  const needsDynamicRank = cards.some((c) => c.hasMarks && c.reportCard?.rank == null);
-  if (needsDynamicRank) {
+  // Rank is ALWAYS managed class-wise (દરેક વર્ગનો રેન્ક પોતાના વર્ગમાં જ):
+  // saved ReportCard.rank may have been computed exam-wide at publish time, so
+  // recompute here per class group and override it on every printed card.
+  {
     const rankMap = new Map<string, number>();
+    const classKeyOf = (s: { classId?: string | null; standard?: string | null; section?: string | null }) =>
+      s.classId || `${s.standard || ""}|${s.section || ""}`;
     if (!filterStudentId) {
-      const rankable = cards
-        .filter((c) => c.hasMarks && c.totals)
-        .map((c) => ({
+      const groups = new Map<string, { studentId: string; percentage: number; totalFinal: number }[]>();
+      for (const c of cards) {
+        if (!c.hasMarks || !c.totals) continue;
+        const key = classKeyOf(c.student as { classId?: string | null; standard?: string | null; section?: string | null });
+        const list = groups.get(key) || [];
+        list.push({
           studentId: c.student.id,
-          percentage: c.totals!.percentage,
-          totalFinal: c.totals!.totalFinal,
-        }));
-      for (const r of assignRanks(rankable)) {
-        rankMap.set(r.studentId, r.rank);
+          percentage: c.totals.percentage,
+          totalFinal: c.totals.totalFinal,
+        });
+        groups.set(key, list);
+      }
+      for (const list of groups.values()) {
+        for (const r of assignRanks(list)) {
+          rankMap.set(r.studentId, r.rank);
+        }
       }
     } else {
       const allExamResults = await prisma.examResult.findMany({
@@ -995,8 +1006,21 @@ export async function buildExamPrintPayload(opts: {
         list.push(row);
         byStudent.set(row.studentId, list);
       }
+      // Single-student print: rank must still be within the student's OWN class,
+      // not across every class/division that has results in this exam.
+      const targetStudent = cards[0]?.student as
+        | { classId?: string | null; standard?: string | null; section?: string | null }
+        | undefined;
+      const targetClassKey = targetStudent ? classKeyOf(targetStudent) : "";
+      const classRows = await prisma.student.findMany({
+        where: { schoolId, id: { in: [...byStudent.keys()] } },
+        select: { id: true, classId: true, standard: true, section: true },
+      });
+      const classKeyByStudent = new Map(classRows.map((s) => [s.id, classKeyOf(s)]));
+
       const rankable: { studentId: string; percentage: number; totalFinal: number }[] = [];
       for (const [sid, rows] of byStudent) {
+        if (targetClassKey && classKeyByStudent.get(sid) !== targetClassKey) continue;
         const resolvedInputs = rows.map((r) => {
           const td = parseTermRemarks(r.remarks);
           const sp = splitSemesterMarks(
@@ -1055,26 +1079,31 @@ export async function buildExamPrintPayload(opts: {
       }
     }
     for (const c of cards) {
-      if (c.hasMarks && c.reportCard?.rank == null) {
-        const r = rankMap.get(c.student.id) ?? null;
-        if (r != null) {
-          c.reportCard = {
-            ...(c.reportCard || {
-              passNumber: null,
-              attendanceTotal: null,
-              attendancePresent: null,
-              termAttendance: {
-                byTerm: {},
-                sem1: { present: null, total: null },
-                sem2: { present: null, total: null },
-                annual: { present: null, total: null },
-              },
-              result: null,
-            }),
-            rank: r,
-          };
+      if (!c.hasMarks) {
+        // No marks in this scope → no rank (clear any stale saved rank)
+        if (c.reportCard && c.reportCard.rank != null) {
+          c.reportCard = { ...c.reportCard, rank: null };
         }
+        continue;
       }
+      const r = rankMap.get(c.student.id) ?? null;
+      if (r == null) continue;
+      // Class-wise rank always wins over the saved (possibly exam-wide) rank
+      c.reportCard = {
+        ...(c.reportCard || {
+          passNumber: null,
+          attendanceTotal: null,
+          attendancePresent: null,
+          termAttendance: {
+            byTerm: {},
+            sem1: { present: null, total: null },
+            sem2: { present: null, total: null },
+            annual: { present: null, total: null },
+          },
+          result: null,
+        }),
+        rank: r,
+      };
     }
   }
 

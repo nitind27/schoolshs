@@ -516,7 +516,7 @@ export async function POST(request: NextRequest) {
         byStudent.set(r.studentId, list);
       }
 
-      const summaryRows: { studentId: string; percentage: number; totalFinal: number; totalGrace: number; data: Record<string, unknown> }[] = [];
+      const summaryRows: { studentId: string; classKey: string; percentage: number; totalFinal: number; totalGrace: number; data: Record<string, unknown> }[] = [];
 
       for (const [studentId, studentResults] of byStudent) {
         const subjectInputs = studentResults.map((r) => ({
@@ -527,8 +527,11 @@ export async function POST(request: NextRequest) {
           isAbsent: r.isAbsent,
         }));
         const totals = computeStudentTotals(subjectInputs, examRules);
+        const st = studentResults[0]?.student;
         summaryRows.push({
           studentId,
+          // Rank is managed per class — never across divisions of the same exam
+          classKey: st?.classId || `${st?.standard || exam.standard || ""}|${st?.section || exam.section || ""}`,
           percentage: totals.percentage,
           totalFinal: totals.totalFinal,
           totalGrace: totals.totalGrace,
@@ -546,7 +549,13 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const ranked = assignRanks(summaryRows);
+      const rankedByClass = new Map<string, typeof summaryRows>();
+      for (const row of summaryRows) {
+        const list = rankedByClass.get(row.classKey) || [];
+        list.push(row);
+        rankedByClass.set(row.classKey, list);
+      }
+      const ranked = [...rankedByClass.values()].flatMap((list) => assignRanks(list));
 
       for (const row of ranked) {
         const existing = await prisma.reportCard.findFirst({
