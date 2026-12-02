@@ -244,8 +244,12 @@ export async function middleware(request: NextRequest) {
   }
 
   if (session.role === "student" && isSchoolAdminRoute(pathname)) {
-    // Students may view the school holiday calendar (read-only APIs)
-    if (isHolidayRoute(pathname)) {
+    // Students may view the school holiday calendar and school notices/notifications (read/ack APIs)
+    if (
+      isHolidayRoute(pathname) ||
+      pathMatches(pathname, "/api/notices") ||
+      pathMatches(pathname, "/api/notifications")
+    ) {
       return NextResponse.next();
     }
     // Own document files — ownership enforced in /api/uploads
@@ -366,6 +370,8 @@ export async function middleware(request: NextRequest) {
       "/profile",
       "/api/account",
       "/letterhead",
+      "/notices",
+      "/api/notices",
     ];
     const allowed =
       (session.role === "teacher" &&
@@ -374,6 +380,8 @@ export async function middleware(request: NextRequest) {
           pathname.startsWith("/classes") ||
           pathname.startsWith("/api/classes") ||
           pathname.startsWith("/students/board-records") ||
+          pathname.startsWith("/students/edit-links") ||
+          pathname.startsWith("/api/students/edit-links") ||
           pathname.startsWith("/api/board-records") ||
           pathname.startsWith("/api/teacher") ||
           pathname.startsWith("/teacher") ||
@@ -389,6 +397,8 @@ export async function middleware(request: NextRequest) {
           pathname.startsWith("/chat") ||
           pathname.startsWith("/api/chat") ||
           pathname.startsWith("/api/uploads/chat") ||
+          pathname.startsWith("/notices") ||
+          pathname.startsWith("/api/notices") ||
           pathname.startsWith("/api/notifications") ||
           pathname.startsWith("/api/birthdays") ||
           pathname.startsWith("/api/help") ||

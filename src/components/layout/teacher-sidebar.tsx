@@ -18,6 +18,8 @@ import {
   PartyPopper,
   GraduationCap,
   Images,
+  Megaphone,
+  Link2,
 } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 import { hrefToFeature, isFeatureEnabled } from "@/lib/school-features";
@@ -66,6 +68,12 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
       group: t("teacherNav.groupMyWork"),
     },
     {
+      href: "/students/edit-links",
+      label: "શેર એડિટ લિંક",
+      icon: Link2,
+      group: t("teacherNav.groupMyWork"),
+    },
+    {
       href: "/teacher/roll-numbers",
       label: t("teacherNav.rollNumbers"),
       icon: Hash,
@@ -105,6 +113,12 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
       href: "/teacher/holidays",
       label: t("nav.staffHolidays"),
       icon: CalendarDays,
+      group: t("teacherNav.groupAcademics"),
+    },
+    {
+      href: "/notices",
+      label: "નોટિસ અને મેસેજ",
+      icon: Megaphone,
       group: t("teacherNav.groupAcademics"),
     },
     {

@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { categoryFromCaste } from "@/lib/category-inference";
 import { syncGrEntryForStudent } from "@/lib/gr-student-sync";
 import { isBuiltinReligion, resolveReligionName } from "@/lib/school-religions";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
   editLinkValueForPrisma,
   isEditLinkField,
@@ -14,22 +15,38 @@ import {
 } from "@/lib/student-edit-link";
 import { logStudentEdits, studentAuditLabel } from "@/lib/change-log";
 
-function bearer(request: NextRequest) {
-  const header = request.headers.get("authorization") || "";
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  return match?.[1]?.trim() || "";
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
 }
 
-export async function POST(request: NextRequest) {
+function resolveParsedSaveToken(request: NextRequest, body: Record<string, unknown>) {
+  const customHeader = request.headers.get("x-edit-link-token")?.trim() || "";
+  const queryToken = request.nextUrl.searchParams.get("token")?.trim() || "";
+  const bodyToken = String(body.linkToken || body.token || "").trim();
+  const authHeader = request.headers.get("authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const bearerToken = match?.[1]?.trim() || "";
+  for (const candidate of [customHeader, queryToken, bodyToken, bearerToken]) {
+    if (!candidate) continue;
+    const parsed = readEditLinkToken(candidate);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+async function handleSave(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
-    const body = await request.json();
-    const parsed = readEditLinkToken(bearer(request) || String(body.token || ""));
-    if (!parsed) return NextResponse.json({ error: "Open the link again" }, { status: 401 });
+    const body = (await request.json()) as Record<string, unknown>;
+    const parsed = resolveParsedSaveToken(request, body);
+    if (!parsed) return mobileJson({ error: "Open the link again" }, { status: 401 }, origin);
 
     const link = await prisma.studentEditLink.findFirst({
       where: { id: parsed.linkId, isActive: true },
     });
-    if (!link) return NextResponse.json({ error: "This link is closed" }, { status: 401 });
+    if (!link) return mobileJson({ error: "This link is closed" }, { status: 401 }, origin);
 
     const allowed = new Set(readStoredFields(link.fieldsJson));
     const updates = Array.isArray(body.students) ? body.students : [];
@@ -113,9 +130,17 @@ export async function POST(request: NextRequest) {
       data: { lastUsedAt: new Date() },
     });
 
-    return NextResponse.json({ success: errors.length === 0, updated, errors });
+    return mobileJson({ success: errors.length === 0, updated, errors }, undefined, origin);
   } catch (error) {
     console.error("[student-edit-link save]", error);
-    return NextResponse.json({ error: "Could not save students" }, { status: 500 });
+    return mobileJson({ error: "Could not save students" }, { status: 500 }, origin);
   }
+}
+
+export async function POST(request: NextRequest) {
+  return handleSave(request);
+}
+
+export async function PATCH(request: NextRequest) {
+  return handleSave(request);
 }

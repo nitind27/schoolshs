@@ -38,6 +38,7 @@ import {
   BadgeCheck,
   UserX,
   Images,
+  Megaphone,
 } from "lucide-react";
 import { SchoolLogo } from "@/components/brand/school-logo";
 import { cn } from "@/lib/utils";
@@ -278,6 +279,12 @@ const useNavGroups = (
         label: t("changeLog.title"),
         icon: History,
         featureKey: "students",
+      },
+      {
+        type: "link",
+        href: "/notices",
+        label: "નોટિસ અને મેસેજ",
+        icon: Megaphone,
       },
       {
         type: "link",

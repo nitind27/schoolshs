@@ -1,18 +1,26 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
   editLinkPasswordMatches,
   readStoredFields,
   signEditLinkToken,
 } from "@/lib/student-edit-link";
 
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
+}
+
 export async function POST(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
     const body = await request.json();
     const code = String(body.code || "").trim().toUpperCase();
     const password = String(body.password || "").trim();
     if (!code || !password) {
-      return NextResponse.json({ error: "ID and password are required" }, { status: 400 });
+      return mobileJson({ error: "ID and password are required" }, { status: 400 }, origin);
     }
 
     const link = await prisma.studentEditLink.findUnique({
@@ -22,10 +30,10 @@ export async function POST(request: NextRequest) {
       },
     });
     if (!link || !link.isActive) {
-      return NextResponse.json({ error: "This link is closed or the ID is wrong" }, { status: 401 });
+      return mobileJson({ error: "This link is closed or the ID is wrong" }, { status: 401 }, origin);
     }
     if (!editLinkPasswordMatches(link.passwordEnc, password)) {
-      return NextResponse.json({ error: "Wrong password" }, { status: 401 });
+      return mobileJson({ error: "Wrong password" }, { status: 401 }, origin);
     }
 
     await prisma.studentEditLink.update({
@@ -33,15 +41,19 @@ export async function POST(request: NextRequest) {
       data: { lastUsedAt: new Date() },
     });
 
-    return NextResponse.json({
-      token: signEditLinkToken(link.id),
-      className: link.schoolClass.name,
-      standard: link.schoolClass.standard,
-      section: link.schoolClass.section,
-      fields: readStoredFields(link.fieldsJson),
-    });
+    return mobileJson(
+      {
+        token: signEditLinkToken(link.id),
+        className: link.schoolClass.name,
+        standard: link.schoolClass.standard,
+        section: link.schoolClass.section,
+        fields: readStoredFields(link.fieldsJson),
+      },
+      undefined,
+      origin,
+    );
   } catch (error) {
     console.error("[student-edit-link auth]", error);
-    return NextResponse.json({ error: "Could not open the link" }, { status: 500 });
+    return mobileJson({ error: "Could not open the link" }, { status: 500 }, origin);
   }
 }

@@ -18,6 +18,7 @@ import { RouteProgressGate } from "@/components/layout/route-progress";
 import { SidebarCollapseProvider } from "@/components/layout/sidebar-collapse";
 import { SchoolThemeProvider } from "@/components/theme/school-theme";
 import { SchoolFeatureRouteGuard } from "@/components/school/school-feature-route-guard";
+import { NoticePopupModal } from "@/components/layout/notice-popup-modal";
 
 function LayoutForRole({ role, children }: { role: UserRole; children: React.ReactNode }) {
   switch (role) {
@@ -251,6 +252,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     return (
       <SchoolFeatureRouteGuard role={role}>
         <LayoutForRole key={role} role={role}>
+          <NoticePopupModal />
           {children}
         </LayoutForRole>
       </SchoolFeatureRouteGuard>

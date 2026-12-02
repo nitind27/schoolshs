@@ -12,6 +12,7 @@ import {
   Info,
   CalendarClock,
   Cake,
+  Megaphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n/locale-provider";
@@ -42,6 +43,8 @@ function typeIcon(type: string) {
       return CalendarClock;
     case "birthday":
       return Cake;
+    case "notice":
+      return Megaphone;
     default:
       return Info;
   }

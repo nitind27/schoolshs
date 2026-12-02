@@ -1,8 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { AuthError, requireSchoolAuth } from "@/lib/auth";
 import { enrolledStudentStatusFilter } from "@/lib/student-list-filters";
 import { sortStudentsBySavedRoll } from "@/lib/roll-order";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
+import { getTeacherScope } from "@/lib/teacher-scope";
 import {
   cleanEditLinkFields,
   formatStoredEditLink,
@@ -11,6 +13,24 @@ import {
   sealEditLinkPassword,
   type EditLinkField,
 } from "@/lib/student-edit-link";
+
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
+}
+
+async function teacherAllowedClassIds(session: Awaited<ReturnType<typeof requireSchoolAuth>>) {
+  if (session.role !== "teacher") return null;
+  const scope = await getTeacherScope(session);
+  return Array.from(
+    new Set([
+      ...scope.homeroomClassIds,
+      ...scope.attendanceClassIds,
+      ...scope.marksClassIds,
+    ]),
+  );
+}
 
 const linkInclude = {
   schoolClass: {
@@ -51,28 +71,35 @@ async function createUniqueLinkForClass(params: {
   return null;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
-    const session = await requireSchoolAuth(["school_admin"]);
+    const session = await requireSchoolAuth(["school_admin", "supervisor", "clerk", "teacher"]);
+    const scopedClassIds = await teacherAllowedClassIds(session);
     const links = await prisma.studentEditLink.findMany({
-      where: { schoolId: session.schoolId },
+      where: {
+        schoolId: session.schoolId,
+        ...(scopedClassIds ? { classId: { in: scopedClassIds.length ? scopedClassIds : ["__none__"] } } : {}),
+      },
       include: linkInclude,
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    return NextResponse.json({ links: links.map(formatStoredEditLink) });
+    return mobileJson({ links: links.map(formatStoredEditLink) }, undefined, origin);
   } catch (error) {
     if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      return mobileJson({ error: error.message }, { status: error.status }, origin);
     }
     console.error("[edit-links GET]", error);
-    return NextResponse.json({ error: "Failed to load links" }, { status: 500 });
+    return mobileJson({ error: "Failed to load links" }, { status: 500 }, origin);
   }
 }
 
 export async function POST(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
-    const session = await requireSchoolAuth(["school_admin"]);
+    const session = await requireSchoolAuth(["school_admin", "supervisor", "clerk", "teacher"]);
+    const scopedClassIds = await teacherAllowedClassIds(session);
     const body = await request.json();
     const rawIds: string[] = Array.isArray(body.classIds)
       ? body.classIds.map((v: unknown) => String(v || "").trim()).filter(Boolean)
@@ -82,17 +109,28 @@ export async function POST(request: NextRequest) {
 
     const fields = cleanEditLinkFields(body.fields);
     if (!classIds.length) {
-      return NextResponse.json({ error: "Select a class" }, { status: 400 });
+      return mobileJson({ error: "Select a class" }, { status: 400 }, origin);
     }
     if (!fields.length) {
-      return NextResponse.json({ error: "Select at least one field" }, { status: 400 });
+      return mobileJson({ error: "Select at least one field" }, { status: 400 }, origin);
+    }
+    if (scopedClassIds) {
+      const allowedSet = new Set(scopedClassIds);
+      const unauthorized = classIds.some((id) => !allowedSet.has(id));
+      if (unauthorized) {
+        return mobileJson(
+          { error: "Teachers can only create edit links for their own assigned classes" },
+          { status: 403 },
+          origin,
+        );
+      }
     }
 
     const schoolClasses = await prisma.schoolClass.findMany({
       where: { id: { in: classIds }, schoolId: session.schoolId },
     });
     if (!schoolClasses.length) {
-      return NextResponse.json({ error: "Class not found" }, { status: 404 });
+      return mobileJson({ error: "Class not found" }, { status: 404 }, origin);
     }
 
     const createdLinks = [];
@@ -115,9 +153,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (!createdLinks.length) {
-      return NextResponse.json(
+      return mobileJson(
         { error: "Selected classes have no active students" },
         { status: 400 },
+        origin,
       );
     }
 
@@ -150,17 +189,21 @@ export async function POST(request: NextRequest) {
           )
         : [];
 
-    return NextResponse.json({
-      link: formatted[0],
-      links: formatted,
-      createdCount: formatted.length,
-      students,
-    });
+    return mobileJson(
+      {
+        link: formatted[0],
+        links: formatted,
+        createdCount: formatted.length,
+        students,
+      },
+      undefined,
+      origin,
+    );
   } catch (error) {
     if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      return mobileJson({ error: error.message }, { status: error.status }, origin);
     }
     console.error("[edit-links POST]", error);
-    return NextResponse.json({ error: "Failed to create edit link" }, { status: 500 });
+    return mobileJson({ error: "Failed to create edit link" }, { status: 500 }, origin);
   }
 }

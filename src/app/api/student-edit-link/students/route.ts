@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { enrolledStudentStatusFilter } from "@/lib/student-list-filters";
 import { sortStudentsBySavedRoll } from "@/lib/roll-order";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
   EDIT_LINK_FIELDS,
   editLinkPrismaSelect,
@@ -11,14 +12,28 @@ import {
 } from "@/lib/student-edit-link";
 import { mergeReligionNames } from "@/lib/school-religions";
 
-function bearer(request: NextRequest) {
-  const header = request.headers.get("authorization") || "";
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  return match?.[1]?.trim() || "";
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
+}
+
+function resolveParsedLinkToken(request: NextRequest) {
+  const customHeader = request.headers.get("x-edit-link-token")?.trim() || "";
+  const queryToken = request.nextUrl.searchParams.get("token")?.trim() || "";
+  const authHeader = request.headers.get("authorization") || "";
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const bearerToken = bearerMatch?.[1]?.trim() || "";
+  for (const candidate of [customHeader, queryToken, bearerToken]) {
+    if (!candidate) continue;
+    const parsed = readEditLinkToken(candidate);
+    if (parsed) return parsed;
+  }
+  return null;
 }
 
 async function openLink(request: NextRequest) {
-  const parsed = readEditLinkToken(bearer(request));
+  const parsed = resolveParsedLinkToken(request);
   if (!parsed) return null;
   const link = await prisma.studentEditLink.findFirst({
     where: { id: parsed.linkId, isActive: true },
@@ -30,9 +45,10 @@ async function openLink(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
     const link = await openLink(request);
-    if (!link) return NextResponse.json({ error: "Open the link again" }, { status: 401 });
+    if (!link) return mobileJson({ error: "Open the link again" }, { status: 401 }, origin);
 
     const fields = readStoredFields(link.fieldsJson);
     const students = sortStudentsBySavedRoll(
@@ -82,17 +98,21 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({
-      className: link.schoolClass.name,
-      standard: link.schoolClass.standard,
-      section: link.schoolClass.section,
-      fields,
-      fieldOrder: EDIT_LINK_FIELDS.filter((field) => fields.includes(field)),
-      religions,
-      students: rows,
-    });
+    return mobileJson(
+      {
+        className: link.schoolClass.name,
+        standard: link.schoolClass.standard,
+        section: link.schoolClass.section,
+        fields,
+        fieldOrder: EDIT_LINK_FIELDS.filter((field) => fields.includes(field)),
+        religions,
+        students: rows,
+      },
+      undefined,
+      origin,
+    );
   } catch (error) {
     console.error("[student-edit-link students]", error);
-    return NextResponse.json({ error: "Could not load students" }, { status: 500 });
+    return mobileJson({ error: "Could not load students" }, { status: 500 }, origin);
   }
 }
