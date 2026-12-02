@@ -82,7 +82,7 @@ export default function StudentLoginSlipsPage() {
         rows
           .filter((r) => Boolean(r.pin && r.grNumber))
           .map(async (r) => {
-            const url = `${origin}/login?schoolCode=${encodeURIComponent(schoolCode)}&gr=${encodeURIComponent(r.grNumber)}`;
+            const url = `${origin}/login?portal=student&schoolCode=${encodeURIComponent(schoolCode)}&gr=${encodeURIComponent(r.grNumber)}`;
             const dataUrl = await QRCode.toDataURL(url, {
               width: 140,
               margin: 1,

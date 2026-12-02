@@ -4,7 +4,17 @@ import { Spinner } from "@/components/ui/loader";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, Mail, Building2, ArrowRight, ArrowLeft, Eye, EyeOff, Check } from "lucide-react";
+import {
+  Lock,
+  Mail,
+  Building2,
+  ArrowRight,
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Check,
+  GraduationCap,
+} from "lucide-react";
 import { SchoolLogo } from "@/components/brand/school-logo";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { LoginBrandBook } from "@/components/auth/login-brand-book";
@@ -42,7 +52,9 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
   const t = useT();
   const mainScrollRef = useRef<HTMLDivElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
-  const isCaPortal = searchParams.get("portal") === "ca";
+  const portalParam = searchParams.get("portal");
+  const isCaPortal = portalParam === "ca";
+  const isStudentPortal = portalParam === "student";
   const sessionRevoked = searchParams.get("reason") === "session_revoked";
 
   const qrSchoolCode = searchParams.get("schoolCode")?.trim().toUpperCase() || "";
@@ -90,11 +102,11 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
     if (typeof window === "undefined") return;
     const remember = localStorage.getItem(REMEMBER_KEY) === "1";
     setRememberMe(remember);
-    if (remember && !qrGrNumber) {
+    if (remember && !qrGrNumber && !isStudentPortal) {
       const savedEmail = localStorage.getItem(REMEMBER_EMAIL_KEY);
       if (savedEmail) setEmail(savedEmail);
     }
-  }, [qrGrNumber]);
+  }, [qrGrNumber, isStudentPortal]);
 
   useEffect(() => {
     if (isCaPortal) {
@@ -631,17 +643,27 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
           <div className="auth-portal-form-card">
             <header className="auth-portal-form-header">
               <p className="auth-portal-form-kicker">
-                {isCaPortal ? t("login.caLoginBadge") : t("login.secureLogin")}
+                {isCaPortal
+                  ? t("login.caLoginBadge")
+                  : isStudentPortal
+                    ? "વિદ્યાર્થી પોર્ટલ • STUDENT LOGIN"
+                    : t("login.secureLogin")}
               </p>
               <h1>
-                {isCaPortal ? t("login.formTitleCa") : t("login.formTitle")}
+                {isCaPortal
+                  ? t("login.formTitleCa")
+                  : isStudentPortal
+                    ? "વિદ્યાર્થી લોગિન (GR નંબર & PIN)"
+                    : t("login.formTitle")}
               </h1>
               <p>
                 {isCaPortal
                   ? t("login.formSubtitleCa")
-                  : branding
-                    ? t("login.formSubtitle")
-                    : t("login.formSubtitleNew")}
+                  : isStudentPortal
+                    ? "તમારો શાળા કોડ, GR નંબર અને 6-અંકનો PIN (અથવા પાસવર્ડ) દાખલ કરી લોગિન કરો."
+                    : branding
+                      ? t("login.formSubtitle")
+                      : t("login.formSubtitleNew")}
               </p>
             </header>
 
@@ -732,18 +754,32 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
               <div className="auth-portal-field">
                 <label className="auth-portal-label" htmlFor="email">
-                  ઈમેલ અથવા GR નંબર (Email / GR No.)
+                  {isStudentPortal
+                    ? "વિદ્યાર્થી GR નંબર (અથવા ઈમેલ)"
+                    : isCaPortal
+                      ? t("common.email")
+                      : "ઈમેલ અથવા GR નંબર (Email / GR No.)"}
                 </label>
                 <div className="auth-portal-input-wrap">
-                  <Mail className="auth-portal-input-icon" strokeWidth={1.75} />
+                  {isStudentPortal ? (
+                    <GraduationCap className="auth-portal-input-icon" strokeWidth={1.75} />
+                  ) : (
+                    <Mail className="auth-portal-input-icon" strokeWidth={1.75} />
+                  )}
                   <input
                     id="email"
-                    type="text"
+                    type={isCaPortal ? "email" : "text"}
                     required
                     autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email અથવા વિદ્યાર્થી GR નંબર (દા.ત. 23674)"
+                    placeholder={
+                      isStudentPortal
+                        ? "તમારો GR નંબર લખો (દા.ત. 23674)"
+                        : isCaPortal
+                          ? t("login.emailPlaceholder")
+                          : "Email અથવા વિદ્યાર્થી GR નંબર (દા.ત. 23674)"
+                    }
                     className="auth-portal-input"
                     disabled={isLocked || studentSetupRequired}
                   />
@@ -752,7 +788,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
               <div className="auth-portal-field">
                 <label className="auth-portal-label" htmlFor="password">
-                  {t("login.password")}
+                  {isStudentPortal ? "6-અંકનો લોગિન PIN અથવા પાસવર્ડ" : t("login.password")}
                 </label>
                 <div className="auth-portal-input-wrap">
                   <Lock className="auth-portal-input-icon" strokeWidth={1.75} />
@@ -764,7 +800,11 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t("login.passwordPlaceholder")}
+                    placeholder={
+                      isStudentPortal
+                        ? "6-અંકનો PIN અથવા તમારો પાસવર્ડ"
+                        : t("login.passwordPlaceholder")
+                    }
                     className="auth-portal-input"
                     style={{ paddingRight: "2.5rem" }}
                     disabled={isLocked || studentSetupRequired}
@@ -1065,6 +1105,52 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
               </button>
             )}
             </form>
+
+            {/* Separate Student Portal Switcher Link Below Login Form */}
+            {!isCaPortal && (
+              <div className="mt-4 rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50/80 via-sky-50/70 to-indigo-50/60 p-3">
+                {isStudentPortal ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-slate-700">
+                      <span className="font-bold text-[#0f294a]">પ્રિન્સિપાલ / શિક્ષક / ક્લાર્ક છો?</span>
+                      <span className="block text-[11px] text-slate-500">
+                        શાળા સ્ટાફ એકાઉન્ટથી લોગિન કરવા અહીં ક્લિક કરો.
+                      </span>
+                    </div>
+                    <Link
+                      href={`/login${schoolCode.trim() ? `?schoolCode=${encodeURIComponent(schoolCode.trim().toUpperCase())}` : ""}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#0f294a]/20 bg-white px-3 py-1.5 text-xs font-bold text-[#0f294a] shadow-2xs hover:bg-slate-50"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      સ્ટાફ લોગિન
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0d7377] text-white">
+                        <GraduationCap className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 text-xs">
+                        <span className="block font-extrabold text-[#0f294a]">
+                          વિદ્યાર્થી લોગિન (Student Login)
+                        </span>
+                        <span className="block text-[11px] text-slate-600">
+                          GR નંબર અને 6-અંકના PIN થી અલગ Student Login ખોલો
+                        </span>
+                      </div>
+                    </div>
+                    <Link
+                      href={`/login?portal=student${schoolCode.trim() ? `&schoolCode=${encodeURIComponent(schoolCode.trim().toUpperCase())}` : ""}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0d7377] px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0b5f63]"
+                    >
+                      <span>Student Login</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="auth-portal-footer">
               <p className="auth-portal-managed">{t("landing.managedBy")}</p>
