@@ -60,6 +60,7 @@ function PrintInner() {
 
       const mapped: PrintCard[] = (d.cards || []).map((c: PrintCard) => ({
         student: c.student,
+        verifyToken: c.verifyToken,
         exam: d.exam,
         reportCard: c.reportCard,
         subjects: c.subjects,

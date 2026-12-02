@@ -17,6 +17,7 @@ import {
   parseTermRemarks,
   pickSubjectMarkField,
   resolveTermInternalMax,
+  resolveTermPassMarks,
   serializeExamTermMeta,
   serializeTermRemarks,
   TERM_INTERNAL_MARK_KEYS,
@@ -40,6 +41,7 @@ import { describeMarkChange, logMarkEdits, studentAuditLabel } from "@/lib/chang
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { compareRollNumbers } from "@/lib/attendance";
+import { createResultVerifyToken } from "@/lib/results/verify-token";
 
 function termStatsForExam(
   meta: ExamTermMeta,
@@ -68,6 +70,7 @@ function termStatsForExam(
       totalMax: term.totalMax,
       computerOutOf: Math.max(0, Number(term.computerOutOf) || 0) || undefined,
       marksDisplay: term.marksDisplay ?? ((term.internalMax ?? 0) > 0 ? "split" : "paper"),
+      passMarks: resolveTermPassMarks(term),
       published: term.published,
       locked: term.locked,
       examDate: term.examDate,
@@ -165,20 +168,29 @@ export async function GET(request: NextRequest) {
       ),
       allowedCodes,
     );
-    const visibleStudents = students.map((st) => {
-      const summary = summarizeTermMarks(st.subjectMarks, examRules);
-      return {
-        ...st,
-        subjectMarks: filterByTeacherSubjects(st.subjectMarks, allowedCodes),
-        obtained: summary.obtained,
-        max: summary.max,
-        percent: summary.percent,
-        percentage: summary.percent,
-        grade: summary.grade,
-        result: summary.result,
-        resultStatus: summary.result,
-      };
-    });
+    const visibleStudents = await Promise.all(
+      students.map(async (st) => {
+        const summary = summarizeTermMarks(st.subjectMarks, examRules, term.passMarks);
+        const verifyToken = await createResultVerifyToken({
+          schoolId: session.schoolId,
+          examId: exam.id,
+          studentId: st.studentId,
+          termKey: term.key,
+        });
+        return {
+          ...st,
+          verifyToken,
+          subjectMarks: filterByTeacherSubjects(st.subjectMarks, allowedCodes),
+          obtained: summary.obtained,
+          max: summary.max,
+          percent: summary.percent,
+          percentage: summary.percent,
+          grade: summary.grade,
+          result: summary.result,
+          resultStatus: summary.result,
+        };
+      }),
+    );
 
     return NextResponse.json({
       class: {
@@ -190,7 +202,10 @@ export async function GET(request: NextRequest) {
         academicYear: schoolClass.academicYear,
       },
       exam: { id: exam.id, isPublished: exam.isPublished },
-      term,
+      term: {
+        ...term,
+        passMarks: resolveTermPassMarks(term, examRules),
+      },
       termMeta: meta,
       rules: examRules,
       subjects: visibleSubjects,

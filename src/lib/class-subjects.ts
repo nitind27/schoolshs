@@ -17,6 +17,9 @@ import {
   isReplaceableUpperPrimaryMeta,
   songadhHs1112TermMeta,
   isReplaceableSongadhHsMeta,
+  secondaryStd9TermMeta,
+  secondaryStd10TermMeta,
+  resolveExamSubjectMaxMarks,
   SONGADH_HS_SCHOOL_CODE,
 } from "@/lib/results/exam-terms";
 import { resultSessionName } from "@/lib/results/config";
@@ -75,6 +78,9 @@ export function classSubjectsToMarksSheetConfig(
       shortName: s.shortName || s.name.slice(0, 2),
       type: s.type === "grade" ? "grade" : "numeric",
       code: s.code,
+      ...(s.type !== "grade" && s.maxMarks > 0 && s.maxMarks !== 100
+        ? { maxMarks: s.maxMarks }
+        : {}),
     })),
   };
 }
@@ -415,6 +421,7 @@ export async function pruneExamSubjectsNotInConfig(
 export async function syncExamSubjects(
   examId: string,
   configSubjects: MarksSheetSubjectDef[],
+  defaultNumericMax = 100,
 ) {
   const existing = await prisma.examSubject.findMany({
     where: { examId },
@@ -430,7 +437,15 @@ export async function syncExamSubjects(
     const aliasHit = existing.find(
       (s) => !used.has(s.id) && subjectNamesMatch(def, s.name, s.code || ""),
     );
-    const nextMax = def.type === "grade" ? 0 : def.maxMarks ?? 100;
+    // Prefer exam-scheme max (e.g. Std 10 → 80) over legacy blank/100 subject defaults.
+    const nextMax =
+      def.type === "grade"
+        ? 0
+        : defaultNumericMax > 0 &&
+            defaultNumericMax !== 100 &&
+            (def.maxMarks == null || def.maxMarks === 100)
+          ? defaultNumericMax
+          : (def.maxMarks ?? defaultNumericMax);
     const found =
       [byCode.get(def.code), byName.get(def.name), aliasHit].find(
         (s): s is NonNullable<typeof s> => {
@@ -495,15 +510,23 @@ export async function ensureClassExam(
     select: { code: true, udiseCode: true },
   });
   const schoolCode = (school?.code || school?.udiseCode || "").trim();
+  const normalizedStd = String(schoolClass.standard || "").trim().replace(/^0+/, "");
   const upperPrimaryResult = schoolCode === "24261004404";
   const songadhHs1112 =
     schoolCode === SONGADH_HS_SCHOOL_CODE &&
-    ["11", "12"].includes(String(schoolClass.standard || "").replace(/^0+/, ""));
+    ["11", "12"].includes(normalizedStd);
+  const isStd9 = !upperPrimaryResult && normalizedStd === "9";
+  const isStd10 = !upperPrimaryResult && normalizedStd === "10";
   const starterMeta = upperPrimaryResult
     ? upperPrimaryResultTermMeta()
     : songadhHs1112
       ? songadhHs1112TermMeta()
-      : defaultExamTermMeta(2);
+      : isStd9
+        ? secondaryStd9TermMeta()
+        : isStd10
+          ? secondaryStd10TermMeta()
+          : defaultExamTermMeta(2);
+  const starterPassingMarks = isStd9 ? 17 : isStd10 ? 26 : 33;
 
   let exam = await prisma.exam.findFirst({
     where: {
@@ -517,6 +540,7 @@ export async function ensureClassExam(
   });
 
   if (!exam) {
+    const starterNumericMax = resolveExamSubjectMaxMarks(starterMeta);
     exam = await prisma.exam.create({
       data: {
         schoolId,
@@ -526,15 +550,19 @@ export async function ensureClassExam(
         standard: schoolClass.standard,
         section: schoolClass.section,
         term: "Annual",
-        maxMarks: 1000,
-        passingMarks: 33,
+        maxMarks: sheetConfig.subjects.reduce(
+          (sum, s) =>
+            sum + (s.type === "grade" ? 0 : s.maxMarks ?? starterNumericMax),
+          0,
+        ),
+        passingMarks: starterPassingMarks,
         reopeningDate: options?.reopeningDate || null,
         termMeta: serializeExamTermMeta(starterMeta),
         subjects: {
           create: sheetConfig.subjects.map((s, i) => ({
             name: s.name,
             code: s.code,
-            maxMarks: s.type === "grade" ? 0 : 100,
+            maxMarks: s.type === "grade" ? 0 : s.maxMarks ?? starterNumericMax,
             sortOrder: i,
           })),
         },
@@ -542,7 +570,9 @@ export async function ensureClassExam(
       include: { subjects: { orderBy: { sortOrder: "asc" } } },
     });
   } else {
-    await syncExamSubjects(exam.id, sheetConfig.subjects);
+    const currentMeta = parseExamTermMeta(exam.termMeta);
+    const activeNumericMax = resolveExamSubjectMaxMarks(currentMeta);
+    await syncExamSubjects(exam.id, sheetConfig.subjects, activeNumericMax);
     // Drop Computer (and other orphans) from HS exams so totals/% stay correct
     if (!standardAllowsComputerSubject(schoolClass.standard)) {
       await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
@@ -558,9 +588,48 @@ export async function ensureClassExam(
   if (upperPrimaryResult && isReplaceableUpperPrimaryMeta(parseExamTermMeta(exam.termMeta))) {
     const entered = await prisma.examResult.count({ where: { examId: exam.id } });
     if (entered === 0) {
+      const nextMeta = upperPrimaryResultTermMeta();
+      await syncExamSubjects(
+        exam.id,
+        sheetConfig.subjects,
+        resolveExamSubjectMaxMarks(nextMeta),
+      );
       await prisma.exam.update({
         where: { id: exam.id },
-        data: { termMeta: serializeExamTermMeta(upperPrimaryResultTermMeta()) },
+        data: { termMeta: serializeExamTermMeta(nextMeta) },
+      });
+      exam = await prisma.exam.findFirst({
+        where: { id: exam.id },
+        include: { subjects: { orderBy: { sortOrder: "asc" } } },
+      });
+    }
+  }
+
+  // Std 9 → /50 pass 17; Std 10 → /80 pass 26 (print + entry must match).
+  if ((isStd9 || isStd10) && exam) {
+    const currentMeta = parseExamTermMeta(exam.termMeta);
+    const nextMeta = isStd9 ? secondaryStd9TermMeta() : secondaryStd10TermMeta();
+    const nextNumericMax = resolveExamSubjectMaxMarks(nextMeta);
+    const expectedPass = isStd9 ? 17 : 26;
+    const currentMax = resolveExamSubjectMaxMarks(currentMeta);
+    const subjectsWrongMax = (exam.subjects || []).some(
+      (s) => s.maxMarks > 0 && s.maxMarks !== nextNumericMax,
+    );
+    const needsScheme =
+      currentMax !== nextNumericMax ||
+      exam.passingMarks !== expectedPass ||
+      subjectsWrongMax ||
+      currentMeta.terms.every((t) => t.passMarks == null);
+    if (needsScheme) {
+      await syncExamSubjects(exam.id, sheetConfig.subjects, nextNumericMax);
+      const numericCount = sheetConfig.subjects.filter((s) => s.type !== "grade").length;
+      await prisma.exam.update({
+        where: { id: exam.id },
+        data: {
+          termMeta: serializeExamTermMeta(nextMeta),
+          passingMarks: expectedPass,
+          maxMarks: numericCount * nextNumericMax,
+        },
       });
       exam = await prisma.exam.findFirst({
         where: { id: exam.id },

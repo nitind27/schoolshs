@@ -574,6 +574,16 @@ const gu: Messages = {
     fixSplitBeforeApply: "વર્ગમાં લાગુ કરતા પહેલા ગુણનું વિભાજન ઠીક કરો",
     splitError:
       "ખોટું વિભાજન: પેપર {{paper}} + શિક્ષક {{internal}} = {{sum}}, પરંતુ કુલ {{total}} છે",
+    passOutOf: "પાસિંગ ગુણ (પાસ થવા માટે)",
+    passOutOfHint: "ઓટો: 50 માંથી 17, 80 માંથી 26, 100 માંથી 33 — અહીંથી બદલી શકાય",
+    passPreview: "પાસ ગુણ: {{total}} માંથી {{pass}}",
+    passError: "પાસિંગ ગુણ ({{pass}}) કુલ ગુણ ({{max}}) કરતાં વધુ ન હોઈ શકે",
+    presetStd9: "ધો. 9 (50 · પાસ 17)",
+    presetStd10: "ધો. 10 (80 · પાસ 26)",
+    preset100: "100 · પાસ 33",
+    preset8020: "80 + 20 = 100 · પાસ 33",
+    chipPass: "પાસ {{pass}}",
+    editExamTitle: "પરીક્ષા સુધારો",
     paperShort: "પેપર",
     teacherShort: "શિક્ષક",
     paperTeacherTotal:

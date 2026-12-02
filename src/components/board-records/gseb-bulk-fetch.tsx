@@ -1,10 +1,19 @@
 "use client";
 
-import { Spinner } from "@/components/ui/loader";
 import { useCallback, useRef, useState } from "react";
-import { Download, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Globe,
+  StopCircle,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/loader";
+import { toast } from "@/components/ui/toast";
 import { useT } from "@/i18n/locale-provider";
+import type { BoardResultListRow } from "@/lib/board-records/result-list-data";
 
 export type GsebBulkStudent = {
   id: string;
@@ -13,7 +22,6 @@ export type GsebBulkStudent = {
 };
 
 type RowStatus = "pending" | "running" | "ok" | "fail" | "skip";
-
 type RowState = GsebBulkStudent & { status: RowStatus; message?: string };
 
 const BATCH_DELAY_MS = 600;
@@ -31,11 +39,13 @@ export function GsebBulkFetch({
   standard,
   onComplete,
   compact = false,
+  onGoEntry,
 }: {
   students: GsebBulkStudent[];
   standard: "10" | "12";
   onComplete?: () => void;
   compact?: boolean;
+  onGoEntry?: () => void;
 }) {
   const t = useT();
   const abortRef = useRef(false);
@@ -51,7 +61,7 @@ export function GsebBulkFetch({
 
   const start = useCallback(async () => {
     if (!eligible.length) {
-      alert(t("boardRecords.gsebBulkNoSeats"));
+      toast.warning(t("boardRecords.gsebBulkNoSeats"));
       return;
     }
 
@@ -62,7 +72,7 @@ export function GsebBulkFetch({
     const initial: RowState[] = eligible.map((s) => ({ ...s, status: "pending" }));
     setRows(initial);
 
-    let done = 0;
+    let okSoFar = 0;
 
     for (let i = 0; i < eligible.length; i++) {
       if (abortRef.current) break;
@@ -81,6 +91,7 @@ export function GsebBulkFetch({
         const data = await res.json();
 
         if (res.ok && data.result && data.result.studentName && data.result.percentage != null) {
+          okSoFar++;
           const pct = data.result.percentage;
           const label = `${pct}%${data.result.result ? ` · ${data.result.result}` : ""}`;
           setRows((prev) =>
@@ -98,10 +109,10 @@ export function GsebBulkFetch({
                     message:
                       data.error ||
                       (data.invalidSeat
-                        ? "Invalid seat — result cleared"
+                        ? "અમાન્ય સીટ નંબર"
                         : data.cleared
-                          ? "Failed — old result cleared"
-                          : "No result / invalid seat"),
+                          ? "પરિણામ મળ્યું નથી"
+                          : "ડેટા મળ્યો નથી"),
                   }
                 : r,
             ),
@@ -110,24 +121,29 @@ export function GsebBulkFetch({
       } catch {
         setRows((prev) =>
           prev.map((r) =>
-            r.id === student.id ? { ...r, status: "fail", message: "Network error" } : r,
+            r.id === student.id ? { ...r, status: "fail", message: "નેટવર્ક ભૂલ" } : r,
           ),
         );
       }
 
-      done++;
       if (i < eligible.length - 1 && !abortRef.current) {
         await sleep(BATCH_DELAY_MS);
       }
     }
 
     setRunning(false);
+    if (!abortRef.current) {
+      toast.info(
+        `GSEB પ્રક્રિયા પૂર્ણ (${okSoFar}/${eligible.length} સફળ)`,
+      );
+    }
     onComplete?.();
   }, [eligible, onComplete, standard, t]);
 
   const stop = () => {
     abortRef.current = true;
     setRunning(false);
+    toast.info("GSEB ફેચ રોકવામાં આવ્યું");
   };
 
   const finished = rows.filter((r) => r.status === "ok" || r.status === "fail").length;
@@ -136,14 +152,33 @@ export function GsebBulkFetch({
   const failCount = rows.filter((r) => r.status === "fail").length;
 
   return (
-    <div className={compact ? "" : "rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4 shadow-sm"}>
+    <div
+      className={
+        compact
+          ? ""
+          : "rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50/80 via-white to-sky-50/40 p-4 sm:p-5 shadow-sm space-y-3"
+      }
+    >
       {!compact && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between mb-3">
-          <div>
-            <p className="text-sm font-bold text-slate-900">{t("boardRecords.gsebBulkTitle")}</p>
-            <p className="text-xs text-slate-600 mt-0.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-100/70 px-2.5 py-0.5 text-[10px] font-extrabold text-violet-900">
+              <Globe className="h-3 w-3" />
+              result.gseb.org લાઈવ સિંક
+            </div>
+            <p className="text-sm sm:text-base font-black text-slate-900">
+              {t("boardRecords.gsebBulkTitle")}
+            </p>
+            <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
               {standard === "12" ? t("boardRecords.gsebBulkDescHsc") : t("boardRecords.gsebBulkDesc")}
             </p>
+          </div>
+
+          <div className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums">
+            <span className="block text-[10px] font-bold text-slate-400">ફેચ માટે તૈયાર</span>
+            <strong className="text-sm font-black text-violet-800">
+              {eligible.length} / {students.length} વિદ્યાર્થી
+            </strong>
           </div>
         </div>
       )}
@@ -154,34 +189,55 @@ export function GsebBulkFetch({
           size={compact ? "sm" : "default"}
           disabled={running || eligible.length === 0}
           onClick={() => void start()}
-          className="gap-1.5 bg-violet-600 hover:bg-violet-700"
+          className="gap-1.5 bg-gradient-to-r from-[#0f294a] to-violet-700 hover:from-[#08172b] hover:to-violet-800 text-white shadow-xs"
         >
           {running ? <Spinner size="sm" /> : <Download className="h-4 w-4" />}
           {running
             ? t("boardRecords.gsebBulkRunning", { done: finished, total: eligible.length })
             : t("boardRecords.gsebBulkBtn", { count: eligible.length })}
         </Button>
+
         {running && (
-          <Button type="button" variant="outline" size="sm" onClick={stop}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={stop}
+            className="border-rose-200 text-rose-700 hover:bg-rose-50"
+          >
+            <StopCircle className="h-3.5 w-3.5" />
             {t("common.cancel")}
           </Button>
         )}
-        {!running && students.length > eligible.length && (
-          <span className="text-xs text-amber-700">
+
+        {!running && eligible.length === 0 && onGoEntry && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onGoEntry}
+            className="border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+          >
+            પહેલાં સીટ નંબર ઉમેરો →
+          </Button>
+        )}
+
+        {!running && eligible.length > 0 && students.length > eligible.length && (
+          <span className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
             {t("boardRecords.gsebBulkMissingSeats", { count: students.length - eligible.length })}
           </span>
         )}
       </div>
 
       {open && (
-        <div className="mt-4 space-y-3">
+        <div className="mt-3 space-y-2.5">
           <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
             <div
-              className="h-full bg-violet-600 transition-all duration-300"
+              className="h-full bg-gradient-to-r from-violet-600 to-teal-500 transition-all duration-300"
               style={{ width: `${progress}%` }}
             />
           </div>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs font-semibold text-slate-600 tabular-nums">
             {t("boardRecords.gsebBulkProgress", {
               done: finished,
               total: eligible.length,
@@ -189,17 +245,19 @@ export function GsebBulkFetch({
               fail: failCount,
             })}
           </p>
-          <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white text-xs divide-y divide-slate-100">
+          <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white text-xs divide-y divide-slate-100">
             {rows.map((r) => (
               <div key={r.id} className="flex items-center gap-2 px-3 py-2">
                 {r.status === "running" && <Spinner size="sm" />}
                 {r.status === "ok" && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
                 {r.status === "fail" && <XCircle className="h-3.5 w-3.5 text-red-500 shrink-0" />}
                 {r.status === "pending" && <AlertCircle className="h-3.5 w-3.5 text-slate-300 shrink-0" />}
-                <span className="flex-1 truncate font-medium text-slate-800">{r.name}</span>
+                <span className="flex-1 truncate font-semibold text-slate-800">{r.name}</span>
                 <span className="font-mono text-slate-500 shrink-0">{r.seatNo}</span>
                 {r.message && (
-                  <span className={`shrink-0 font-semibold ${r.status === "ok" ? "text-emerald-700" : "text-red-600"}`}>
+                  <span
+                    className={`shrink-0 font-bold ${r.status === "ok" ? "text-emerald-700" : "text-red-600"}`}
+                  >
                     {r.message}
                   </span>
                 )}
@@ -232,7 +290,7 @@ export function ResultListGsebFetch({
   standard: "10" | "12";
   eligibleCount: number;
   onComplete: (payload: {
-    rows: import("@/lib/board-records/result-list-data").BoardResultListRow[];
+    rows: BoardResultListRow[];
     summary: { ok: number; fail: number; eligible: number };
   }) => void;
 }) {
@@ -242,7 +300,7 @@ export function ResultListGsebFetch({
 
   const fetchAll = async () => {
     if (!classId || eligibleCount === 0) {
-      alert(t("boardRecords.gsebBulkNoSeats"));
+      toast.warning(t("boardRecords.gsebBulkNoSeats"));
       return;
     }
     setRunning(true);
@@ -258,7 +316,7 @@ export function ResultListGsebFetch({
       setSummary({ ok: data.summary.ok, fail: data.summary.fail, eligible: data.summary.eligible });
       onComplete({ rows: data.rows, summary: data.summary });
     } catch (e) {
-      alert(e instanceof Error ? e.message : "GSEB fetch failed");
+      toast.error(e instanceof Error ? e.message : "GSEB fetch failed");
     } finally {
       setRunning(false);
     }

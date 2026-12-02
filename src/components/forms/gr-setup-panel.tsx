@@ -23,6 +23,11 @@ import {
 } from "lucide-react";
 import type { SchoolClass, Student } from "@/generated/prisma/client";
 import { FINANCIAL_YEARS, DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
+import {
+  isGujaratiScript,
+  transliterateToGujarati,
+  transliterateToGujaratiLive,
+} from "@/lib/gujarati/transliterate-core";
 import { useT } from "@/i18n/locale-provider";
 import "./gr-picker.css";
 
@@ -38,6 +43,8 @@ type ClassGrOption = {
   grNumber: string;
   studentId: string | null;
   name: string;
+  nameGu?: string | null;
+  nameEn?: string | null;
   source: "student" | "gr_entry" | "both";
   status?: string | null;
   standard?: string | null;
@@ -101,6 +108,17 @@ function classLabelFromOption(g: ClassGrOption) {
 function isBlankName(name: string | null | undefined) {
   const n = String(name || "").trim();
   return !n || n === "—" || n === "-" || n === "— —" || /^[—\-\s]+$/.test(n);
+}
+
+/** Always display Gujarati name in the GR list (auto-transliterates English fallback if needed). */
+function displayGrNameGu(g: Pick<ClassGrOption, "name" | "nameGu" | "nameEn">): string {
+  const gu = String(g.nameGu || "").trim();
+  if (!isBlankName(gu)) return isGujaratiScript(gu) ? gu : transliterateToGujarati(gu) || gu;
+  const raw = String(g.name || "").trim();
+  if (!isBlankName(raw)) return isGujaratiScript(raw) ? raw : transliterateToGujarati(raw) || raw;
+  const en = String(g.nameEn || "").trim();
+  if (!isBlankName(en)) return transliterateToGujarati(en) || en;
+  return "";
 }
 
 export function GrSetupPanel({
@@ -180,22 +198,6 @@ export function GrSetupPanel({
     [resolveClassLabel, t],
   );
 
-  const buildConflictFromList = useCallback(
-    (gr: string, fromList: ClassGrOption): GrConflict | null => {
-      if (!fromList.studentId) return null;
-      return {
-        studentId: fromList.studentId,
-        grNumber: gr,
-        name:
-          fromList.name && fromList.name !== "—"
-            ? fromList.name
-            : t("studentForm.grUnknownStudent"),
-        classLabel: classLabelFromOption(fromList),
-      };
-    },
-    [t],
-  );
-
   const loadGrList = useCallback(
     async (opts: { classId?: string; academicYear?: string }) => {
       const params = new URLSearchParams();
@@ -221,19 +223,23 @@ export function GrSetupPanel({
 
   useEffect(() => {
     if (locked) return;
-    setSelectedExistingGr("");
-    if (deferClassAssignment) {
-      if (classId) void loadGrList({ classId });
-      else if (academicYear) void loadGrList({ academicYear });
-      else setGrOptions([]);
-    } else {
-      void loadGrList({ classId });
-    }
+    const tmr = window.setTimeout(() => {
+      setSelectedExistingGr("");
+      if (deferClassAssignment) {
+        if (classId) void loadGrList({ classId });
+        else if (academicYear) void loadGrList({ academicYear });
+        else setGrOptions([]);
+      } else {
+        void loadGrList({ classId });
+      }
+    }, 0);
+    return () => window.clearTimeout(tmr);
   }, [classId, academicYear, locked, deferClassAssignment, loadGrList]);
 
   useEffect(() => {
     if (!locked || !grNumber) return;
-    setSelectedExistingGr(grNumber);
+    const tmr = window.setTimeout(() => setSelectedExistingGr(grNumber), 0);
+    return () => window.clearTimeout(tmr);
   }, [locked, grNumber]);
 
   const goEditConflict = (id?: string) => {
@@ -441,9 +447,11 @@ export function GrSetupPanel({
     if (!changingGr) return;
     const next = changeGrValue.trim();
     if (!next || next === grNumber.trim()) {
-      setChangeConflicts([]);
-      setChangeChecking(false);
-      return;
+      const tmr = window.setTimeout(() => {
+        setChangeConflicts([]);
+        setChangeChecking(false);
+      }, 0);
+      return () => window.clearTimeout(tmr);
     }
     const timer = setTimeout(async () => {
       setChangeChecking(true);
@@ -488,30 +496,6 @@ export function GrSetupPanel({
     onGrNumberChange("");
   };
 
-  const formatGrOptionLabel = useCallback((g: ClassGrOption) => {
-    const std = String(g.standard || "").trim();
-    const sec = String(g.section || "").trim();
-    const fromLabel = g.classLabel?.includes("-") ? g.classLabel.split("-") : null;
-    const classStd = std || fromLabel?.[0]?.trim() || "";
-    const classSec = sec || fromLabel?.[1]?.trim() || "";
-    const bracket =
-      classStd && classSec
-        ? `[${classStd}-${classSec}]`
-        : classStd
-          ? `[${classStd}]`
-          : g.classLabel
-            ? `[${g.classLabel}]`
-            : g.className
-              ? `[${g.className}]`
-              : "";
-    const namePart = g.name && g.name !== "—" ? g.name : "";
-    let label = `GR ${g.grNumber}`;
-    if (namePart && bracket) label = `GR ${g.grNumber} — ${namePart} ${bracket}`;
-    else if (namePart) label = `GR ${g.grNumber} — ${namePart}`;
-    else if (bracket) label = `GR ${g.grNumber} ${bracket}`;
-    return label;
-  }, []);
-
   const grClassFilterOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const g of grOptions) {
@@ -522,28 +506,37 @@ export function GrSetupPanel({
   }, [grOptions]);
 
   const filteredGrOptions = useMemo(() => {
-    const q = grSearch.trim().toLowerCase();
+    const tokens = grSearch
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
     return grOptions.filter((g) => {
-      if (grClassFilter) {
-        const label = classLabelFromOption(g);
-        if (label !== grClassFilter) return false;
-      }
-      if (!q) return true;
-      const hay = [
-        g.grNumber,
-        g.name,
-        g.classLabel,
-        g.className,
-        g.standard,
-        g.section,
-        formatGrOptionLabel(g),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
+      const clsLabel = classLabelFromOption(g);
+      if (grClassFilter && clsLabel !== grClassFilter) return false;
+      if (!tokens.length) return true;
+
+      const guName = displayGrNameGu(g).toLowerCase();
+      const enName = String(g.nameEn || (!isGujaratiScript(g.name || "") ? g.name : "") || "").toLowerCase();
+      const grVal = String(g.grNumber || "").trim().toLowerCase();
+      const rawName = String(g.name || "").toLowerCase();
+      const clsLower = clsLabel.toLowerCase();
+
+      return tokens.every((tok) => {
+        if (grVal.includes(tok)) return true;
+        if (guName.includes(tok) || enName.includes(tok) || rawName.includes(tok)) return true;
+        if (/[a-z]/i.test(tok)) {
+          const phoneticGu = transliterateToGujaratiLive(tok).trim().toLowerCase();
+          if (phoneticGu && guName.includes(phoneticGu)) return true;
+        }
+        // Only match class token when no class filter is active and query looks like a class label (e.g. "11-d" or "11")
+        if (!grClassFilter && (tok.includes("-") || /^\d{1,2}$/.test(tok))) {
+          if (clsLower.includes(tok)) return true;
+        }
+        return false;
+      });
     });
-  }, [grOptions, grSearch, grClassFilter, formatGrOptionLabel]);
+  }, [grOptions, grSearch, grClassFilter]);
 
   const pickExistingGr = (gr: string) => {
     setSelectedExistingGr(gr);
@@ -650,11 +643,6 @@ export function GrSetupPanel({
           {!locked && academicYear && yearClasses.length === 0 && (
             <p className="mt-1.5 text-xs text-amber-700">{t("studentForm.grNoClassesForYear")}</p>
           )}
-          {deferClassAssignment && !locked ? (
-            <p className="mt-1.5 text-xs leading-snug text-slate-500">
-              {t("studentForm.classOptionalHint")}
-            </p>
-          ) : null}
         </div>
 
         {!locked && canOpenGr && (
@@ -757,9 +745,7 @@ export function GrSetupPanel({
                                 <span className="gr-combo__gr">GR {selectedGrOption.grNumber}</span>
                                 <span className="gr-combo__sep">·</span>
                                 <span className="gr-combo__name">
-                                  {isBlankName(selectedGrOption.name)
-                                    ? t("studentForm.grUnnamedDraft")
-                                    : selectedGrOption.name}
+                                  {displayGrNameGu(selectedGrOption) || t("studentForm.grUnnamedDraft")}
                                 </span>
                               </>
                             ) : (
@@ -785,7 +771,7 @@ export function GrSetupPanel({
                             type="search"
                             value={grSearch}
                             onChange={(e) => setGrSearch(e.target.value)}
-                            placeholder={t("studentForm.grSearchPlaceholder")}
+                            placeholder="GR નંબર અથવા નામ (ગુજરાતી / English) લખો..."
                             autoComplete="off"
                             autoFocus
                           />
@@ -810,9 +796,8 @@ export function GrSetupPanel({
                           ) : (
                             filteredGrOptions.map((g) => {
                               const active = selectedExistingGr === g.grNumber;
-                              const displayName = isBlankName(g.name)
-                                ? t("studentForm.grUnnamedDraft")
-                                : g.name;
+                              const guText = displayGrNameGu(g);
+                              const displayName = guText || t("studentForm.grUnnamedDraft");
                               return (
                                 <button
                                   key={g.grNumber}
@@ -826,7 +811,7 @@ export function GrSetupPanel({
                                   <span className="gr-combo__opt-gr">{g.grNumber}</span>
                                   <span
                                     className="gr-combo__opt-name"
-                                    data-empty={isBlankName(g.name) ? "true" : undefined}
+                                    data-empty={!guText ? "true" : undefined}
                                   >
                                     {displayName}
                                   </span>
@@ -1116,10 +1101,8 @@ export function GrSetupPanel({
           </p>
         )}
 
-        {locked ? (
+        {locked && (
           <p className="text-[11px] leading-snug text-slate-500">{t("studentForm.grLockedEditHint")}</p>
-        ) : (
-          <p className="text-[11px] leading-snug text-slate-500">{t("studentForm.grSetupHint")}</p>
         )}
       </div>
     </div>

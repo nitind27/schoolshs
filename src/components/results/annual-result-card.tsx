@@ -7,8 +7,10 @@ import {
 } from "@/lib/results/config";
 import { studentFullNameGu } from "@/lib/student-names";
 import { toLatinDigits } from "@/lib/digits";
+import { ResultVerifyQr } from "@/components/results/result-verify-qr";
 
 export type ResultCardData = {
+  verifyToken?: string | null;
   student: {
     id?: string;
     firstName: string;
@@ -53,6 +55,7 @@ export type ResultCardData = {
     achievementMarks?: number;
     graceMarks?: number;
     finalMarks: number | null;
+    isAbsent?: boolean;
   }[];
   totals?: {
     totalObtained: number;
@@ -199,7 +202,7 @@ function ResultFront({ data }: { data: ResultCardData }) {
               <td className="rc-col-subject rc-subject-name">
                 {sub ? subjectLabel(sub.name) : ""}
               </td>
-              <td>{sub ? toGuDigits(sub.maxMarks) : ""}</td>
+              <td>{sub && sub.maxMarks > 0 ? toGuDigits(sub.maxMarks) : ""}</td>
               <td className="rc-val">
                 {sub ? toGuDigits(cell(sub.marksObtained)) : ""}
               </td>
@@ -221,7 +224,7 @@ function ResultFront({ data }: { data: ResultCardData }) {
           ))}
           <tr className="rc-total-row">
             <td className="rc-subject-name">કુલ માર્ક</td>
-            <td className="rc-bold">{toGuDigits(totalMaxMarks)}</td>
+            <td className="rc-bold">{totalMaxMarks > 0 ? toGuDigits(totalMaxMarks) : ""}</td>
             <td className="rc-val rc-bold">
               {toGuDigits(data.totals?.totalObtained)}
             </td>
@@ -240,27 +243,44 @@ function ResultFront({ data }: { data: ResultCardData }) {
       </table>
 
       <div className="rc-footer">
-        <div>
-          પાસ નંબર <Dot w={120} val={toGuDigits(rc?.passNumber)} />
-        </div>
-        <div>
-          વર્ષ દરમ્યાન <Dot w={40} val={toGuDigits(rc?.attendanceTotal)} />{" "}
-          દિવસમાંથી <Dot w={40} val={toGuDigits(rc?.attendancePresent)} /> દિવસ
-          હાજર
-        </div>
-        <div className="rc-result-line">
-          પરિણામ :{" "}
-          <span className={isPass && !isPromoted ? "rc-result-active" : ""}>
-            પાસ થાય છે.
-          </span>
-          {" / "}
-          <span className={isPromoted ? "rc-result-active" : ""}>
-            ઉપર ચઢાવવામાં આવે છે.
-          </span>
-          {" / "}
-          <span className={isFail ? "rc-result-active" : ""}>
-            નાપાસ થાય છે.
-          </span>
+        <div className="rc-footer-grid">
+          <div className="rc-footer-info">
+            <div>
+              પાસ નંબર <Dot w={120} val={toGuDigits(rc?.passNumber)} />
+            </div>
+            <div>
+              વર્ષ દરમ્યાન <Dot w={40} val={toGuDigits(rc?.attendanceTotal)} />{" "}
+              દિવસમાંથી <Dot w={40} val={toGuDigits(rc?.attendancePresent)} /> દિવસ
+              હાજર
+            </div>
+            <div className="rc-result-line">
+              પરિણામ :{" "}
+              <span className={isPass && !isPromoted ? "rc-result-active" : ""}>
+                પાસ થાય છે.
+              </span>
+              {" / "}
+              <span className={isPromoted ? "rc-result-active" : ""}>
+                ઉપર ચઢાવવામાં આવે છે.
+              </span>
+              {" / "}
+              <span className={isFail ? "rc-result-active" : ""}>
+                નાપાસ થાય છે.
+              </span>
+            </div>
+          </div>
+          {data.verifyToken ? (
+            <div className="rc-footer-qr">
+              <ResultVerifyQr
+                token={data.verifyToken}
+                sizeMm={String(st.standard || "") === "9" ? 14.5 : 21}
+                color={INK}
+                caption="ચકાસણી QR"
+                subCaption={String(st.standard || "") === "9" ? undefined : "Google Lens Scan"}
+                layout={String(st.standard || "") === "9" ? "vertical" : "horizontal"}
+                showCaption={true}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
@@ -472,6 +492,19 @@ export function AnnualResultCard({
           padding-top: 5mm;
           font-size: 12px;
           line-height: 2.1;
+        }
+        .rc-footer-grid {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+        }
+        .rc-footer-info {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        .rc-footer-qr {
+          flex: 0 0 auto;
         }
         .rc-result-line {
           margin-top: 2px;

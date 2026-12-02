@@ -418,7 +418,15 @@ export function computeStudentMarksSheet(
   const numericCount = numericSubjects.length;
   const maxConverted = numericCount * 100;
 
-  // Pass only if every numeric subject has ≥33 out of 100 (મેળવેલ/રૂપાંતરણ)
+  const hasAnnualOrFinalRow = config.examRows.some(
+    (r) => r.kind === "annual" || r.kind === "final",
+  );
+
+  // Sum component totals for footer when sheet only tracks mid exams (e.g. Std 12)
+  let totalCompObtained = 0;
+  let totalCompMax = 0;
+
+  // Pass only if every numeric subject passes its active total out-of
   let decidedSubjects = 0;
   let allSubjectsPass = true;
   for (const sub of subjects) {
@@ -426,6 +434,39 @@ export function computeStudentMarksSheet(
     if (subjectUsesComputerRows(sub.subject, config)) continue;
     const cells = subjectCells[sub.subject.code];
     if (!cells) continue;
+
+    if (!hasAnnualOrFinalRow) {
+      let subCompSum = 0;
+      let subCompMax = 0;
+      let subAbsent = false;
+      let subAny = false;
+      for (const row of componentRows) {
+        if (!rowAppliesToSubject(row, sub.subject, config)) continue;
+        const key = row.termKey || row.key;
+        const abs = Boolean(sub.absent?.[key]);
+        const raw =
+          sub.scores[key] ??
+          (row.kind === "first" ? sub.first : null) ??
+          (row.kind === "second" ? sub.second : null) ??
+          (row.kind === "third" ? sub.third : null);
+        const val = paperWithLegacyInternal(raw, key, sub, config);
+        const hasVal = raw != null || num(sub.internalScores?.[key]) > 0;
+        if (!abs && !hasVal) continue;
+        subAny = true;
+        if (abs) subAbsent = true;
+        subCompSum += abs ? 0 : val;
+        subCompMax += Number(row.maxMarks) > 0 ? Number(row.maxMarks) : 50;
+      }
+      if (!subAny) continue;
+      decidedSubjects += 1;
+      totalCompObtained += subCompSum;
+      totalCompMax += subCompMax;
+      if (subAbsent || !isSubjectPassing(subCompSum, subCompMax || 100)) {
+        allSubjectsPass = false;
+      }
+      continue;
+    }
+
     const finalMark = Number(cells.final);
     const hasMarks =
       (Number.isFinite(finalMark) && finalMark > 0) ||
@@ -440,6 +481,17 @@ export function computeStudentMarksSheet(
     }
   }
 
+  const effectivePct = hasAnnualOrFinalRow
+    ? pct(totalFinal, maxConverted)
+    : pct(totalCompObtained, totalCompMax);
+  const effectiveFinalCell = hasAnnualOrFinalRow
+    ? totalFinal
+      ? fmt(totalFinal)
+      : null
+    : decidedSubjects > 0
+      ? fmt(totalCompObtained, 0)
+      : null;
+
   const summaryCells: Record<string, RowCellValue> = {
     max: "",
     first: componentTotals.first ?? componentTotals.mid1 ?? null,
@@ -447,20 +499,20 @@ export function computeStudentMarksSheet(
     third: componentTotals.third ?? componentTotals.mid3 ?? null,
     internal: totalInternal || null,
     annual: totalAnnual || null,
-    total: totalObtained || null,
+    total: (hasAnnualOrFinalRow ? totalObtained : totalCompObtained) || null,
     converted: totalConverted ? fmt(totalConverted) : null,
     achievement: totalAchievement || null,
     special: totalSpecial || null,
     grace: totalGrace || null,
-    final: totalFinal ? fmt(totalFinal) : null,
-    totalMarks: totalObtained || null,
+    final: effectiveFinalCell,
+    totalMarks: (hasAnnualOrFinalRow ? totalObtained : totalCompObtained) || null,
     maxFirst: numericCount * rowMax(config, "first", 50),
     maxSecond: numericCount * rowMax(config, "second", 50),
     maxThird: numericCount * rowMax(config, "third", 0),
     maxInternal: numericCount * rowMax(config, "internal", 20),
     maxAnnual: numericCount * rowMax(config, "annual", 80),
     maxTotal: numericCount * totalTermMax,
-    percentage: pct(totalFinal, maxConverted),
+    percentage: effectivePct,
     result:
       decidedSubjects > 0
         ? allSubjectsPass
@@ -526,17 +578,33 @@ export function buildSubjectInput(
   };
 }
 
+/** Row-level પરિણામ — shows પાસ / નાપાસ (empty only when no marks). */
 export function rowPassFail(obtained: number | null | undefined, max: number | null): string {
   if (obtained == null || max == null || max <= 0) return "";
-  return isSubjectPassing(Number(obtained), max)
-    ? ""
-    : "નાપાસ";
+  const n = Number(obtained);
+  if (!Number.isFinite(n)) return "";
+  return isSubjectPassing(n, max) ? "પાસ" : "નાપાસ";
+}
+
+/** Per-subject પરિણામ out of subject max (default 100 → need ≥33). */
+export function subjectPassFail(
+  obtained: number | null | undefined,
+  maxMarks: number | null | undefined,
+): string {
+  if (obtained == null || !Number.isFinite(Number(obtained))) return "";
+  const max = Number(maxMarks) > 0 ? Number(maxMarks) : 100;
+  return isSubjectPassing(Number(obtained), max) ? "પાસ" : "નાપાસ";
 }
 
 export function assignSheetRanks<T extends { id: string; percentage: number | null; finalTotal: number }>(
   rows: T[],
 ): (T & { rank: number | null })[] {
-  const eligible = rows.filter((r) => r.percentage != null && r.percentage > 0);
+  // Rank everyone with any obtained marks (pass or fail) so ક્રમ always shows
+  const eligible = rows.filter(
+    (r) =>
+      (r.percentage != null && Number(r.percentage) > 0) ||
+      (Number(r.finalTotal) || 0) > 0,
+  );
   const sorted = [...eligible].sort((a, b) => {
     const ap = a.percentage ?? 0;
     const bp = b.percentage ?? 0;
@@ -547,7 +615,13 @@ export function assignSheetRanks<T extends { id: string; percentage: number | nu
   const rankById = new Map<string, number>();
   let rank = 1;
   for (let i = 0; i < sorted.length; i++) {
-    if (i > 0 && sorted[i].percentage !== sorted[i - 1].percentage) rank = i + 1;
+    if (
+      i > 0 &&
+      (sorted[i].percentage !== sorted[i - 1].percentage ||
+        sorted[i].finalTotal !== sorted[i - 1].finalTotal)
+    ) {
+      rank = i + 1;
+    }
     rankById.set(sorted[i].id, rank);
   }
 

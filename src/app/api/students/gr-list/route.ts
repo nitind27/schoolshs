@@ -2,13 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { AuthError, requireSchoolAuth } from "@/lib/auth";
 import { enrolledStudentStatusFilter } from "@/lib/student-list-filters";
+import {
+  studentFullNameEn,
+  studentFullNameGu,
+  studentListName,
+  type StudentNameLike,
+} from "@/lib/student-names";
 
-function displayName(s: {
-  firstName?: string | null;
-  surname?: string | null;
-  middleName?: string | null;
-}) {
-  return [s.firstName, s.middleName, s.surname].filter(Boolean).join(" ").trim();
+function resolveBilingualNames(s: StudentNameLike): {
+  name: string;
+  nameGu: string;
+  nameEn: string;
+} {
+  const nameGu = studentFullNameGu(s).trim();
+  const nameEn = studentFullNameEn(s).trim();
+  const name = studentListName(s) || nameGu || nameEn || "—";
+  return {
+    name,
+    nameGu: nameGu || (name !== "—" ? name : ""),
+    nameEn,
+  };
 }
 
 function sortGr(a: string, b: string) {
@@ -35,6 +48,8 @@ type Row = {
   grNumber: string;
   studentId: string | null;
   name: string;
+  nameGu: string;
+  nameEn: string;
   source: "student" | "gr_entry" | "both";
   status?: string | null;
   standard: string | null;
@@ -42,6 +57,23 @@ type Row = {
   className: string | null;
   classLabel: string;
 };
+
+const STUDENT_NAME_SELECT = {
+  id: true,
+  grNumber: true,
+  firstName: true,
+  middleName: true,
+  surname: true,
+  firstNameGu: true,
+  middleNameGu: true,
+  surnameGu: true,
+  fatherName: true,
+  fatherNameGu: true,
+  aadhaarNameGu: true,
+  status: true,
+  standard: true,
+  section: true,
+} as const;
 
 /** List GR / admission numbers for a class, or for a whole academic year. */
 export async function GET(request: NextRequest) {
@@ -90,14 +122,7 @@ export async function GET(request: NextRequest) {
             ],
           },
           select: {
-            id: true,
-            grNumber: true,
-            firstName: true,
-            middleName: true,
-            surname: true,
-            status: true,
-            standard: true,
-            section: true,
+            ...STUDENT_NAME_SELECT,
             schoolClass: { select: { name: true, standard: true, section: true } },
           },
           orderBy: { grNumber: "asc" },
@@ -115,6 +140,7 @@ export async function GET(request: NextRequest) {
             id: true,
             grNumber: true,
             firstName: true,
+            fatherName: true,
             surname: true,
             studentId: true,
             standard: true,
@@ -134,10 +160,11 @@ export async function GET(request: NextRequest) {
             section: s.schoolClass?.section || s.section,
             className: s.schoolClass?.name,
           }) || clsLabel;
+        const names = resolveBilingualNames(s);
         map.set(gr, {
           grNumber: gr,
           studentId: s.id,
-          name: displayName(s) || "—",
+          ...names,
           source: "student",
           status: s.status,
           standard: s.schoolClass?.standard || s.standard || cls.standard,
@@ -151,14 +178,21 @@ export async function GET(request: NextRequest) {
         const gr = String(g.grNumber || "").trim();
         if (!gr) continue;
         const existing = map.get(gr);
-        const grName = [g.firstName, g.surname].filter(Boolean).join(" ").trim();
+        const grNames = resolveBilingualNames({
+          firstName: g.firstName,
+          middleName: g.fatherName,
+          surname: g.surname,
+        });
         const label =
           classLabel({ standard: g.standard, section: g.section }) || clsLabel;
         if (existing) {
+          const hasExistingName = existing.name !== "—";
           map.set(gr, {
             ...existing,
             source: "both",
-            name: existing.name !== "—" ? existing.name : grName || existing.name,
+            name: hasExistingName ? existing.name : grNames.name,
+            nameGu: existing.nameGu || grNames.nameGu,
+            nameEn: existing.nameEn || grNames.nameEn,
             studentId: existing.studentId || g.studentId,
             standard: existing.standard || g.standard,
             section: existing.section || g.section,
@@ -168,7 +202,7 @@ export async function GET(request: NextRequest) {
           map.set(gr, {
             grNumber: gr,
             studentId: g.studentId,
-            name: grName || "—",
+            ...grNames,
             source: "gr_entry",
             standard: g.standard,
             section: g.section,
@@ -213,14 +247,7 @@ export async function GET(request: NextRequest) {
           ],
         },
         select: {
-          id: true,
-          grNumber: true,
-          firstName: true,
-          middleName: true,
-          surname: true,
-          status: true,
-          standard: true,
-          section: true,
+          ...STUDENT_NAME_SELECT,
           classId: true,
           schoolClass: { select: { name: true, standard: true, section: true } },
         },
@@ -235,6 +262,7 @@ export async function GET(request: NextRequest) {
           id: true,
           grNumber: true,
           firstName: true,
+          fatherName: true,
           surname: true,
           studentId: true,
           standard: true,
@@ -254,10 +282,11 @@ export async function GET(request: NextRequest) {
         section: linked?.section || s.section,
         className: linked?.name,
       });
+      const names = resolveBilingualNames(s);
       map.set(gr, {
         grNumber: gr,
         studentId: s.id,
-        name: displayName(s) || "—",
+        ...names,
         source: "student",
         status: s.status,
         standard: linked?.standard || s.standard || null,
@@ -271,13 +300,20 @@ export async function GET(request: NextRequest) {
       const gr = String(g.grNumber || "").trim();
       if (!gr) continue;
       const existing = map.get(gr);
-      const grName = [g.firstName, g.surname].filter(Boolean).join(" ").trim();
+      const grNames = resolveBilingualNames({
+        firstName: g.firstName,
+        middleName: g.fatherName,
+        surname: g.surname,
+      });
       const label = classLabel({ standard: g.standard, section: g.section });
       if (existing) {
+        const hasExistingName = existing.name !== "—";
         map.set(gr, {
           ...existing,
           source: "both",
-          name: existing.name !== "—" ? existing.name : grName || existing.name,
+          name: hasExistingName ? existing.name : grNames.name,
+          nameGu: existing.nameGu || grNames.nameGu,
+          nameEn: existing.nameEn || grNames.nameEn,
           studentId: existing.studentId || g.studentId,
           standard: existing.standard || g.standard,
           section: existing.section || g.section,
@@ -287,7 +323,7 @@ export async function GET(request: NextRequest) {
         map.set(gr, {
           grNumber: gr,
           studentId: g.studentId,
-          name: grName || "—",
+          ...grNames,
           source: "gr_entry",
           standard: g.standard,
           section: g.section,

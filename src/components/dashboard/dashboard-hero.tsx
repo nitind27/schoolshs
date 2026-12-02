@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Moon, Sun, SunMedium, Sunset } from "lucide-react";
+import { Moon, Palette, Sun, SunMedium, Sunset } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
 
@@ -14,6 +14,13 @@ export interface DashboardHeroProps {
   logoPath?: string | null;
   tagline?: string | null;
   academicYear?: string | null;
+  theme?: "royal" | "emerald";
+  onToggleTheme?: () => void;
+  liveSummary?: {
+    presentPercent?: number;
+    udisePercent?: number;
+    pendingClassesCount?: number;
+  } | null;
 }
 
 function getGreetingKey(hour: number): "goodMorning" | "goodAfternoon" | "goodEvening" | "goodNight" {
@@ -35,6 +42,9 @@ export function DashboardHero({
   logoPath,
   tagline,
   academicYear,
+  theme = "royal",
+  onToggleTheme,
+  liveSummary,
 }: DashboardHeroProps) {
   const t = useT();
   const [now, setNow] = useState(() => new Date());
@@ -105,12 +115,45 @@ export function DashboardHero({
             <p className="dashboard-hero-tagline">
               {tagline?.trim() || t("dashboard.subtitle")}
             </p>
+            {liveSummary && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                {typeof liveSummary.presentPercent === "number" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/12 border border-white/20 px-2.5 py-0.5 text-emerald-100 backdrop-blur-xs tabular-nums">
+                    ● આજની હાજરી: {liveSummary.presentPercent}%
+                  </span>
+                )}
+                {typeof liveSummary.udisePercent === "number" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/12 border border-white/20 px-2.5 py-0.5 text-amber-100 backdrop-blur-xs tabular-nums">
+                    UDISE+: {liveSummary.udisePercent}%
+                  </span>
+                )}
+                {typeof liveSummary.pendingClassesCount === "number" &&
+                  liveSummary.pendingClassesCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-amber-100 tabular-nums">
+                      ⚠️ {liveSummary.pendingClassesCount} વર્ગ હાજરી બાકી
+                    </span>
+                  )}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="dashboard-hero-clock shrink-0" aria-label={dateStr}>
-          <p className="dashboard-hero-time tabular-nums">{timeStr}</p>
-          <p className="dashboard-hero-date">{dateStr}</p>
+        <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title="Switch Dashboard Theme"
+              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-sm transition-colors self-end"
+            >
+              <Palette className="h-3.5 w-3.5 text-amber-300" />
+              {theme === "royal" ? "રોયલ નેવી થીમ" : "એમરાલ્ડ થીમ"}
+            </button>
+          )}
+          <div className="dashboard-hero-clock shrink-0" aria-label={dateStr}>
+            <p className="dashboard-hero-time tabular-nums">{timeStr}</p>
+            <p className="dashboard-hero-date">{dateStr}</p>
+          </div>
         </div>
       </div>
     </header>

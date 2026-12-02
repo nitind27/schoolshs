@@ -581,6 +581,16 @@ const en = {
     fixSplitBeforeApply: "Fix the marks split before applying to classes",
     splitError:
       "Invalid split: Paper {{paper}} + Teacher {{internal}} = {{sum}}, but Total is {{total}}",
+    passOutOf: "Passing marks (minimum to pass)",
+    passOutOfHint: "Auto: 17/50, 26/80, 33/100 — edit anytime",
+    passPreview: "Pass mark: {{pass}} out of {{total}}",
+    passError: "Passing marks ({{pass}}) cannot exceed entry max ({{max}})",
+    presetStd9: "Std 9 (50 · Pass 17)",
+    presetStd10: "Std 10 (80 · Pass 26)",
+    preset100: "100 · Pass 33",
+    preset8020: "80 + 20 = 100 · Pass 33",
+    chipPass: "Pass {{pass}}",
+    editExamTitle: "Edit exam",
     paperShort: "Paper",
     teacherShort: "Teacher",
     paperTeacherTotal:

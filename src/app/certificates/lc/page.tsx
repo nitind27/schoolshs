@@ -30,17 +30,59 @@ import { useT } from "@/i18n/locale-provider";
 import { studentListName } from "@/lib/student-names";
 import { PageLoader } from "@/components/ui/loader";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
+import type { LCExtraFields } from "@/lib/certificates/lc-draft";
+import { Check, Loader2, RotateCcw, AlertCircle } from "lucide-react";
 
-type ExtraFields = {
-  reason: string;
-  progress: string;
-  conduct: string;
-  leavingDate: string;
-  sscExam: string;
-  sscSeatNo: string;
-  remarks: string;
-  outwardNo: string;
+type ExtraFields = LCExtraFields;
+
+const DEFAULT_EXTRA: ExtraFields = {
+  reason: "Further Education",
+  progress: "Good",
+  conduct: "Good",
+  leavingDate: "",
+  sscExam: "2026",
+  sscSeatNo: "",
+  remarks: "",
+  outwardNo: "",
 };
+
+/** Maps direct inline LC field keys back into print/extra state so edits stay 2-way synced. */
+const DIRECT_TO_PRINT_KEY: Record<string, keyof LCPrintText> = {
+  nameEn: "nameEn",
+  nameGu: "nameGu",
+  casteEn: "religionCasteEn",
+  religionCasteEn: "religionCasteEn",
+  casteGu: "religionCasteGu",
+  religionCasteGu: "religionCasteGu",
+  motherEn: "motherEn",
+  motherGu: "motherGu",
+  birthEn: "birthPlaceEn",
+  birthPlaceEn: "birthPlaceEn",
+  birthGu: "birthPlaceGu",
+  birthPlaceGu: "birthPlaceGu",
+  lastEn: "lastSchoolEn",
+  lastSchoolEn: "lastSchoolEn",
+  lastGu: "lastSchoolGu",
+  lastSchoolGu: "lastSchoolGu",
+  reasonGu: "reasonGu",
+  progressGu: "progressGu",
+  conductGu: "conductGu",
+  remarksGu: "remarksGu",
+};
+
+const DIRECT_TO_EXTRA_KEY: Record<string, keyof ExtraFields> = {
+  reasonEn: "reason",
+  progressEn: "progress",
+  conductEn: "conduct",
+  remarksEn: "remarks",
+  leaving: "leavingDate",
+  leavingDate: "leavingDate",
+  outwardNo: "outwardNo",
+  sscExam: "sscExam",
+  sscSeatNo: "sscSeatNo",
+};
+
+type SaveState = "idle" | "saving" | "saved" | "error";
 
 function seedPrintFromStudent(s: LCData["student"], extra: ExtraFields): LCPrintText {
   return {
@@ -77,7 +119,13 @@ function LCContent() {
 
   const LeavingCertificateView = useMemo(
     () =>
-      getCertificateViewForType(packId, "lc") as typeof import("@/components/certificates/leaving-certificate").LeavingCertificateView,
+      getCertificateViewForType(packId, "lc") as React.ComponentType<{
+        data: LCData;
+        directOverrides?: Record<string, string>;
+        onDirectFieldChange?: (key: string, value: string) => void;
+        onDirectFieldCommit?: () => void;
+        onResetAll?: () => void;
+      }>,
     [packId],
   );
 
@@ -108,21 +156,199 @@ function LCContent() {
   >([]);
   const [source, setSource] = useState<"none" | "preview" | "live">("none");
   const [lcData, setLcData] = useState<LCData | null>(null);
-  const [extra, setExtra] = useState<ExtraFields>({
-    reason: "Further Education",
-    progress: "Good",
-    conduct: "Good",
-    leavingDate: "",
-    sscExam: "2026",
-    sscSeatNo: "",
-    remarks: "",
-    outwardNo: "",
-  });
+  const [extra, setExtra] = useState<ExtraFields>({ ...DEFAULT_EXTRA });
   const [print, setPrint] = useState<LCPrintText>({});
-  const setPrintField = (key: keyof LCPrintText, value: string) => {
-    setPrint((prev) => ({ ...prev, [key]: value }));
-  };
+  const [directFields, setDirectFields] = useState<Record<string, string>>({});
+  const [saveState, setSaveState] = useState<SaveState>("idle");
   const autoLoadedRef = useRef(false);
+
+  const activeStudentId = source === "live" ? lcData?.student?.id || "" : "";
+  const extraRef = useRef(extra);
+  extraRef.current = extra;
+  const printRef = useRef(print);
+  printRef.current = print;
+  const directFieldsRef = useRef(directFields);
+  directFieldsRef.current = directFields;
+  const activeStudentIdRef = useRef(activeStudentId);
+  activeStudentIdRef.current = activeStudentId;
+  const pendingSaveRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const persistDraft = useCallback(async (opts?: { keepalive?: boolean }) => {
+    const sid = activeStudentIdRef.current;
+    if (!sid) return;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveRef.current = false;
+    if (!opts?.keepalive) setSaveState("saving");
+    try {
+      const res = await fetch("/api/certificates/lc-draft", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        keepalive: opts?.keepalive,
+        body: JSON.stringify({
+          studentId: sid,
+          extra: extraRef.current,
+          print: printRef.current,
+          fields: directFieldsRef.current,
+        }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      if (activeStudentIdRef.current === sid && !pendingSaveRef.current && !opts?.keepalive) {
+        setSaveState("saved");
+      }
+    } catch {
+      if (activeStudentIdRef.current === sid && !opts?.keepalive) {
+        setSaveState("error");
+      }
+    }
+  }, []);
+
+  const scheduleAutoSave = useCallback(() => {
+    if (!activeStudentIdRef.current) return;
+    pendingSaveRef.current = true;
+    setSaveState("saving");
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      void persistDraft();
+    }, 450);
+  }, [persistDraft]);
+
+  const flushAutoSave = useCallback(
+    (keepalive = false) => {
+      if (!pendingSaveRef.current || !activeStudentIdRef.current) return;
+      void persistDraft({ keepalive });
+    },
+    [persistDraft],
+  );
+
+  useEffect(() => {
+    const onBeforeUnload = () => flushAutoSave(true);
+    const onPageHide = () => flushAutoSave(true);
+    const onBeforePrint = () => flushAutoSave(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushAutoSave(true);
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeprint", onBeforePrint);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeprint", onBeforePrint);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [flushAutoSave]);
+
+  const updateExtra = useCallback(
+    (patch: Partial<ExtraFields>) => {
+      const prev = extraRef.current;
+      const next = { ...prev, ...patch };
+      extraRef.current = next;
+      setExtra(next);
+
+      // Keep corresponding Gujarati print text in sync unless user already customized it
+      const printPatch: Partial<LCPrintText> = {};
+      if ("reason" in patch) {
+        const prevAuto = lcGuText(prev.reason);
+        if (!printRef.current.reasonGu || printRef.current.reasonGu === prevAuto) {
+          printPatch.reasonGu = lcGuText(next.reason);
+        }
+      }
+      if ("progress" in patch) {
+        const prevAuto = lcGuText(prev.progress);
+        if (!printRef.current.progressGu || printRef.current.progressGu === prevAuto) {
+          printPatch.progressGu = lcGuText(next.progress);
+        }
+      }
+      if ("conduct" in patch) {
+        const prevAuto = lcGuText(prev.conduct);
+        if (!printRef.current.conductGu || printRef.current.conductGu === prevAuto) {
+          printPatch.conductGu = lcGuText(next.conduct);
+        }
+      }
+      if ("remarks" in patch) {
+        const prevAuto = lcGuText(prev.remarks);
+        if (!printRef.current.remarksGu || printRef.current.remarksGu === prevAuto) {
+          printPatch.remarksGu = lcGuText(next.remarks);
+        }
+      }
+      if (Object.keys(printPatch).length > 0) {
+        const nextPrint = { ...printRef.current, ...printPatch };
+        printRef.current = nextPrint;
+        setPrint(nextPrint);
+      }
+
+      scheduleAutoSave();
+    },
+    [scheduleAutoSave],
+  );
+
+  const setPrintField = useCallback(
+    (key: keyof LCPrintText, value: string) => {
+      const next = { ...printRef.current, [key]: value };
+      printRef.current = next;
+      setPrint(next);
+      scheduleAutoSave();
+    },
+    [scheduleAutoSave],
+  );
+
+  const handleDirectFieldChange = useCallback(
+    (key: string, value: string) => {
+      const printKey = DIRECT_TO_PRINT_KEY[key];
+      if (printKey) {
+        const nextPrint = { ...printRef.current, [printKey]: value };
+        printRef.current = nextPrint;
+        setPrint(nextPrint);
+        scheduleAutoSave();
+        return;
+      }
+      const extraKey = DIRECT_TO_EXTRA_KEY[key];
+      if (extraKey) {
+        const nextExtra = { ...extraRef.current, [extraKey]: value };
+        extraRef.current = nextExtra;
+        setExtra(nextExtra);
+        scheduleAutoSave();
+        return;
+      }
+      const nextDirect = { ...directFieldsRef.current, [key]: value };
+      directFieldsRef.current = nextDirect;
+      setDirectFields(nextDirect);
+      scheduleAutoSave();
+    },
+    [scheduleAutoSave],
+  );
+
+  const handleResetSaved = useCallback(async () => {
+    const student = lcData?.student;
+    if (!student?.id || source !== "live") return;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveRef.current = false;
+    const baseExtra: ExtraFields = { ...DEFAULT_EXTRA };
+    const basePrint = seedPrintFromStudent(student, baseExtra);
+    extraRef.current = baseExtra;
+    printRef.current = basePrint;
+    directFieldsRef.current = {};
+    setExtra(baseExtra);
+    setPrint(basePrint);
+    setDirectFields({});
+    setSaveState("idle");
+    try {
+      await fetch(`/api/certificates/lc-draft?studentId=${encodeURIComponent(student.id)}`, {
+        method: "DELETE",
+      });
+    } catch {
+      // ignore reset network errors
+    }
+  }, [lcData, source]);
 
   const lockedLabel = useMemo(() => {
     const s = students.find((x) => x.id === lockedStudentId) || lcData?.student;
@@ -145,6 +371,8 @@ function LCContent() {
     };
     setExtra(nextExtra);
     setPrint(seedPrintFromStudent(SAMPLE_LC.student, nextExtra));
+    setDirectFields({});
+    setSaveState("idle");
     setSource("preview");
   }, []);
 
@@ -153,6 +381,7 @@ function LCContent() {
   }, [searchParams, showPreview]);
 
   const load = useCallback(async () => {
+    flushAutoSave(false);
     const params = new URLSearchParams({ type: "students" });
     const sid = lockedStudentId || filters.studentId;
     if (sid) {
@@ -168,20 +397,49 @@ function LCContent() {
     setStudents(list);
     const s = sid ? list.find((x: { id: string }) => x.id === sid) : list[0];
     if (s) {
-      const nextExtra = extra;
-      setPrint(seedPrintFromStudent(s, nextExtra));
+      let draft: { extra?: Partial<ExtraFields>; print?: LCPrintText; fields?: Record<string, string> } | null = null;
+      try {
+        const draftRes = await fetch(`/api/certificates/lc-draft?studentId=${encodeURIComponent(s.id)}`);
+        if (draftRes.ok) {
+          const draftJson = await draftRes.json();
+          draft = draftJson.draft || null;
+        }
+      } catch {
+        draft = null;
+      }
+
+      const nextExtra: ExtraFields = {
+        ...DEFAULT_EXTRA,
+        ...(draft?.extra || {}),
+      };
+      const nextPrint: LCPrintText = {
+        ...seedPrintFromStudent(s, nextExtra),
+        ...(draft?.print || {}),
+      };
+      const nextDirect = draft?.fields || {};
+
+      extraRef.current = nextExtra;
+      printRef.current = nextPrint;
+      directFieldsRef.current = nextDirect;
+      pendingSaveRef.current = false;
+
+      setExtra(nextExtra);
+      setPrint(nextPrint);
+      setDirectFields(nextDirect);
+      setSaveState(draft ? "saved" : "idle");
+
       setLcData({
         student: s,
         serialNo: data.lcSerialNo || "",
         issueDate: formatToday(),
-        leavingDate: extra.leavingDate || formatToday(),
-        reason: extra.reason,
-        progress: extra.progress,
-        conduct: extra.conduct,
-        remarks: extra.remarks,
-        outwardNo: extra.outwardNo || data.lcSerialNo || "",
-        sscExam: extra.sscExam,
-        sscSeatNo: extra.sscSeatNo,
+        leavingDate: nextExtra.leavingDate || formatToday(),
+        reason: nextExtra.reason,
+        progress: nextExtra.progress,
+        conduct: nextExtra.conduct,
+        remarks: nextExtra.remarks,
+        outwardNo: nextExtra.outwardNo || data.lcSerialNo || "",
+        sscExam: nextExtra.sscExam,
+        sscSeatNo: nextExtra.sscSeatNo,
         studyingStandard: `Std ${s.standard}-${s.section}`,
         apaarId: s.apaarId || "",
       });
@@ -194,7 +452,7 @@ function LCContent() {
     filters.section,
     filters.studentId,
     lockedStudentId,
-    extra,
+    flushAutoSave,
   ]);
 
   useEffect(() => {
@@ -240,31 +498,31 @@ function LCContent() {
           <DateField
             label={t("certificates.leavingDate")}
             value={extra.leavingDate}
-            onChange={(v) => setExtra({ ...extra, leavingDate: v })}
+            onChange={(v) => updateExtra({ leavingDate: v })}
             outputFormat="dmy-slash"
           />
         </div>
         <div>
           <label className="text-sm font-medium">{t("certificates.reason")}</label>
-          <Input value={extra.reason} onChange={(e) => setExtra({ ...extra, reason: e.target.value })} />
+          <Input value={extra.reason} onChange={(e) => updateExtra({ reason: e.target.value })} />
         </div>
         <div>
           <label className="text-sm font-medium">{t("certificates.progress")}</label>
-          <Input value={extra.progress} onChange={(e) => setExtra({ ...extra, progress: e.target.value })} />
+          <Input value={extra.progress} onChange={(e) => updateExtra({ progress: e.target.value })} />
         </div>
         <div>
           <label className="text-sm font-medium">{t("certificates.conduct")}</label>
-          <Input value={extra.conduct} onChange={(e) => setExtra({ ...extra, conduct: e.target.value })} />
+          <Input value={extra.conduct} onChange={(e) => updateExtra({ conduct: e.target.value })} />
         </div>
         <div>
           <label className="text-sm font-medium">Remarks / વિશેષ નોંધ</label>
-          <Input value={extra.remarks} onChange={(e) => setExtra({ ...extra, remarks: e.target.value })} />
+          <Input value={extra.remarks} onChange={(e) => updateExtra({ remarks: e.target.value })} />
         </div>
         <div>
           <label className="text-sm font-medium">School Outward No.</label>
           <Input
             value={extra.outwardNo}
-            onChange={(e) => setExtra({ ...extra, outwardNo: e.target.value })}
+            onChange={(e) => updateExtra({ outwardNo: e.target.value })}
             placeholder="જાવક નંબર"
           />
         </div>
@@ -272,7 +530,7 @@ function LCContent() {
           <label className="text-sm font-medium">{t("certificates.sscExam")}</label>
           <Input
             value={extra.sscExam}
-            onChange={(e) => setExtra({ ...extra, sscExam: e.target.value })}
+            onChange={(e) => updateExtra({ sscExam: e.target.value })}
             placeholder="2026"
           />
         </div>
@@ -280,16 +538,57 @@ function LCContent() {
           <label className="text-sm font-medium">{t("certificates.sscSeatNo")}</label>
           <Input
             value={extra.sscSeatNo}
-            onChange={(e) => setExtra({ ...extra, sscSeatNo: e.target.value })}
+            onChange={(e) => updateExtra({ sscSeatNo: e.target.value })}
             placeholder="Seat No."
           />
         </div>
       </div>
       {displayData ? (
         <div className="no-print mb-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm">
-          <h3 className="text-sm font-semibold text-amber-950">{t("certificates.printEditTitle")}</h3>
-          <p className="mt-0.5 mb-3 text-xs text-amber-800">{t("certificates.printEditHint")}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-amber-950">{t("certificates.printEditTitle")}</h3>
+              <p className="mt-0.5 text-xs text-amber-800">{t("certificates.printEditHint")}</p>
+            </div>
+            {source === "live" ? (
+              <div className="flex items-center gap-2">
+                {saveState === "saving" ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-1 text-xs font-medium text-amber-900">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Auto-saving…
+                  </span>
+                ) : saveState === "saved" ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-1 text-xs font-medium text-emerald-800">
+                    <Check className="h-3 w-3" />
+                    Auto-saved
+                  </span>
+                ) : saveState === "error" ? (
+                  <button
+                    type="button"
+                    onClick={() => void persistDraft()}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-red-100 border border-red-300 px-2.5 py-1 text-xs font-medium text-red-800 hover:bg-red-200"
+                  >
+                    <AlertCircle className="h-3 w-3" />
+                    Save failed · Retry
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-white/80 border border-amber-200 px-2.5 py-1 text-xs text-amber-800">
+                    Auto-save active
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleResetSaved()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 transition-colors"
+                  title="Reset saved LC edits back to student profile"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Input
               label={t("certificates.nameEn")}
               value={print.nameEn || ""}
@@ -352,6 +651,12 @@ function LCContent() {
               value={print.conductGu || ""}
               onChange={(e) => setPrintField("conductGu", e.target.value)}
             />
+            <Input
+              label="વિશેષ નોંધ (ગુજરાતી)"
+              className="font-gujarati"
+              value={print.remarksGu || ""}
+              onChange={(e) => setPrintField("remarksGu", e.target.value)}
+            />
           </div>
         </div>
       ) : null}
@@ -374,6 +679,10 @@ function LCContent() {
                   print,
                 }
           }
+          directOverrides={source === "live" ? directFields : undefined}
+          onDirectFieldChange={source === "live" ? handleDirectFieldChange : undefined}
+          onDirectFieldCommit={source === "live" ? () => flushAutoSave(false) : undefined}
+          onResetAll={source === "live" ? () => void handleResetSaved() : undefined}
         />
       ) : (
         <p className="no-print text-slate-500 text-center py-12">{t("certificates.previewOrLoad")}</p>

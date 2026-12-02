@@ -642,8 +642,14 @@ html.locale-en {
   }
 
   /* Upper Primary LC (24261004403 / 24261004404) — one A4 portrait page */
+  @page lc-up-a4 {
+    size: A4 portrait;
+    margin: 5mm;
+  }
+
   .print-area:has(.lc-up-sheet),
   .lc-up-print-wrap {
+    page: lc-up-a4;
     display: block !important;
     position: absolute !important;
     left: 0 !important;
@@ -659,6 +665,7 @@ html.locale-en {
     page-break-after: avoid !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+    break-after: avoid-page !important;
   }
 
   .tt-print-table {

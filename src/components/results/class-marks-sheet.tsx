@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type {
   MarksSheetConfig,
   MarksSheetExamRowDef,
@@ -13,7 +14,9 @@ import {
   computeStudentMarksSheet,
   assignSheetRanks,
   rowPassFail,
+  subjectPassFail,
 } from "@/lib/results/marks-sheet-calculations";
+import { isSubjectPassing } from "@/lib/results/exam-rules";
 import { studentFullNameGu } from "@/lib/student-names";
 
 function isComputerSubjectCol(sub: MarksSheetSubjectDef): boolean {
@@ -49,6 +52,7 @@ function cellAllowedForRow(
 
 export type MarksSheetStudent = {
   id: string;
+  verifyToken?: string | null;
   firstName: string;
   middleName?: string | null;
   surname: string;
@@ -326,7 +330,13 @@ function StudentFooter({
       </colgroup>
       <tbody>
         <tr>
-          <td style={{ ...LABEL, fontWeight: 700 }}>
+          <td
+            style={{
+              ...LABEL,
+              fontWeight: 700,
+              color: isFail ? RED : undefined,
+            }}
+          >
             પરિણામ :- {result || "પાસ"}
           </td>
           <td
@@ -337,9 +347,8 @@ function StudentFooter({
               fontWeight: 600,
             }}
           >
-            {isFail
-              ? null
-              : `ટકાવારી :- ${percentage != null ? Number(percentage).toFixed(2) : ""}`}
+            ટકાવારી :-{" "}
+            {percentage != null ? Number(percentage).toFixed(2) : ""}
           </td>
           <td
             style={{
@@ -349,7 +358,7 @@ function StudentFooter({
               fontWeight: 600,
             }}
           >
-            {isFail ? null : `રેન્ક :- ${rank ?? ""}`}
+            ક્રમ :- {rank != null && rank > 0 ? rank : ""}
           </td>
         </tr>
       </tbody>
@@ -418,6 +427,80 @@ function StudentMarksBlock({
   };
 
   const hasComputerRows = config.examRows.some((r) => r.subjectScope === "computer");
+  const hasGradeSummaryRow = config.examRows.some(
+    (r) => r.kind === "converted" || r.kind === "final",
+  );
+  const hasFinalRow = config.examRows.some((r) => r.kind === "final");
+  const lastExamRowKey = config.examRows[config.examRows.length - 1]?.key;
+  const isCompactSheet = config.examRows.length <= 4;
+
+  const subjectResultKinds = new Set([
+    "first",
+    "second",
+    "third",
+    "term",
+    "annual",
+    "converted",
+    "final",
+  ]);
+
+  const renderSubjectMarkCell = (
+    sub: MarksSheetSubjectDef,
+    row: MarksSheetExamRowDef,
+    value: string | number | null | undefined,
+    opts?: { editableNode?: ReactNode; forceFailColor?: boolean },
+  ) => {
+    const raw = value == null || value === "" ? null : value;
+    const numVal =
+      raw == null || raw === "AB" ? null : Number(String(raw).replace(/,/g, ""));
+    const showPf =
+      sub.type === "numeric" &&
+      subjectResultKinds.has(row.kind) &&
+      numVal != null &&
+      Number.isFinite(numVal);
+    const subjectMax =
+      row.kind === "converted" || row.kind === "final"
+        ? 100
+        : row.maxMarks != null && row.maxMarks > 0
+          ? row.maxMarks
+          : 100;
+    const pf = showPf ? subjectPassFail(numVal, subjectMax) : "";
+    const failed =
+      opts?.forceFailColor ||
+      (pf === "નાપાસ") ||
+      (showPf && !isSubjectPassing(numVal!, subjectMax));
+
+    return (
+      <td
+        key={sub.code}
+        style={{
+          ...SUBJECT_COL,
+          color: failed || isRedRow(row.kind) ? RED : undefined,
+          fontWeight: failed || isRedRow(row.kind) ? 700 : 400,
+          verticalAlign: "middle",
+        }}
+      >
+        {opts?.editableNode != null ? (
+          opts.editableNode
+        ) : (
+          <div style={{ lineHeight: 1.15 }}>
+            <div>{displayValue(raw)}</div>
+            {pf ? (
+              <div
+                style={{
+                  fontSize: "8px",
+                  fontWeight: 700,
+                  color: pf === "નાપાસ" ? RED : "#166534",
+                }}
+              >
+                {pf}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </td>
+    );
+  };
 
   const renderRow = (row: MarksSheetExamRowDef) => {
     const redRow = isRedRow(row.kind);
@@ -440,14 +523,23 @@ function StudentMarksBlock({
       row.kind === "term" ||
       row.kind === "annual" ||
       row.kind === "final";
+    const resultText =
+      row.kind === "final"
+        ? computed.footer.result || rowResult || ""
+        : showResult
+          ? rowResult
+          : "";
+    const resultFail = resultText === "નાપાસ";
 
     return (
       <tr
         key={row.key}
         style={
-          isComputerRow
-            ? { background: "rgba(14, 165, 233, 0.06)" }
-            : undefined
+          row.kind === "max"
+            ? { background: "#f8fafc" }
+            : isComputerRow
+              ? { background: "rgba(14, 165, 233, 0.06)" }
+              : undefined
         }
       >
         <td style={LABEL}>
@@ -477,7 +569,6 @@ function StudentMarksBlock({
           }
 
           if (!allowed) {
-            // Computer-only rows stay blank on other subjects; COMP stays blank on general exam rows
             if (
               row.subjectScope === "computer" ||
               row.kind === "first" ||
@@ -498,7 +589,9 @@ function StudentMarksBlock({
           }
 
           if (sub.type === "grade") {
-            const showGrade = ["converted", "final"].includes(row.kind);
+            const showGrade = hasGradeSummaryRow
+              ? ["converted", "final"].includes(row.kind)
+              : row.key === lastExamRowKey;
             return (
               <td
                 key={sub.code}
@@ -518,7 +611,7 @@ function StudentMarksBlock({
                     width={28}
                   />
                 ) : (
-                  displayValue(showGrade ? cells[row.key] : "")
+                  displayValue(showGrade ? cells.final ?? cells[row.key] : "")
                 )}
               </td>
             );
@@ -548,9 +641,9 @@ function StudentMarksBlock({
             const current =
               input.internalScores?.[scoreKey] ??
               (scoreKey === "final" ? input.internal : null);
-            return (
-              <td key={sub.code} style={SUBJECT_COL}>
-                {editable ? (
+            if (editable) {
+              return (
+                <td key={sub.code} style={SUBJECT_COL}>
                   <MarksInput
                     value={current}
                     max={row.maxMarks ?? undefined}
@@ -567,11 +660,10 @@ function StudentMarksBlock({
                     }}
                     width={30}
                   />
-                ) : (
-                  displayValue(cells[row.key])
-                )}
-              </td>
-            );
+                </td>
+              );
+            }
+            return renderSubjectMarkCell(sub, row, cells[row.key] ?? current);
           }
 
           if (
@@ -595,9 +687,9 @@ function StudentMarksBlock({
                 : field
                   ? (input[field] as number | null)
                   : null) ?? null;
-            return (
-              <td key={sub.code} style={SUBJECT_COL}>
-                {editable ? (
+            if (editable) {
+              return (
+                <td key={sub.code} style={SUBJECT_COL}>
                   <MarksInput
                     value={current}
                     max={row.maxMarks ?? undefined}
@@ -618,11 +710,10 @@ function StudentMarksBlock({
                     }}
                     width={30}
                   />
-                ) : (
-                  displayValue(cells[row.key])
-                )}
-              </td>
-            );
+                </td>
+              );
+            }
+            return renderSubjectMarkCell(sub, row, cells[row.key] ?? current);
           }
 
           if (field) {
@@ -645,9 +736,9 @@ function StudentMarksBlock({
                 </td>
               );
             }
-            return (
-              <td key={sub.code} style={SUBJECT_COL}>
-                {editable ? (
+            if (editable) {
+              return (
+                <td key={sub.code} style={SUBJECT_COL}>
                   <MarksInput
                     value={input[field] as number | null}
                     max={row.maxMarks ?? undefined}
@@ -658,25 +749,17 @@ function StudentMarksBlock({
                     }
                     width={30}
                   />
-                ) : (
-                  displayValue(cells[row.key])
-                )}
-              </td>
+                </td>
+              );
+            }
+            return renderSubjectMarkCell(
+              sub,
+              row,
+              cells[row.key] ?? (input[field] as number | null),
             );
           }
 
-          return (
-            <td
-              key={sub.code}
-              style={{
-                ...SUBJECT_COL,
-                color: redRow ? RED : undefined,
-                fontWeight: redRow ? 700 : 400,
-              }}
-            >
-              {displayValue(cells[row.key])}
-            </td>
-          );
+          return renderSubjectMarkCell(sub, row, cells[row.key]);
         })}
         <td style={{ ...SUMMARY_COL, color: RED, fontWeight: 700 }}>
           {row.kind === "max" ? "" : displayValue(rowTotal)}
@@ -684,18 +767,19 @@ function StudentMarksBlock({
         <td
           style={{
             ...SUMMARY_COL,
-            color: rowResult ? RED : undefined,
-            fontWeight: rowResult ? 700 : 400,
+            color: resultFail ? RED : resultText === "પાસ" ? "#166534" : undefined,
+            fontWeight: resultText ? 700 : 400,
           }}
         >
-          {showResult
-            ? rowResult
-            : row.kind === "final"
-              ? computed.footer.result || ""
-              : ""}
+          {resultText}
         </td>
-        <td style={SUMMARY_COL}>
-          {row.kind === "final" ? displayValue(computed.footer.rank) : ""}
+        <td style={{ ...SUMMARY_COL, fontWeight: 700 }}>
+          {(hasFinalRow ? row.kind === "final" : row.key === lastExamRowKey)
+            ? displayValue(
+                computed.footer.rank ??
+                  (computed.summaryCells.rank as number | null),
+              )
+            : ""}
         </td>
       </tr>
     );
@@ -703,8 +787,8 @@ function StudentMarksBlock({
 
   return (
     <div
-      className="marks-sheet-block"
-      style={{ marginBottom: "24px", breakInside: "avoid" }}
+      className={`marks-sheet-block${isCompactSheet ? " marks-sheet-block--compact" : ""}`}
+      style={{ marginBottom: isCompactSheet ? "18px" : "24px", breakInside: "avoid" }}
     >
       <StudentInfoHeader
         name={name}
@@ -820,7 +904,7 @@ export function ClassMarksSheetView({
             display: block;
             width: 100%;
           }
-          /* A4 portrait minus 5mm page margins = 287mm usable; 3 blocks of 94mm + 1mm gap */
+          /* A4 portrait: fit 3 student blocks; keep footer (પરિણામ/ક્રમ) visible */
           .marks-sheet-block {
             display: flex !important;
             flex-direction: column !important;
@@ -831,7 +915,10 @@ export function ClassMarksSheetView({
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
-          .marks-sheet-block:nth-child(3n) {
+          .marks-sheet-footer-table {
+            flex-shrink: 0 !important;
+          }
+          .marks-sheet-block:not(.marks-sheet-block--compact):nth-child(3n) {
             break-after: page;
             page-break-after: always;
             margin-bottom: 0 !important;
@@ -855,6 +942,44 @@ export function ClassMarksSheetView({
             height: 12px !important;
             padding: 1px 2px !important;
             font-size: 7.5px !important;
+            line-height: 1.05 !important;
+          }
+          .marks-sheet-block--compact {
+            height: auto !important;
+            max-height: none !important;
+            margin: 0 0 4.5mm !important;
+            break-after: auto !important;
+            page-break-after: auto !important;
+          }
+          .marks-sheet-block--compact:nth-child(4n) {
+            break-after: page !important;
+            page-break-after: always !important;
+            margin-bottom: 0 !important;
+          }
+          .marks-sheet-block--compact:last-child {
+            break-after: auto !important;
+            page-break-after: auto !important;
+          }
+          .marks-sheet-block--compact .marks-sheet-info-table td,
+          .marks-sheet-block--compact .marks-sheet-footer-table td {
+            height: 16px !important;
+            padding: 2px 4px !important;
+            font-size: 8.5px !important;
+            line-height: 1.2 !important;
+          }
+          .marks-sheet-block--compact .marks-sheet-table td {
+            height: 20px !important;
+            padding: 3px 4px !important;
+            font-size: 8.5px !important;
+            line-height: 1.2 !important;
+          }
+          .marks-sheet-block--compact .marks-sheet-table tr:first-child td {
+            height: 54px !important;
+            padding: 2px 1px !important;
+          }
+          .marks-sheet-block--compact .marks-sheet-vertical-label {
+            height: 48px !important;
+            font-size: 8px !important;
             line-height: 1.05 !important;
           }
           .marks-sheet-table tr:first-child td {

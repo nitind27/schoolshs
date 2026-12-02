@@ -4,8 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Armchair,
+  Award,
   BookOpenCheck,
+  CheckCircle2,
   CheckSquare,
+  ClipboardCheck,
+  Eye,
+  FileSpreadsheet,
   GraduationCap,
   Layers,
   Monitor,
@@ -13,6 +18,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Sparkles,
   Star,
   Trash2,
   Users,
@@ -20,56 +26,40 @@ import {
 import {
   makeTermKey,
   normalizeMarksDisplay,
-  type ExamSubjectScope,
-  type ExamTermRole,
   type MarksDisplayMode,
 } from "@/lib/results/exam-terms";
+import { requiredMarksForTotal } from "@/lib/results/exam-rules";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/loader";
-import { InfoModal } from "@/components/ui/info-modal";
 import { useT } from "@/i18n/locale-provider";
 import { FINANCIAL_YEARS, DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/toast";
 import { useSchoolFeatures } from "@/components/school/use-school-features";
+import { ExamRulesPanel } from "@/components/exams/exam-rules-panel";
+import {
+  AddExamTypeModal,
+  ClassExamInspectorModal,
+  DeleteExamModal,
+  ExamWizardModal,
+} from "@/components/exams/exam-hub-modals";
+import {
+  isComputerItem,
+  type ClassExamRow,
+  type ClassOverviewStats,
+  type ExamsStatsSummary,
+  type TemplateItem,
+} from "@/components/exams/exam-types";
 import "../subjects/subjects-hub.css";
 import "./exams-hub.css";
 
-type TabId = "classes" | "types";
+type TabId = "classes" | "types" | "rules";
 type ClassFilter = "all" | "ready" | "empty";
+type StdBandFilter = "all" | "primary" | "sec" | "hs";
 type WizardStep = "type" | "marks";
-
-type TemplateItem = {
-  key: string;
-  labelEn: string;
-  labelGu: string;
-  totalMax: number;
-  maxMarks: number;
-  role: ExamTermRole;
-  internalMax?: number;
-  marksDisplay?: MarksDisplayMode;
-  /** Computer separate out-of on THIS exam (e.g. 50). 0/undefined = no Computer. */
-  computerOutOf?: number;
-  subjectScope?: ExamSubjectScope;
-  createdByName?: string | null;
-};
-
-type ClassExamRow = {
-  id: string;
-  name: string;
-  standard: string;
-  section: string;
-  stream: string;
-  academicYear: string;
-  examId: string | null;
-  midExamCount: number;
-  totalOutOf: number;
-  termsList?: TemplateItem[];
-  _count: { students: number };
-};
 
 function emptyTemplate(): TemplateItem[] {
   return [];
@@ -149,24 +139,39 @@ function mapTemplateItems(source: TemplateItem[]): TemplateItem[] {
       role: item.role === "final" ? "final" : "component",
       internalMax,
       marksDisplay: normalizeMarksDisplay(item.marksDisplay, internalMax),
-      computerOutOf: Math.max(0, Number(item.computerOutOf) || 0) || undefined,
-      subjectScope:
-        item.role === "final" || item.subjectScope !== "computer" ? "all" : "computer",
+      passMarks:
+        item.passMarks != null && Number.isFinite(Number(item.passMarks))
+          ? Math.max(0, Number(item.passMarks))
+          : requiredMarksForTotal(
+              normalizeMarksDisplay(item.marksDisplay, internalMax) === "total"
+                ? (item.totalMax ?? item.maxMarks + internalMax)
+                : item.maxMarks,
+            ),
+      computerOutOf: item.computerOutOf ?? 0,
+      subjectScope: item.subjectScope === "computer" ? "computer" : "all",
     };
   });
 }
 
 function marksDisplayLabel(
   mode: MarksDisplayMode,
-  t: (key: string, vars?: Record<string, string | number>) => string,
+  t: (key: string, params?: Record<string, string | number>) => string,
 ) {
+  if (mode === "split") return t("examsHub.marksDisplaySplit");
   if (mode === "total") return t("examsHub.marksDisplayTotal");
-  if (mode === "paper") return t("examsHub.marksDisplayPaper");
-  return t("examsHub.marksDisplaySplit");
+  return t("examsHub.marksDisplayPaper");
 }
 
-function isComputerItem(item: TemplateItem) {
-  return item.role === "component" && item.subjectScope === "computer";
+function normStdNum(std: string): number {
+  const n = Number(String(std || "").replace(/\D/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
+function stdBandTone(std: string): "primary" | "sec" | "hs" {
+  const n = normStdNum(std);
+  if (n >= 11) return "hs";
+  if (n >= 9) return "sec";
+  return "primary";
 }
 
 export default function ExamsHubPage() {
@@ -174,17 +179,22 @@ export default function ExamsHubPage() {
   const { letterhead } = useSchoolFeatures();
   const schoolCode = (letterhead?.code || letterhead?.udiseCode || "").trim();
   const upperPrimarySchool = schoolCode === "24261004404";
+
   const [tab, setTab] = useState<TabId>("classes");
   const [year, setYear] = useState(DEFAULT_ACADEMIC_YEAR);
   const [classes, setClasses] = useState<ClassExamRow[]>([]);
+  const [statsSummary, setStatsSummary] = useState<ExamsStatsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [applyingBatchTemplate, setApplyingBatchTemplate] = useState(false);
   const [templateSaving, setTemplateSaving] = useState(false);
   const [template, setTemplate] = useState<TemplateItem[]>(() => emptyTemplate());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [classSearch, setClassSearch] = useState("");
   const [classFilter, setClassFilter] = useState<ClassFilter>("all");
+  const [stdBand, setStdBand] = useState<StdBandFilter>("all");
 
+  // Modals
   const [createOpen, setCreateOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState<WizardStep>("type");
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -196,10 +206,112 @@ export default function ExamsHubPage() {
   const [draftMax, setDraftMax] = useState(80);
   const [draftInternalMax, setDraftInternalMax] = useState(20);
   const [draftTotalMax, setDraftTotalMax] = useState(100);
-  const [draftComputerOnly, setDraftComputerOnly] = useState(false);
   const [draftFinal, setDraftFinal] = useState(false);
   const [draftMarksDisplay, setDraftMarksDisplay] = useState<MarksDisplayMode>("split");
+  const [draftPassMarks, setDraftPassMarks] = useState(33);
+  const [draftPassTouched, setDraftPassTouched] = useState(false);
+  const [editingTerm, setEditingTerm] = useState<TemplateItem | null>(null);
   const [deleteKey, setDeleteKey] = useState<string | null>(null);
+  const [inspectClassId, setInspectClassId] = useState<string | null>(null);
+
+  const applyApiPayload = useCallback(
+    (
+      examsData: { classes?: ClassExamRow[]; savedTemplate?: TemplateItem[] | null },
+      statsData: {
+        counts?: ExamsStatsSummary["counts"];
+        classes?: ClassOverviewStats[];
+      } | null,
+    ) => {
+      const rows: ClassExamRow[] = examsData.classes || [];
+      setClasses(rows);
+
+      const saved = Array.isArray(examsData.savedTemplate)
+        ? (examsData.savedTemplate as TemplateItem[])
+        : null;
+      const sample = rows.find((r) => r.examId && r.termsList?.length);
+      const source = saved?.length ? saved : sample?.termsList;
+      if (source?.length) {
+        const next = mapTemplateItems(source);
+        setTemplate(
+          upperPrimarySchool && isLegacyUpperPrimaryTemplate(next)
+            ? upperPrimaryTemplate()
+            : next,
+        );
+      } else if (upperPrimarySchool) {
+        setTemplate(upperPrimaryTemplate());
+      } else {
+        setTemplate(emptyTemplate());
+      }
+
+      if (statsData?.classes) {
+        const byClassId: Record<string, ClassOverviewStats> = {};
+        for (const item of statsData.classes) {
+          byClassId[item.classId] = item;
+        }
+        setStatsSummary({
+          counts: statsData.counts || {
+            total: 0,
+            passed: 0,
+            failed: 0,
+            pending: 0,
+            passPercent: 0,
+          },
+          byClassId,
+        });
+      } else {
+        setStatsSummary(null);
+      }
+    },
+    [upperPrimarySchool],
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [examsRes, statsRes] = await Promise.all([
+        fetch(`/api/exams?academicYear=${encodeURIComponent(year)}`, { cache: "no-store" }),
+        fetch(`/api/exams/stats?academicYear=${encodeURIComponent(year)}`, {
+          cache: "no-store",
+        }).catch(() => null),
+      ]);
+      const data = await examsRes.json();
+      if (!examsRes.ok) throw new Error(data.error || "Failed");
+      const statsJson = statsRes && statsRes.ok ? await statsRes.json().catch(() => null) : null;
+      applyApiPayload(data, statsJson);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t("examsHub.loadFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }, [year, t, applyApiPayload]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetch(`/api/exams?academicYear=${encodeURIComponent(year)}`, { cache: "no-store" }).then(
+        (res) => res.json().then((d) => ({ ok: res.ok, d })),
+      ),
+      fetch(`/api/exams/stats?academicYear=${encodeURIComponent(year)}`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json().catch(() => null) : null))
+        .catch(() => null),
+    ])
+      .then(([{ ok, d }, statsJson]) => {
+        if (cancelled) return;
+        if (!ok) throw new Error(d?.error || "Failed");
+        applyApiPayload(d, statsJson);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          toast.error(e instanceof Error ? e.message : t("examsHub.loadFailed"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [year, t, applyApiPayload]);
 
   const totalOutOf = useMemo(() => {
     return template.reduce((sum, item) => {
@@ -219,11 +331,17 @@ export default function ExamsHubPage() {
   );
   const hasEnoughExams = generalExamCount >= 1;
   const splitValid = draftMax + draftInternalMax === draftTotalMax;
-  const paperPct =
-    draftTotalMax > 0 ? Math.round((draftMax / draftTotalMax) * 100) : 0;
+  const draftEntryOutOf = draftMarksDisplay === "total" ? draftTotalMax : draftMax;
+  const passMarksValid = draftPassMarks >= 0 && draftPassMarks <= draftEntryOutOf;
+  const paperPct = draftTotalMax > 0 ? Math.round((draftMax / draftTotalMax) * 100) : 0;
 
   const readyCount = classes.filter((row) => (row.termsList || []).length > 0).length;
   const emptyCount = classes.length - readyCount;
+  const totalStudents = useMemo(
+    () => classes.reduce((sum, row) => sum + (row._count?.students ?? 0), 0),
+    [classes],
+  );
+  const readinessPct = classes.length ? Math.round((readyCount / classes.length) * 100) : 0;
 
   const filteredClasses = useMemo(() => {
     const q = classSearch.trim().toLowerCase();
@@ -231,15 +349,24 @@ export default function ExamsHubPage() {
       const hasExams = (row.termsList || []).length > 0;
       if (classFilter === "ready" && !hasExams) return false;
       if (classFilter === "empty" && hasExams) return false;
+      const n = normStdNum(row.standard);
+      if (stdBand === "primary" && !(n >= 1 && n <= 8)) return false;
+      if (stdBand === "sec" && !(n >= 9 && n <= 10)) return false;
+      if (stdBand === "hs" && !(n >= 11)) return false;
       if (!q) return true;
       const hay = `${row.name} ${row.standard} ${row.section} ${row.stream}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [classes, classFilter, classSearch]);
+  }, [classes, classFilter, stdBand, classSearch]);
 
   const selectedClasses = useMemo(
     () => classes.filter((row) => selected.has(row.id)),
     [classes, selected],
+  );
+
+  const inspectClassRow = useMemo(
+    () => (inspectClassId ? classes.find((c) => c.id === inspectClassId) || null : null),
+    [classes, inspectClassId],
   );
 
   const pickedItem = template.find((item) => item.key === pickedKey) || null;
@@ -248,44 +375,6 @@ export default function ExamsHubPage() {
         (row.termsList || []).some((term) => term.key === pickedItem.key),
       ).length
     : 0;
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/exams?academicYear=${encodeURIComponent(year)}`, {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed");
-      const rows: ClassExamRow[] = data.classes || [];
-      setClasses(rows);
-      const saved = Array.isArray(data.savedTemplate)
-        ? (data.savedTemplate as TemplateItem[])
-        : null;
-      const sample = rows.find((r) => r.examId && r.termsList?.length);
-      const source = saved?.length ? saved : sample?.termsList;
-      if (source?.length) {
-        const next = mapTemplateItems(source);
-        setTemplate(
-          upperPrimarySchool && isLegacyUpperPrimaryTemplate(next)
-            ? upperPrimaryTemplate()
-            : next,
-        );
-      } else if (upperPrimarySchool) {
-        setTemplate(upperPrimaryTemplate());
-      } else {
-        setTemplate(emptyTemplate());
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("examsHub.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [year, t, upperPrimarySchool]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const toggleClass = (id: string) => {
     setSelected((prev) => {
@@ -297,49 +386,114 @@ export default function ExamsHubPage() {
   };
 
   const toggleAll = () => {
-    if (selected.size === filteredClasses.length) setSelected(new Set());
-    else setSelected(new Set(filteredClasses.map((c) => c.id)));
+    if (selected.size === filteredClasses.length && filteredClasses.length > 0) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(filteredClasses.map((c) => c.id)));
+    }
+  };
+
+  const selectByStandard = (std: string) => {
+    const matching = classes
+      .filter((c) => String(c.standard).replace(/^0+/, "") === std)
+      .map((c) => c.id);
+    if (!matching.length) {
+      toast.info(`ધોરણ ${std} નો કોઈ વર્ગ નથી`);
+      return;
+    }
+    setSelected(new Set(matching));
+    toast.push({
+      title: `ધોરણ ${std} ના ${matching.length} વર્ગ પસંદ થયા`,
+      variant: "info",
+      duration: 2000,
+    });
   };
 
   const updateItem = (key: string, patch: Partial<TemplateItem>) => {
     setTemplate((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   };
 
-  const setDraftSplit = (total: number, paper: number, internal: number) => {
+  const suggestedPassFor = (total: number, paper: number, mode: MarksDisplayMode) => {
+    const outOf = mode === "total" ? total : paper;
+    return requiredMarksForTotal(outOf);
+  };
+
+  const setDraftSplit = (
+    total: number,
+    paper: number,
+    internal: number,
+    modeOverride?: MarksDisplayMode,
+    forceSyncPass?: boolean,
+  ) => {
     const safeTotal = Math.max(0, total);
     const safePaper = Math.max(0, Math.min(paper, safeTotal));
     const safeInternal = Math.max(0, Math.min(internal, safeTotal - safePaper));
     setDraftTotalMax(safeTotal);
     setDraftMax(safePaper);
     setDraftInternalMax(safeInternal);
+    const mode = modeOverride ?? draftMarksDisplay;
+    if (forceSyncPass || !draftPassTouched) {
+      setDraftPassMarks(suggestedPassFor(safeTotal, safePaper, mode));
+    }
   };
 
-  const resetWizard = () => {
+  const applyPreset = (
+    total: number,
+    paper: number,
+    internal: number,
+    mode: MarksDisplayMode,
+    pass: number,
+  ) => {
+    setDraftMarksDisplay(mode);
+    setDraftSplit(total, paper, internal, mode, false);
+    setDraftPassMarks(pass);
+    setDraftPassTouched(true);
+  };
+
+  const resetWizard = (stdHint?: string) => {
     setWizardStep("type");
     setPickedKey(null);
+    setEditingTerm(null);
     setAddingType(false);
     setDraftName("");
     setDraftNameGu("");
-    setDraftComputerOnly(false);
     setDraftFinal(false);
-    setDraftMarksDisplay("split");
-    setDraftSplit(100, 80, 20);
+    setDraftPassTouched(false);
+    const normStd = String(stdHint || "").trim().replace(/^0+/, "");
+    if (normStd === "9") {
+      setDraftMarksDisplay("paper");
+      setDraftSplit(50, 50, 0, "paper", true);
+    } else if (normStd === "10") {
+      setDraftMarksDisplay("paper");
+      setDraftSplit(80, 80, 0, "paper", true);
+    } else {
+      setDraftMarksDisplay("split");
+      setDraftSplit(100, 80, 20, "split", true);
+    }
   };
 
   const applyMarksDisplay = (mode: MarksDisplayMode) => {
     setDraftMarksDisplay(mode);
     if (mode === "paper") {
-      setDraftSplit(draftTotalMax || draftMax, draftTotalMax || draftMax, 0);
-    } else if (mode === "total" && draftInternalMax <= 0) {
-      // Keep a usable paper/internal split under the hood for total display
+      setDraftSplit(draftTotalMax || draftMax, draftTotalMax || draftMax, 0, mode);
+    } else if (draftInternalMax <= 0) {
       const total = draftTotalMax || 100;
       const paper = Math.round(total * 0.8);
-      setDraftSplit(total, paper, total - paper);
-    } else if (mode === "split" && draftInternalMax <= 0) {
-      const total = draftTotalMax || 100;
-      const paper = Math.round(total * 0.8);
-      setDraftSplit(total, paper, total - paper);
+      setDraftSplit(total, paper, total - paper, mode);
+    } else if (!draftPassTouched) {
+      setDraftPassMarks(suggestedPassFor(draftTotalMax, draftMax, mode));
     }
+  };
+
+  const openAdd = () => {
+    const n = generalComponentCount + 1;
+    setDraftName(`Exam ${n}`);
+    setDraftNameGu(`પરીક્ષા ${n}`);
+    setDraftPassTouched(false);
+    setDraftMarksDisplay("split");
+    setDraftSplit(100, 80, 20, "split", true);
+    setDraftFinal(false);
+    setAddOpen(true);
   };
 
   const openCreate = (classIds?: string[]) => {
@@ -355,19 +509,36 @@ export default function ExamsHubPage() {
       openAdd();
       return;
     }
-    resetWizard();
+    const targetStds = new Set(
+      classes
+        .filter((c) => nextSelected.includes(c.id))
+        .map((c) => String(c.standard || "").trim().replace(/^0+/, "")),
+    );
+    const onlyStd = targetStds.size === 1 ? [...targetStds][0] : undefined;
+    resetWizard(onlyStd);
     setCreateOpen(true);
   };
 
-  const openAdd = () => {
-    const n = generalComponentCount + 1;
-    setDraftName(`Exam ${n}`);
-    setDraftNameGu(`પરીક્ષા ${n}`);
-    setDraftSplit(100, 80, 20);
-    setDraftMarksDisplay("split");
-    setDraftComputerOnly(false);
-    setDraftFinal(false);
-    setAddOpen(true);
+  const openEditClassExam = (row: ClassExamRow, term: TemplateItem) => {
+    setInspectClassId(null);
+    setSelected(new Set([row.id]));
+    setPickedKey(term.key);
+    setEditingTerm(term);
+    setAddingType(false);
+    setDraftName(term.labelEn);
+    setDraftNameGu(term.labelGu || term.labelEn);
+    setDraftFinal(term.role === "final");
+    const mode = normalizeMarksDisplay(term.marksDisplay, term.internalMax ?? 0);
+    setDraftMarksDisplay(mode);
+    setDraftPassTouched(true);
+    setDraftSplit(term.totalMax, term.maxMarks, term.internalMax ?? 0, mode, false);
+    setDraftPassMarks(
+      term.passMarks != null
+        ? term.passMarks
+        : suggestedPassFor(term.totalMax, term.maxMarks, mode),
+    );
+    setWizardStep("marks");
+    setCreateOpen(true);
   };
 
   const confirmAdd = () => {
@@ -380,10 +551,12 @@ export default function ExamsHubPage() {
       toast.warning(t("examsHub.splitMismatch"));
       return;
     }
+    if (!passMarksValid) {
+      toast.warning(t("examsHub.passError", { pass: draftPassMarks, max: draftEntryOutOf }));
+      return;
+    }
     setAddSaving(true);
-    const key = draftFinal
-      ? "final"
-      : makeTermKey(labelEn, template.map((x) => x.key));
+    const key = draftFinal ? "final" : makeTermKey(labelEn, template.map((x) => x.key));
     const item: TemplateItem = {
       key,
       labelEn,
@@ -392,12 +565,14 @@ export default function ExamsHubPage() {
       maxMarks: Math.max(0, Number(draftMax) || 0),
       internalMax: Math.max(0, Number(draftInternalMax) || 0),
       marksDisplay: normalizeMarksDisplay(draftMarksDisplay, draftInternalMax),
+      passMarks: Math.max(0, Number(draftPassMarks) || 0),
       role: draftFinal ? "final" : "component",
       subjectScope: "all",
     };
     setTemplate((prev) => {
-      const withoutFinal =
-        draftFinal ? prev.map((row) => (row.role === "final" ? { ...row, role: "component" as const } : row)) : prev;
+      const withoutFinal = draftFinal
+        ? prev.map((row) => (row.role === "final" ? { ...row, role: "component" as const } : row))
+        : prev;
       const filtered = withoutFinal.filter((row) => row.key !== key);
       const finalIdx = filtered.findIndex((x) => x.role === "final");
       if (item.role === "final" || finalIdx < 0) return [...filtered, item];
@@ -412,10 +587,20 @@ export default function ExamsHubPage() {
       setPickedKey(key);
       setDraftName(item.labelEn);
       setDraftNameGu(item.labelGu);
-      setDraftComputerOnly(false);
       setDraftFinal(item.role === "final");
       setDraftMarksDisplay(item.marksDisplay || "split");
-      setDraftSplit(item.totalMax, item.maxMarks, item.internalMax ?? 0);
+      setDraftPassTouched(true);
+      setDraftSplit(
+        item.totalMax,
+        item.maxMarks,
+        item.internalMax ?? 0,
+        item.marksDisplay || "split",
+        false,
+      );
+      setDraftPassMarks(
+        item.passMarks ??
+          suggestedPassFor(item.totalMax, item.maxMarks, item.marksDisplay || "split"),
+      );
       setWizardStep("marks");
       setCreateOpen(true);
     }
@@ -423,22 +608,41 @@ export default function ExamsHubPage() {
 
   const pickExamType = (item: TemplateItem) => {
     setPickedKey(item.key);
+    setEditingTerm(null);
     setAddingType(false);
     setDraftName(item.labelEn);
     setDraftNameGu(item.labelGu);
     const computer = isComputerItem(item);
-    setDraftComputerOnly(computer);
     setDraftFinal(item.role === "final");
+    const targetStds = new Set(
+      selectedClasses.map((c) => String(c.standard || "").trim().replace(/^0+/, "")),
+    );
+    const onlyStd = targetStds.size === 1 ? [...targetStds][0] : undefined;
     if (computer) {
-      // Keep Computer simple: one total out-of
       const total = item.totalMax || item.maxMarks || 50;
       setDraftMarksDisplay("paper");
-      setDraftSplit(total, total, 0);
+      setDraftPassTouched(false);
+      setDraftSplit(total, total, 0, "paper", true);
+    } else if (onlyStd === "9" && item.totalMax === 100 && item.maxMarks === 80) {
+      setDraftMarksDisplay("paper");
+      setDraftPassTouched(true);
+      setDraftSplit(50, 50, 0, "paper", false);
+      setDraftPassMarks(17);
+    } else if (onlyStd === "10" && item.totalMax === 100 && item.maxMarks === 80) {
+      setDraftMarksDisplay("paper");
+      setDraftPassTouched(true);
+      setDraftSplit(80, 80, 0, "paper", false);
+      setDraftPassMarks(26);
     } else {
-      setDraftMarksDisplay(
-        normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0),
+      const mode = normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0);
+      setDraftMarksDisplay(mode);
+      setDraftPassTouched(item.passMarks != null);
+      setDraftSplit(item.totalMax, item.maxMarks, item.internalMax ?? 0, mode, false);
+      setDraftPassMarks(
+        item.passMarks != null
+          ? item.passMarks
+          : suggestedPassFor(item.totalMax, item.maxMarks, mode),
       );
-      setDraftSplit(item.totalMax, item.maxMarks, item.internalMax ?? 0);
     }
     setWizardStep("marks");
   };
@@ -449,7 +653,6 @@ export default function ExamsHubPage() {
     setDraftFinal(false);
     setDraftName("");
     setDraftNameGu("");
-    setDraftComputerOnly(false);
     setDraftMarksDisplay("split");
     setDraftSplit(100, 80, 20);
     setWizardStep("type");
@@ -470,6 +673,7 @@ export default function ExamsHubPage() {
       maxMarks: draftMax,
       internalMax: draftInternalMax,
       marksDisplay: normalizeMarksDisplay(draftMarksDisplay, draftInternalMax),
+      passMarks: Math.max(0, Number(draftPassMarks) || 0),
       role: draftFinal ? "final" : "component",
       subjectScope: "all",
     };
@@ -559,19 +763,62 @@ export default function ExamsHubPage() {
     }
   };
 
+  const applyFullTemplateToClasses = async (targetClassIds: string[]) => {
+    if (!targetClassIds.length) {
+      toast.error(t("examsHub.selectClassHint"));
+      return;
+    }
+    if (hasInvalidSplit) {
+      toast.error(t("examsHub.fixSplitBeforeApply"));
+      return;
+    }
+    if (!hasEnoughExams) {
+      toast.warning(t("examsHub.needTypeFirst"));
+      setTab("types");
+      return;
+    }
+    setApplyingBatchTemplate(true);
+    try {
+      const res = await fetch("/api/exams", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "apply",
+          classIds: targetClassIds,
+          templateTerms: template,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed");
+      toast.push({
+        title: `${data.applied ?? targetClassIds.length} વર્ગોમાં આખું પરીક્ષા ટેમ્પ્લેટ લાગુ થયું`,
+        variant: "success",
+        duration: 3200,
+      });
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t("examsHub.applyFailed"));
+    } finally {
+      setApplyingBatchTemplate(false);
+    }
+  };
+
   const createExam = async () => {
     if (!selected.size) {
       toast.error(t("examsHub.selectClassHint"));
       return;
     }
-
-    const item = template.find((row) => row.key === pickedKey);
+    const item = template.find((row) => row.key === pickedKey) ?? editingTerm;
     if (!item) {
       toast.error(t("examsHub.needTypeFirst"));
       return;
     }
     if (!splitValid) {
       toast.error(t("examsHub.splitMismatch"));
+      return;
+    }
+    if (!passMarksValid) {
+      toast.error(t("examsHub.passError", { pass: draftPassMarks, max: draftEntryOutOf }));
       return;
     }
     setSaving(true);
@@ -590,7 +837,7 @@ export default function ExamsHubPage() {
             maxMarks: draftMax,
             internalMax: draftInternalMax,
             marksDisplay: normalizeMarksDisplay(draftMarksDisplay, draftInternalMax),
-            // COMP is a subject column — no separate computerOutOf on the exam
+            passMarks: Math.max(0, Number(draftPassMarks) || 0),
             computerOutOf: 0,
             role: draftFinal ? "final" : item.role,
             subjectScope: "all",
@@ -618,45 +865,45 @@ export default function ExamsHubPage() {
     const isFinal = item.role === "final";
     const isComputer = isComputerItem(item);
     const itemSplitValid = item.maxMarks + (item.internalMax ?? 0) === item.totalMax;
+    const pctPaper =
+      item.totalMax > 0 ? Math.round((item.maxMarks / item.totalMax) * 100) : 100;
 
     return (
       <div
         key={item.key}
         className={cn(
-          "rounded-xl border p-3 sm:p-4 space-y-3 transition-all",
+          "rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-all shadow-xs",
           isFinal
-            ? "border-amber-200 bg-amber-50/60"
+            ? "border-amber-200 bg-gradient-to-br from-amber-50/80 via-white to-amber-50/30"
             : isComputer
               ? "border-sky-200 bg-sky-50/40"
               : "border-slate-200 bg-white",
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap">
-                {label}
-              </p>
-              {isFinal && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
-                  <Star className="h-3 w-3" />
-                  {t("examsHub.roleFinal")}
-                </span>
-              )}
-              {isComputer && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-800">
-                  <Monitor className="h-3 w-3" />
-                  {t("examsHub.computerBadge")}
-                </span>
-              )}
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="inline-flex items-center rounded-lg bg-[#0f294a] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+              {label}
+            </span>
+            {isFinal && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                <Star className="h-3 w-3" />
+                {t("examsHub.roleFinal")}
+              </span>
+            )}
+            {isComputer && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-800">
+                <Monitor className="h-3 w-3" />
+                {t("examsHub.computerBadge")}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
             {!isFinal && !isComputer && (
               <button
                 type="button"
                 title="આ પરીક્ષાને અંતિમ બનાવો"
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700 hover:bg-amber-100 transition"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800 hover:bg-amber-100 transition"
                 onClick={() => setAsFinal(item.key)}
               >
                 <Star className="h-3 w-3" />
@@ -676,6 +923,7 @@ export default function ExamsHubPage() {
             )}
           </div>
         </div>
+
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
             label={t("examsHub.labelEn")}
@@ -688,8 +936,10 @@ export default function ExamsHubPage() {
             onChange={(e) => updateItem(item.key, { labelGu: e.target.value })}
           />
         </div>
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-slate-600">{t("examsHub.marksDisplayTitle")}</p>
+
+        {/* Display Mode Cards */}
+        <div className="space-y-1.5">
+          <p className="text-xs font-bold text-slate-600">{t("examsHub.marksDisplayTitle")}</p>
           <div className="grid gap-2 sm:grid-cols-3">
             {(["split", "total", "paper"] as MarksDisplayMode[]).map((mode) => {
               const on =
@@ -699,9 +949,9 @@ export default function ExamsHubPage() {
                   key={mode}
                   type="button"
                   className={cn(
-                    "rounded-lg border px-2.5 py-2 text-left text-xs transition",
+                    "rounded-xl border px-2.5 py-2 text-left text-xs transition",
                     on
-                      ? "border-blue-400 bg-blue-50 text-blue-950 ring-1 ring-blue-300"
+                      ? "border-sky-500 bg-sky-50 text-sky-950 ring-1 ring-sky-300"
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-300",
                   )}
                   onClick={() => {
@@ -731,26 +981,66 @@ export default function ExamsHubPage() {
             })}
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+
+        {/* Quick Preset Chips per template row */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-extrabold text-slate-500 uppercase">પ્રીસેટ:</span>
+          {[
+            { label: "50 (પાસ 17)", total: 50, paper: 50, internal: 0, mode: "paper" as const, pass: 17 },
+            { label: "80 (પાસ 26)", total: 80, paper: 80, internal: 0, mode: "paper" as const, pass: 26 },
+            { label: "100 (પાસ 33)", total: 100, paper: 100, internal: 0, mode: "paper" as const, pass: 33 },
+            { label: "80+20=100", total: 100, paper: 80, internal: 20, mode: "split" as const, pass: 33 },
+          ].map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() =>
+                updateItem(item.key, {
+                  totalMax: p.total,
+                  maxMarks: p.paper,
+                  internalMax: p.internal,
+                  marksDisplay: p.mode,
+                  passMarks: p.pass,
+                })
+              }
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:border-teal-400 hover:bg-teal-50"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-4">
           <Input
             label={t("examsHub.totalOutOf")}
             type="number"
             min={0}
             value={item.totalMax}
-            onChange={(e) =>
+            onChange={(e) => {
+              const total = Math.max(0, Number(e.target.value) || 0);
+              const mode = normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0);
+              const paper = mode === "paper" ? total : item.maxMarks;
               updateItem(item.key, {
-                totalMax: Math.max(0, Number(e.target.value) || 0),
-              })
-            }
+                totalMax: total,
+                ...(mode === "paper" ? { maxMarks: total, internalMax: 0 } : {}),
+                passMarks: requiredMarksForTotal(mode === "total" ? total : paper),
+              });
+            }}
           />
           <Input
             label={t("examsHub.paperOutOf")}
             type="number"
             min={0}
             value={item.maxMarks}
-            onChange={(e) =>
-              updateItem(item.key, { maxMarks: Math.max(0, Number(e.target.value) || 0) })
-            }
+            onChange={(e) => {
+              const paper = Math.max(0, Number(e.target.value) || 0);
+              const mode = normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0);
+              updateItem(item.key, {
+                maxMarks: paper,
+                ...(mode === "paper" ? { totalMax: paper, internalMax: 0 } : {}),
+                ...(mode !== "total" ? { passMarks: requiredMarksForTotal(paper) } : {}),
+              });
+            }}
           />
           <Input
             label={t("examsHub.teacherOutOf")}
@@ -764,9 +1054,47 @@ export default function ExamsHubPage() {
               })
             }
           />
+          <Input
+            label={t("examsHub.passOutOf")}
+            type="number"
+            min={0}
+            max={
+              normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0) === "total"
+                ? item.totalMax
+                : item.maxMarks
+            }
+            value={
+              item.passMarks ??
+              requiredMarksForTotal(
+                normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0) === "total"
+                  ? item.totalMax
+                  : item.maxMarks,
+              )
+            }
+            onChange={(e) =>
+              updateItem(item.key, {
+                passMarks: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+          />
         </div>
+
+        {(item.internalMax ?? 0) > 0 && itemSplitValid && (
+          <div className="examhub-split" aria-hidden="true">
+            <div className="examhub-split__paper" style={{ width: `${Math.max(pctPaper, 10)}%` }}>
+              પેપર {item.maxMarks}
+            </div>
+            <div
+              className="examhub-split__internal"
+              style={{ width: `${Math.max(100 - pctPaper, 10)}%` }}
+            >
+              આંતરિક {item.internalMax}
+            </div>
+          </div>
+        )}
+
         {!itemSplitValid && (
-          <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          <p className="examhub-warn">
             {t("examsHub.splitError", {
               paper: item.maxMarks,
               internal: item.internalMax ?? 0,
@@ -789,9 +1117,10 @@ export default function ExamsHubPage() {
       ]}
       icon={<BookOpenCheck className="h-5 w-5" />}
       actions={
-        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
           <Link href="/results/pass-fail" className="w-full sm:w-auto">
             <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto">
+              <FileSpreadsheet className="h-3.5 w-3.5" />
               {t("examsHub.passFail")}
             </Button>
           </Link>
@@ -813,31 +1142,83 @@ export default function ExamsHubPage() {
             className="w-full sm:w-auto"
             onClick={() => void load()}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
             {t("examsHub.reload")}
           </Button>
         </div>
       }
     >
       <div className="subhub examhub">
-        <div className="subhub__intro">
-          <p>{t("examsHub.introTitle")}</p>
-          <ol>
-            <li>{t("examsHub.intro1")}</li>
-            <li>{t("examsHub.intro2")}</li>
-            <li>{t("examsHub.intro3")}</li>
-          </ol>
-          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800">
-            <p className="font-semibold">{t("examsHub.computerSubjectNoteTitle")}</p>
-            <p className="mt-1 text-xs text-slate-600">{t("examsHub.computerSubjectNote")}</p>
-          </div>
-        </div>
+        {/* Royal Navy Command Hero */}
+        <section className="examhub-hero">
+          <div className="examhub-hero__grid">
+            <div>
+              <span className="examhub-hero__badge">
+                <Sparkles className="h-3 w-3" />
+                {year} · પરીક્ષા અને ગુણ વ્યવસ્થાપન
+              </span>
+              <h2 className="examhub-hero__title">{t("examsHub.introTitle")}</h2>
+              <p className="examhub-hero__desc">
+                ધોરણ 9 (50 ગુણ), ધોરણ 10 (80 ગુણ) કે 80+20 પેપર+આંતરિક સ્કીમ મુજબ દરેક વર્ગની પરીક્ષા અને પાસ નિયમો સેટ કરો.
+              </p>
+              <div className="examhub-hero__steps">
+                <span className="examhub-hero__step-pill">1. {t("examsHub.intro1")}</span>
+                <span className="examhub-hero__step-pill">2. {t("examsHub.intro2")}</span>
+                <span className="examhub-hero__step-pill">3. {t("examsHub.intro3")}</span>
+              </div>
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-[11px] text-sky-100">
+                <Monitor className="h-3.5 w-3.5 text-amber-300 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-white">{t("examsHub.computerSubjectNoteTitle")}:</strong>{" "}
+                  {t("examsHub.computerSubjectNote")}
+                </span>
+              </div>
+            </div>
 
+            <div className="examhub-hero__kpis tabular-nums">
+              <div className="examhub-hero__kpi">
+                <span>વર્ગ પરીક્ષા તૈયારી</span>
+                <strong>
+                  {readyCount} / {classes.length}
+                </strong>
+                <div className="examhub-hero__bar">
+                  <i style={{ width: `${readinessPct}%` }} />
+                </div>
+              </div>
+              <div className="examhub-hero__kpi">
+                <span>કુલ વિદ્યાર્થીઓ</span>
+                <strong>{totalStudents.toLocaleString("en-IN")}</strong>
+                <span className="!mt-1 text-emerald-300">
+                  {emptyCount > 0 ? `${emptyCount} વર્ગ બાકી` : "બધા વર્ગ તૈયાર"}
+                </span>
+              </div>
+              <div className="examhub-hero__kpi">
+                <span>શાળા ટેમ્પ્લેટ</span>
+                <strong>{generalExamCount} પરીક્ષા</strong>
+                <span className="!mt-1 text-amber-300">કુલ {totalOutOf} ગુણ</span>
+              </div>
+              <div className="examhub-hero__kpi">
+                <span>લાઈવ પાસ ટકાવારી</span>
+                <strong>
+                  {statsSummary ? `${statsSummary.counts.passPercent}%` : "—"}
+                </strong>
+                <span className="!mt-1 text-sky-200">
+                  {statsSummary
+                    ? `${statsSummary.counts.passed} પાસ · ${statsSummary.counts.pending} બાકી`
+                    : "પરિણામ સ્ટેટસ"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Tabs */}
         <div className="subhub__tabs">
           {(
             [
               { id: "classes" as const, icon: GraduationCap, label: t("examsHub.tabClasses") },
               { id: "types" as const, icon: Layers, label: t("examsHub.tabTypes") },
+              { id: "rules" as const, icon: Award, label: "પાસ % અને ગ્રેડ નિયમો" },
             ] as const
           ).map((tabItem) => (
             <button
@@ -859,19 +1240,34 @@ export default function ExamsHubPage() {
                 <h2 className="subhub__panel-title">{t("examsHub.classesTitle")}</h2>
                 <p className="subhub__panel-desc">{t("examsHub.classesDesc")}</p>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!selected.size}
-                onClick={() => openCreate()}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {t("examsHub.createExam")}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {selected.size > 0 && hasEnoughExams && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={applyingBatchTemplate}
+                    onClick={() => void applyFullTemplateToClasses([...selected])}
+                  >
+                    {applyingBatchTemplate ? <Spinner size="sm" /> : <Layers className="h-3.5 w-3.5" />}
+                    આખું ટેમ્પ્લેટ લાગુ કરો ({selected.size})
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!selected.size}
+                  onClick={() => openCreate()}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t("examsHub.createExam")}
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-4 p-3 sm:p-4">
-              <div className="examhub-stats">
+              {/* 4 KPI Summary Strip */}
+              <div className="examhub-stats tabular-nums">
                 <div className="examhub-stat examhub-stat--navy">
                   <strong>{classes.length}</strong>
                   <span>{t("examsHub.classesTitle")}</span>
@@ -890,6 +1286,7 @@ export default function ExamsHubPage() {
                 </div>
               </div>
 
+              {/* Filter & Quick Standard Selector Bar */}
               <div className="examhub-toolbar">
                 <div className="examhub-toolbar__filters">
                   <Select
@@ -934,6 +1331,50 @@ export default function ExamsHubPage() {
                 </div>
               </div>
 
+              {/* Standard Band & Quick Multi-Select Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-extrabold text-slate-500 mr-1">
+                    ધોરણ વિભાગ:
+                  </span>
+                  {(
+                    [
+                      { id: "all" as const, label: "બધા ધોરણ" },
+                      { id: "primary" as const, label: "ધો. 1–8" },
+                      { id: "sec" as const, label: "ધો. 9–10" },
+                      { id: "hs" as const, label: "ધો. 11–12" },
+                    ] as const
+                  ).map((band) => (
+                    <button
+                      key={band.id}
+                      type="button"
+                      onClick={() => setStdBand(band.id)}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-1 text-[11px] font-bold transition",
+                        stdBand === band.id
+                          ? "border-[#0f294a] bg-[#0f294a] text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-teal-300",
+                      )}
+                    >
+                      {band.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-500">ઝડપી પસંદગી:</span>
+                  {["9", "10", "11", "12"].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => selectByStandard(s)}
+                      className="rounded-lg border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                    >
+                      ધો. {s} બધા
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {loading ? (
                 <div className="flex justify-center py-16">
                   <Spinner />
@@ -948,8 +1389,12 @@ export default function ExamsHubPage() {
                   {filteredClasses.map((row) => {
                     const checked = selected.has(row.id);
                     const terms = row.termsList || [];
-                    const general = terms.filter((x) => x.subjectScope !== "computer");
-                    const computers = terms.filter((x) => x.subjectScope === "computer");
+                    const general = terms.filter((x) => !isComputerItem(x));
+                    const computers = terms.filter((x) => isComputerItem(x));
+                    const clsStats = statsSummary?.byClassId[row.id];
+                    const tone = stdBandTone(row.standard);
+                    const latestTermKey = general[0]?.key || terms[0]?.key;
+
                     return (
                       <div
                         key={row.id}
@@ -972,20 +1417,36 @@ export default function ExamsHubPage() {
                             onChange={() => toggleClass(row.id)}
                             onClick={(e) => e.stopPropagation()}
                           />
-                          <span className="examhub-card__mark">{row.standard}</span>
+                          <span
+                            className={cn(
+                              "examhub-card__mark",
+                              tone === "sec" && "examhub-card__mark--sec",
+                              tone === "hs" && "examhub-card__mark--hs",
+                            )}
+                          >
+                            {row.standard}
+                          </span>
                           <div className="examhub-card__copy">
-                            <strong>{row.name}</strong>
+                            <strong className="truncate">{row.name}</strong>
                             <span>
                               {row.standard}-{row.section}
                               {row.stream ? ` · ${row.stream}` : ""}
+                              {row.totalOutOf > 0 ? ` · કુલ ${row.totalOutOf}` : ""}
                             </span>
                           </div>
                         </div>
+
                         <div className="examhub-card__meta">
                           <span className="examhub-chip examhub-chip--count">
                             <Users className="h-3 w-3" />
                             {t("examsHub.studentsCount", { count: row._count.students })}
                           </span>
+                          {(row.isPublished || clsStats?.isPublished) && (
+                            <span className="examhub-chip examhub-chip--pub">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Published
+                            </span>
+                          )}
                           {general.length === 0 && computers.length === 0 ? (
                             <span className="examhub-chip examhub-chip--empty">
                               {t("examsHub.noExamYet")}
@@ -993,49 +1454,103 @@ export default function ExamsHubPage() {
                           ) : (
                             <>
                               {general.map((term) => (
-                                <span
+                                <button
                                   key={term.key}
+                                  type="button"
+                                  title={t("examsHub.editExamTitle")}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditClassExam(row, term);
+                                  }}
                                   className={cn(
-                                    "examhub-chip",
-                                    term.role === "final" ? "examhub-chip--final" : "examhub-chip--exam",
+                                    "examhub-chip cursor-pointer hover:ring-1 hover:ring-slate-400 transition",
+                                    term.role === "final"
+                                      ? "examhub-chip--final"
+                                      : "examhub-chip--exam",
                                   )}
                                 >
                                   {term.role === "final" && <Star className="h-2.5 w-2.5" />}
                                   {term.labelGu || term.labelEn}
-                                  <span className="opacity-70">({term.totalMax})</span>
-                                  {term.createdByName ? (
-                                    <span className="opacity-70">· {term.createdByName}</span>
-                                  ) : null}
-                                </span>
+                                  <span className="opacity-80 tabular-nums">
+                                    ({term.totalMax}
+                                    {term.passMarks != null
+                                      ? ` · ${t("examsHub.chipPass", { pass: term.passMarks })}`
+                                      : ""}
+                                    )
+                                  </span>
+                                </button>
                               ))}
                               {computers.map((term) => (
                                 <span key={term.key} className="examhub-chip examhub-chip--comp">
                                   <Monitor className="h-2.5 w-2.5" />
                                   {term.labelGu || term.labelEn}
-                                  <span className="opacity-70">({term.totalMax})</span>
+                                  <span className="opacity-75">({term.totalMax})</span>
                                 </span>
                               ))}
-                              <Link
-                                href={`/results/pass-fail?classId=${row.id}`}
-                                className="examhub-chip examhub-chip--exam"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {t("examsHub.passFail")}
-                              </Link>
                             </>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          className="examhub-card__go"
-                          title={t("examsHub.createForClass")}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openCreate([row.id]);
-                          }}
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
+
+                        {/* Action Buttons Top-Right */}
+                        <div className="examhub-card__actions">
+                          <button
+                            type="button"
+                            className="examhub-card__go"
+                            title="વર્ગની વિગત અને પરિણામ જુઓ"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setInspectClassId(row.id);
+                            }}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            className="examhub-card__go"
+                            title={t("examsHub.createForClass")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openCreate([row.id]);
+                            }}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {/* Card Footer Quick Links */}
+                        <div className="examhub-card__foot" onClick={(e) => e.stopPropagation()}>
+                          {latestTermKey ? (
+                            <Link
+                              href={`/results/term?classId=${row.id}&term=${encodeURIComponent(latestTermKey)}`}
+                              className="inline-flex items-center gap-1 rounded-lg bg-teal-50 border border-teal-200/80 px-2 py-1 text-[10px] font-extrabold text-teal-800 hover:bg-teal-100"
+                            >
+                              <ClipboardCheck className="h-3 w-3" />
+                              માર્ક્સ એન્ટ્રી
+                            </Link>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-amber-700">
+                              + પરીક્ષા ઉમેરવી બાકી
+                            </span>
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            {general.length > 0 && (
+                              <Link
+                                href={`/results/pass-fail?classId=${row.id}`}
+                                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-200"
+                              >
+                                <FileSpreadsheet className="h-3 w-3" />
+                                {t("examsHub.passFail")}
+                              </Link>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setInspectClassId(row.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              વિગત
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     );
                   })}
@@ -1050,10 +1565,38 @@ export default function ExamsHubPage() {
                   <span>{t("examsHub.dockHint")}</span>
                 </div>
                 <div className="examhub-dock__actions">
-                  <Button type="button" variant="outline" size="sm" onClick={() => setSelected(new Set())}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="!bg-white/10 !text-white !border-white/25 hover:!bg-white/20"
+                    onClick={() => setSelected(new Set())}
+                  >
                     {t("examsHub.unselectAll")}
                   </Button>
-                  <Button type="button" size="sm" onClick={() => openCreate()}>
+                  {hasEnoughExams && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="!bg-amber-400 !text-slate-950 !border-amber-300 hover:!bg-amber-300 font-bold"
+                      disabled={applyingBatchTemplate}
+                      onClick={() => void applyFullTemplateToClasses([...selected])}
+                    >
+                      {applyingBatchTemplate ? (
+                        <Spinner size="sm" />
+                      ) : (
+                        <Layers className="h-3.5 w-3.5" />
+                      )}
+                      આખું ટેમ્પ્લેટ લાગુ કરો
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="!bg-teal-500 hover:!bg-teal-400 !text-white font-bold"
+                    onClick={() => openCreate()}
+                  >
                     <Plus className="h-3.5 w-3.5" />
                     {t("examsHub.createExam")}
                   </Button>
@@ -1090,14 +1633,14 @@ export default function ExamsHubPage() {
 
             <div className="space-y-3 p-3 sm:p-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-800">
+                <h3 className="text-sm font-black text-slate-800">
                   {t("examsHub.subjectExamsTitle")}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">{t("examsHub.subjectExamsDesc")}</p>
               </div>
 
               {generalItems.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
                   <Plus className="h-8 w-8 mx-auto mb-2 text-slate-300" />
                   <p>{t("examsHub.emptyTypes")}</p>
                 </div>
@@ -1125,12 +1668,12 @@ export default function ExamsHubPage() {
               </Button>
 
               {generalItems.length > 0 && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-900">
-                  <p className="font-semibold flex items-center gap-2">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900">
+                  <p className="font-bold flex items-center gap-2">
                     <BookOpenCheck className="h-4 w-4" />
                     {t("examsHub.autoTotal", { total: totalOutOf })}
                   </p>
-                  <p className="text-xs mt-1 text-emerald-800/80">
+                  <p className="text-xs mt-1 text-emerald-800/85">
                     {t("examsHub.templateCount", { count: generalComponentCount })} ·{" "}
                     {t("examsHub.autoTotalHint")}
                   </p>
@@ -1138,8 +1681,8 @@ export default function ExamsHubPage() {
               )}
 
               {computerItems.length > 0 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 sm:p-4 space-y-3">
-                  <p className="text-xs font-semibold text-amber-900">
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-3 sm:p-4 space-y-3">
+                  <p className="text-xs font-bold text-amber-900">
                     {t("examsHub.computerLegacyTitle")}
                   </p>
                   <p className="text-xs text-amber-800/90">{t("examsHub.computerSubjectNote")}</p>
@@ -1151,465 +1694,104 @@ export default function ExamsHubPage() {
             </div>
           </div>
         )}
+
+        {tab === "rules" && <ExamRulesPanel />}
       </div>
 
-      <InfoModal
+      {/* Redesigned 2-Step Create/Edit Exam Wizard Modal */}
+      <ExamWizardModal
         isOpen={createOpen}
         onClose={() => !saving && setCreateOpen(false)}
-        title={t("examsHub.createExamTitle")}
-        eyebrow={t("examsHub.selectedCount", { count: selected.size })}
-        wide
-      >
-        <div className="examhub-wizard">
-          <div className="examhub-steps">
-            <div
-              className={cn(
-                "examhub-step",
-                wizardStep === "type" && "examhub-step--on",
-                wizardStep === "marks" && "examhub-step--done",
-              )}
-            >
-              <b>1</b>
-              <span>{t("examsHub.wizardStepType")}</span>
-            </div>
-            <div className={cn("examhub-step", wizardStep === "marks" && "examhub-step--on")}>
-              <b>2</b>
-              <span>{t("examsHub.wizardStepMarks")}</span>
-            </div>
-          </div>
+        t={t}
+        saving={saving}
+        wizardStep={wizardStep}
+        setWizardStep={setWizardStep}
+        editingTerm={editingTerm}
+        selectedClasses={selectedClasses}
+        allClasses={classes}
+        template={template}
+        generalItems={generalItems}
+        pickedKey={pickedKey}
+        pickedItem={pickedItem}
+        addingType={addingType}
+        alreadyOnCount={alreadyOnCount}
+        draftName={draftName}
+        setDraftName={setDraftName}
+        draftNameGu={draftNameGu}
+        setDraftNameGu={setDraftNameGu}
+        draftFinal={draftFinal}
+        setDraftFinal={setDraftFinal}
+        draftTotalMax={draftTotalMax}
+        draftMax={draftMax}
+        draftInternalMax={draftInternalMax}
+        draftMarksDisplay={draftMarksDisplay}
+        draftPassMarks={draftPassMarks}
+        setDraftPassMarks={setDraftPassMarks}
+        setDraftPassTouched={setDraftPassTouched}
+        draftEntryOutOf={draftEntryOutOf}
+        splitValid={splitValid}
+        passMarksValid={passMarksValid}
+        paperPct={paperPct}
+        onPickExamType={pickExamType}
+        onStartNewType={startNewTypeInWizard}
+        onConfirmNewType={confirmNewTypeThenMarks}
+        onApplyMarksDisplay={applyMarksDisplay}
+        onApplyPreset={applyPreset}
+        onSetDraftSplit={setDraftSplit}
+        onCreateExam={() => void createExam()}
+      />
 
-          <div className="examhub-selected">
-            {selectedClasses.slice(0, 6).map((row) => (
-              <em key={row.id}>{row.name}</em>
-            ))}
-            {selectedClasses.length > 6 && <em>+{selectedClasses.length - 6}</em>}
-          </div>
-
-          {wizardStep === "type" && (
-            <>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{t("examsHub.pickExamType")}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{t("examsHub.pickExamTypeHint")}</p>
-              </div>
-
-              {template.length === 0 && !addingType ? (
-                <div className="examhub-empty">
-                  <p>{t("examsHub.emptyTypes")}</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {generalItems.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        {t("examsHub.subjectExamsTitle")}
-                      </p>
-                      <div className="examhub-types">
-                        {generalItems.map((item) => (
-                          <button
-                            key={item.key}
-                            type="button"
-                            className={cn(
-                              "examhub-type",
-                              item.role === "final" && "examhub-type--final",
-                              pickedKey === item.key && "examhub-type--on",
-                            )}
-                            onClick={() => pickExamType(item)}
-                          >
-                            <span className="examhub-type__icon">
-                              {item.role === "final" ? (
-                                <Star className="h-4 w-4" />
-                              ) : (
-                                <BookOpenCheck className="h-4 w-4" />
-                              )}
-                            </span>
-                            <span className="examhub-type__copy">
-                              <strong>{item.labelGu || item.labelEn}</strong>
-                              <span>{item.labelEn}</span>
-                              <span className="examhub-type__marks">
-                                {t("examsHub.paperTeacherTotal", {
-                                  paper: item.maxMarks,
-                                  internal: item.internalMax ?? 0,
-                                  total: item.totalMax,
-                                })}
-                              </span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {addingType ? (
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-                  <p className="text-sm text-slate-600">{t("examsHub.newTypeHint")}</p>
-                  <Input
-                    label={t("examsHub.labelEn")}
-                    value={draftName}
-                    onChange={(e) => setDraftName(e.target.value)}
-                    placeholder="e.g. First Exam"
-                  />
-                  <Input
-                    label={t("examsHub.labelGu")}
-                    value={draftNameGu}
-                    onChange={(e) => setDraftNameGu(e.target.value)}
-                    placeholder="દા.ત. પ્રથમ પરીક્ષા"
-                  />
-                  <label className="flex items-center gap-2 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={draftFinal}
-                      onChange={(e) => setDraftFinal(e.target.checked)}
-                    />
-                    {t("examsHub.makeFinal")}
-                  </label>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="examhub-add-type w-full"
-                  onClick={() => startNewTypeInWizard()}
-                >
-                  <Plus className="mr-1 inline h-4 w-4" />
-                  {t("examsHub.addExamType")}
-                </button>
-              )}
-
-              <div className="subhub__modal-actions">
-                <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
-                  {t("common.cancel")}
-                </Button>
-                {addingType ? (
-                  <Button type="button" onClick={confirmNewTypeThenMarks} disabled={!draftName.trim()}>
-                    {t("common.next")}
-                  </Button>
-                ) : (
-                  <Button type="button" disabled={!pickedKey} onClick={() => setWizardStep("marks")}>
-                    {t("common.next")}
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-
-          {wizardStep === "marks" && (
-            <div className="examhub-marks">
-              <div>
-                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-                  {draftNameGu || draftName || pickedItem?.labelGu || pickedItem?.labelEn}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">{t("examsHub.marksStepHint")}</p>
-              </div>
-
-              {alreadyOnCount > 0 && (
-                <p className="examhub-ok">{t("examsHub.updatingExisting")}</p>
-              )}
-
-              <>
-                  <div className="space-y-2">
-                    <p className="text-sm font-semibold text-slate-900">
-                      {t("examsHub.marksDisplayTitle")}
-                    </p>
-                    <p className="text-xs text-slate-500">{t("examsHub.marksDisplayHint")}</p>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      {(["split", "total", "paper"] as MarksDisplayMode[]).map((mode) => {
-                        const on = draftMarksDisplay === mode;
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            className={cn(
-                              "rounded-xl border px-3 py-2.5 text-left text-xs transition",
-                              on
-                                ? "border-blue-400 bg-blue-50 text-blue-950 ring-1 ring-blue-300"
-                                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300",
-                            )}
-                            onClick={() => applyMarksDisplay(mode)}
-                          >
-                            <strong className="block text-sm">
-                              {marksDisplayLabel(mode, t)}
-                            </strong>
-                            <span className="mt-1 block text-[11px] leading-snug opacity-80">
-                              {mode === "split"
-                                ? t("examsHub.marksDisplaySplitHint")
-                                : mode === "total"
-                                  ? t("examsHub.marksDisplayTotalHint")
-                                  : t("examsHub.marksDisplayPaperHint")}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <Input
-                    label={t("examsHub.totalOutOf")}
-                    type="number"
-                    min={0}
-                    value={draftTotalMax}
-                    onChange={(e) => {
-                      const total = Math.max(0, Number(e.target.value) || 0);
-                      if (draftMarksDisplay === "paper") {
-                        setDraftSplit(total, total, 0);
-                      } else {
-                        setDraftSplit(total, draftMax, total - draftMax);
-                      }
-                    }}
-                  />
-
-                  {draftMarksDisplay !== "paper" && (
-                    <div className="examhub-split" aria-hidden="true">
-                      <div
-                        className="examhub-split__paper"
-                        style={{ width: `${Math.max(paperPct, 8)}%` }}
-                      >
-                        {t("examsHub.paperShare", { marks: draftMax })}
-                      </div>
-                      <div
-                        className="examhub-split__internal"
-                        style={{ width: `${Math.max(100 - paperPct, 8)}%` }}
-                      >
-                        {t("examsHub.internalShare", { marks: draftInternalMax })}
-                      </div>
-                    </div>
-                  )}
-
-                  {draftMarksDisplay === "paper" ? (
-                    <Input
-                      label={t("examsHub.paperOutOf")}
-                      type="number"
-                      min={0}
-                      value={draftMax}
-                      onChange={(e) => {
-                        const paper = Math.max(0, Number(e.target.value) || 0);
-                        setDraftSplit(paper, paper, 0);
-                      }}
-                    />
-                  ) : (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Input
-                        label={t("examsHub.paperOutOf")}
-                        type="number"
-                        min={0}
-                        value={draftMax}
-                        onChange={(e) => {
-                          const paper = Math.max(0, Number(e.target.value) || 0);
-                          setDraftSplit(draftTotalMax, paper, draftTotalMax - paper);
-                        }}
-                      />
-                      <Input
-                        label={t("examsHub.teacherOutOf")}
-                        type="number"
-                        min={0}
-                        value={draftInternalMax}
-                        onChange={(e) => {
-                          const internal = Math.max(0, Number(e.target.value) || 0);
-                          setDraftSplit(draftTotalMax, draftTotalMax - internal, internal);
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  {draftMarksDisplay === "total" && (
-                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-                      {t("examsHub.marksDisplayTotalPreview", {
-                        total: draftTotalMax,
-                      })}
-                    </p>
-                  )}
-
-                  {splitValid ? (
-                    <p className="examhub-ok">
-                      {t("examsHub.marksPreview", {
-                        paper: draftMax,
-                        internal: draftInternalMax,
-                        total: draftTotalMax,
-                      })}
-                    </p>
-                  ) : (
-                    <p className="examhub-warn">
-                      {t("examsHub.splitError", {
-                        paper: draftMax,
-                        internal: draftInternalMax,
-                        sum: draftMax + draftInternalMax,
-                        total: draftTotalMax,
-                      })}
-                    </p>
-                  )}
-              </>
-
-              <div className="subhub__modal-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setWizardStep("type")}
-                  disabled={saving}
-                >
-                  {t("common.back")}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => void createExam()}
-                  disabled={saving || !splitValid || !pickedKey}
-                >
-                  {saving ? <Spinner size="sm" /> : <Plus className="h-3.5 w-3.5" />}
-                  {t("examsHub.createAndApply")}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      </InfoModal>
-
-      <InfoModal
+      {/* Redesigned Add Template Exam Modal */}
+      <AddExamTypeModal
         isOpen={addOpen}
         onClose={() => !addSaving && setAddOpen(false)}
-        title={t("examsHub.addExamType")}
-      >
-        <div className="subhub__modal-form space-y-3">
-          <p className="text-sm text-slate-600">{t("examsHub.addExamHint")}</p>
-          <Input
-            label={t("examsHub.labelEn")}
-            value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
-            placeholder="e.g. First Exam"
-          />
-          <Input
-            label={t("examsHub.labelGu")}
-            value={draftNameGu}
-            onChange={(e) => setDraftNameGu(e.target.value)}
-            placeholder="દા.ત. પ્રથમ પરીક્ષા"
-          />
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={draftFinal}
-              onChange={(e) => setDraftFinal(e.target.checked)}
-            />
-            {t("examsHub.makeFinal")}
-          </label>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-600">
-              {t("examsHub.marksDisplayTitle")}
-            </p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {(["split", "total", "paper"] as MarksDisplayMode[]).map((mode) => {
-                const on = draftMarksDisplay === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={cn(
-                      "rounded-lg border px-2 py-2 text-left text-[11px] transition",
-                      on
-                        ? "border-blue-400 bg-blue-50 text-blue-950"
-                        : "border-slate-200 bg-white text-slate-700",
-                    )}
-                    onClick={() => applyMarksDisplay(mode)}
-                  >
-                    <strong className="block">{marksDisplayLabel(mode, t)}</strong>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <Input
-            label={t("examsHub.totalOutOf")}
-            type="number"
-            min={0}
-            value={draftTotalMax}
-            onChange={(e) => {
-              const total = Math.max(0, Number(e.target.value) || 0);
-              if (draftMarksDisplay === "paper") setDraftSplit(total, total, 0);
-              else setDraftSplit(total, draftMax, total - draftMax);
-            }}
-          />
-          <Input
-            label={t("examsHub.paperOutOf")}
-            type="number"
-            min={0}
-            value={draftMax}
-            onChange={(e) => {
-              const paper = Math.max(0, Number(e.target.value) || 0);
-              if (draftMarksDisplay === "paper") setDraftSplit(paper, paper, 0);
-              else setDraftSplit(draftTotalMax, paper, draftTotalMax - paper);
-            }}
-          />
-          {draftMarksDisplay !== "paper" && (
-            <Input
-              label={t("examsHub.teacherOutOf")}
-              type="number"
-              min={0}
-              value={draftInternalMax}
-              onChange={(e) => {
-                const internal = Math.max(0, Number(e.target.value) || 0);
-                setDraftSplit(draftTotalMax, draftTotalMax - internal, internal);
-              }}
-            />
-          )}
-          {!splitValid && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-              {t("examsHub.splitError", {
-                paper: draftMax,
-                internal: draftInternalMax,
-                sum: draftMax + draftInternalMax,
-                total: draftTotalMax,
-              })}
-            </p>
-          )}
-          <div className="subhub__modal-actions">
-            <Button type="button" variant="outline" onClick={() => setAddOpen(false)} disabled={addSaving}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="button" onClick={confirmAdd} disabled={addSaving || !splitValid}>
-              {addSaving ? <Spinner size="sm" /> : <Plus className="h-3.5 w-3.5" />}
-              {t("examsHub.addExam")}
-            </Button>
-          </div>
-        </div>
-      </InfoModal>
+        t={t}
+        saving={addSaving}
+        draftName={draftName}
+        setDraftName={setDraftName}
+        draftNameGu={draftNameGu}
+        setDraftNameGu={setDraftNameGu}
+        draftFinal={draftFinal}
+        setDraftFinal={setDraftFinal}
+        draftMarksDisplay={draftMarksDisplay}
+        draftTotalMax={draftTotalMax}
+        draftMax={draftMax}
+        draftInternalMax={draftInternalMax}
+        draftPassMarks={draftPassMarks}
+        setDraftPassMarks={setDraftPassMarks}
+        setDraftPassTouched={setDraftPassTouched}
+        draftEntryOutOf={draftEntryOutOf}
+        splitValid={splitValid}
+        passMarksValid={passMarksValid}
+        onApplyMarksDisplay={applyMarksDisplay}
+        onSetDraftSplit={setDraftSplit}
+        onConfirmAdd={confirmAdd}
+      />
 
-      <InfoModal
+      {/* Delete Exam Confirm Modal */}
+      <DeleteExamModal
         isOpen={deleteKey != null}
+        target={template.find((x) => x.key === deleteKey) || null}
+        totalTemplateCount={template.length}
         onClose={() => setDeleteKey(null)}
-        title={t("examsHub.deleteTitle")}
-      >
-        <div className="subhub__modal-form space-y-3">
-          {template.find((x) => x.key === deleteKey)?.role === "final" && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 font-medium">
-              ⚠️ આ અંતિમ પરીક્ષા છે. Delete કરો તો છેલ્લી general exam ને automatically Final બનાવાશે.
-            </div>
-          )}
-          <p className="text-sm text-slate-700">
-            {t("examsHub.deleteConfirm", {
-              name:
-                template.find((x) => x.key === deleteKey)?.labelGu ||
-                template.find((x) => x.key === deleteKey)?.labelEn ||
-                "—",
-            })}
-          </p>
-          {template.length <= 1 && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-              ઓછામાં ઓછી એક પરીક્ષા હોવી જ જોઈએ. Delete ન થઈ શકે.
-            </p>
-          )}
-          <div className="subhub__modal-actions">
-            <Button type="button" variant="outline" onClick={() => setDeleteKey(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={confirmDelete}
-              disabled={template.length <= 1}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("common.delete")}
-            </Button>
-          </div>
-        </div>
-      </InfoModal>
+        onConfirm={confirmDelete}
+        t={t}
+      />
+
+      {/* Class Exam Quick Inspector Modal */}
+      <ClassExamInspectorModal
+        classRow={inspectClassRow}
+        stats={inspectClassRow ? statsSummary?.byClassId[inspectClassRow.id] || null : null}
+        templateCount={generalExamCount}
+        applyingTemplate={applyingBatchTemplate}
+        onClose={() => setInspectClassId(null)}
+        onEditTerm={openEditClassExam}
+        onAddExamForClass={(row) => {
+          setInspectClassId(null);
+          openCreate([row.id]);
+        }}
+        onApplyTemplateToClass={(row) => void applyFullTemplateToClasses([row.id])}
+      />
     </PageShell>
   );
 }

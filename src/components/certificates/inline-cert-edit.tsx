@@ -292,6 +292,7 @@ export function CertFontTools({ onReset }: { onReset: () => void }) {
 export function CertEdit({
   value,
   onChange,
+  onCommit,
   className,
   style,
   sizeKey,
@@ -300,6 +301,7 @@ export function CertEdit({
 }: {
   value: string;
   onChange: (value: string) => void;
+  onCommit?: (value: string) => void;
   className?: string;
   style?: React.CSSProperties;
   sizeKey: string;
@@ -329,6 +331,11 @@ export function CertEdit({
     }
   }, [px]);
 
+  const readLive = (el: HTMLSpanElement) => {
+    const raw = (el.textContent || "").replace(/\u00a0/g, " ");
+    return multiline ? raw : raw.replace(/\s+/g, " ");
+  };
+
   return (
     <span
       ref={ref}
@@ -340,13 +347,14 @@ export function CertEdit({
       suppressContentEditableWarning
       spellCheck={false}
       onFocus={(event) => fonts?.focus(sizeKey, event.currentTarget)}
+      onInput={(event) => {
+        onChange(readLive(event.currentTarget));
+      }}
       onBlur={(event) => {
         fonts?.blur(sizeKey);
-        const raw = event.currentTarget.textContent || "";
-        const next = multiline
-          ? raw.replace(/\u00a0/g, " ").trim()
-          : raw.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+        const next = readLive(event.currentTarget).trim();
         onChange(next);
+        onCommit?.(next);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !multiline) {
@@ -363,7 +371,15 @@ export function CertEdit({
   );
 }
 
-export function useSheetState<T extends Record<string, string>>(seed: T, resetKey: string) {
+export function useSheetState<T extends Record<string, string>>(
+  seed: T,
+  resetKey: string,
+  options?: {
+    controlled?: boolean;
+    onFieldChange?: (key: string, value: string) => void;
+    onResetAll?: () => void;
+  },
+) {
   const seedKey = JSON.stringify(seed);
   const seedRef = useRef(seed);
   seedRef.current = seed;
@@ -371,6 +387,7 @@ export function useSheetState<T extends Record<string, string>>(seed: T, resetKe
   const dirty = useRef(new Set<keyof T>());
   const prevReset = useRef(resetKey);
   const prevSeed = useRef(seedKey);
+  const controlled = options?.controlled ?? false;
 
   useEffect(() => {
     const current = seedRef.current;
@@ -383,23 +400,29 @@ export function useSheetState<T extends Record<string, string>>(seed: T, resetKe
     }
     if (prevSeed.current === seedKey) return;
     prevSeed.current = seedKey;
+    if (controlled) {
+      setValues(current);
+      return;
+    }
     setValues((prev) => {
       const next = { ...current };
       for (const key of dirty.current) next[key] = prev[key];
       return next;
     });
-  }, [seedKey, resetKey]);
+  }, [seedKey, resetKey, controlled]);
 
   const set = (key: keyof T) => (value: string) => {
-    dirty.current.add(key);
+    if (!controlled) dirty.current.add(key);
     setValues((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
+    options?.onFieldChange?.(String(key), value);
   };
 
   const reset = () => {
     dirty.current = new Set();
     prevSeed.current = seedKey;
     setValues(seedRef.current);
+    options?.onResetAll?.();
   };
 
-  return { values, set, reset };
+  return { values: controlled ? seed : values, set, reset };
 }

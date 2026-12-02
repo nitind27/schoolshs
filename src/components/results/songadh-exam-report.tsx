@@ -14,6 +14,7 @@ import {
   studentDisplaySurname,
 } from "@/lib/student-names";
 import { toLatinDigits } from "@/lib/digits";
+import { ResultVerifyQr } from "@/components/results/result-verify-qr";
 import "./songadh-exam-report.css";
 
 export type ExamReportCardData = Omit<ResultCardData, "subjects"> & {
@@ -67,9 +68,11 @@ function markVal(marks: number | null, remark?: string): { marks: string; remark
 /** Page 1 — 3 student blocks per sheet (scan format) */
 function StudentBlock({
   data,
+  verifyToken,
   compact = false,
 }: {
   data: ExamReportData;
+  verifyToken?: string | null;
   compact?: boolean;
 }) {
   const sem1 = data.termBlocks.find((t) => t.key === "sem1")!;
@@ -144,19 +147,45 @@ function StudentBlock({
           </div>
           {!compact ? (
             <div className="ser-name-extra">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div key={n} className="ser-name-line">
-                  {"\u00a0"}
+              {verifyToken ? (
+                <div style={{ marginTop: "6px" }}>
+                  <ResultVerifyQr
+                    token={verifyToken}
+                    sizeMm={19}
+                    color="#111"
+                    caption="પરિણામ ચકાસણી QR"
+                    subCaption="Google Lens થી સ્કેન કરો"
+                    layout="horizontal"
+                  />
                 </div>
-              ))}
+              ) : (
+                [1, 2, 3].map((n) => (
+                  <div key={n} className="ser-name-line">
+                    {"\u00a0"}
+                  </div>
+                ))
+              )}
             </div>
           ) : (
             <div className="ser-name-extra ser-name-extra--compact">
-              {[1, 2].map((n) => (
-                <div key={n} className="ser-name-line">
-                  {"\u00a0"}
+              {verifyToken ? (
+                <div style={{ marginTop: "4px" }}>
+                  <ResultVerifyQr
+                    token={verifyToken}
+                    sizeMm={15}
+                    color="#111"
+                    caption="ચકાસણી QR"
+                    subCaption="Scan • Verify"
+                    layout="horizontal"
+                  />
                 </div>
-              ))}
+              ) : (
+                [1, 2].map((n) => (
+                  <div key={n} className="ser-name-line">
+                    {"\u00a0"}
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>
@@ -251,18 +280,25 @@ function RegisterSubjectSheet({
   );
 }
 
+type ReportWithToken = ExamReportData & { verifyToken?: string | null };
+
 /** Register student sheet — up to 3 student blocks (scan page 2) */
 function RegisterStudentSheet({
   reports,
   compact = true,
 }: {
-  reports: ExamReportData[];
+  reports: ReportWithToken[];
   compact?: boolean;
 }) {
   return (
     <div className="ser-block-stack">
       {reports.map((report) => (
-        <StudentBlock key={String(report.srNo)} data={report} compact={compact} />
+        <StudentBlock
+          key={String(report.srNo)}
+          data={report}
+          verifyToken={report.verifyToken}
+          compact={compact}
+        />
       ))}
       {reports.length < BLOCKS_PER_PAGE &&
         Array.from({ length: BLOCKS_PER_PAGE - reports.length }).map((_, i) => (
@@ -308,7 +344,7 @@ function buildRegisterSubjectGrids(reports: ExamReportData[]): ExamReportData["g
   return GRID_TERMS.map((termKey) => mergeBatchTermGrid(reports, termKey));
 }
 
-function cardToReport(data: ExamReportCardData, index: number): ExamReportData {
+function cardToReport(data: ExamReportCardData, index: number): ReportWithToken {
   const subjects: ExamReportSubjectInput[] = data.subjects.map((s) => ({
     name: s.name,
     maxMarks: s.maxMarks,
@@ -321,22 +357,25 @@ function cardToReport(data: ExamReportCardData, index: number): ExamReportData {
   }));
 
   const st = data.student;
-  return buildSongadhExamReport({
-    srNo: data.index ?? index + 1,
-    schoolCode: data.schoolCode,
-    standard: st.standard,
-    section: st.section,
-    academicYear: data.exam?.academicYear,
-    student: {
-      ...st,
-      surname: studentDisplaySurname(st),
-      firstName: studentDisplayFirstName(st),
-      middleName: studentDisplayMiddleName(st),
-      fatherName: studentDisplayFatherName(st),
-    },
-    reportCard: data.reportCard,
-    subjects,
-  });
+  return {
+    ...buildSongadhExamReport({
+      srNo: data.index ?? index + 1,
+      schoolCode: data.schoolCode,
+      standard: st.standard,
+      section: st.section,
+      academicYear: data.exam?.academicYear,
+      student: {
+        ...st,
+        surname: studentDisplaySurname(st),
+        firstName: studentDisplayFirstName(st),
+        middleName: studentDisplayMiddleName(st),
+        fatherName: studentDisplayFatherName(st),
+      },
+      reportCard: data.reportCard,
+      subjects,
+    }),
+    verifyToken: data.verifyToken,
+  };
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {

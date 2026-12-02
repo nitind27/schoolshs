@@ -25,7 +25,8 @@ import {
 } from "@/lib/certificates/lc-bilingual";
 import "./lc-upper-primary.css";
 
-const FONT = '"Times New Roman", Times, "Noto Serif Gujarati", Georgia, serif';
+const FONT =
+  'var(--font-geist-sans), "Helvetica Neue", Arial, var(--font-noto-gujarati), "Noto Sans Gujarati", system-ui, sans-serif';
 
 function parseDobParts(dob: string): { d: string; m: string; y: string } {
   const raw = (dob || "").trim();
@@ -84,6 +85,7 @@ type FontScopeValue = {
   sizeOf: (id: string) => number | undefined;
   focus: (id: string, el: HTMLElement) => void;
   blur: (id: string) => void;
+  commit?: () => void;
   fix: () => void;
   fixing: boolean;
   fixedNote: string;
@@ -150,9 +152,11 @@ function FontBar({
 
 function FontSizeScope({
   resetKey,
+  onCommit,
   children,
 }: {
   resetKey: string;
+  onCommit?: () => void;
   children: React.ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -216,6 +220,7 @@ function FontSizeScope({
         setActive({ id, el });
       },
       blur: (id) => setActive((current) => (current?.id === id ? null : current)),
+      commit: onCommit,
       fixing,
       fixedNote,
       stepLabels: (delta: number) => {
@@ -268,7 +273,7 @@ function FontSizeScope({
           .finally(() => setFixing(false));
       },
     }),
-    [sizes, fixing, fixedNote],
+    [sizes, fixing, fixedNote, onCommit],
   );
 
   const step = (delta: number) => {
@@ -334,6 +339,11 @@ function Editable({
     }
   }, [px]);
 
+  const readLive = (el: HTMLSpanElement) => {
+    const raw = (el.textContent || "").replace(/\u00a0/g, " ");
+    return multiline ? raw : raw.replace(/\s+/g, " ");
+  };
+
   return (
     <span
       ref={ref}
@@ -345,13 +355,14 @@ function Editable({
       suppressContentEditableWarning
       spellCheck={false}
       onFocus={(event) => fonts?.focus(sizeKey, event.currentTarget)}
+      onInput={(e) => {
+        onChange(readLive(e.currentTarget));
+      }}
       onBlur={(e) => {
         fonts?.blur(sizeKey);
-        const raw = e.currentTarget.textContent || "";
-        const next = multiline
-          ? raw.replace(/\u00a0/g, " ").trim()
-          : raw.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+        const next = readLive(e.currentTarget).trim();
         onChange(next);
+        fonts?.commit?.();
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && !multiline) {
@@ -754,10 +765,32 @@ function FontFixButton() {
   );
 }
 
-export function LeavingCertificateView({ data }: { data: LCData }) {
+export function LeavingCertificateView({
+  data,
+  directOverrides,
+  onDirectFieldChange,
+  onDirectFieldCommit,
+  onResetAll,
+}: {
+  data: LCData;
+  directOverrides?: Record<string, string>;
+  onDirectFieldChange?: (key: string, value: string) => void;
+  onDirectFieldCommit?: () => void;
+  onResetAll?: () => void;
+}) {
   const school = useCertificateBrand();
   const S = data.student;
-  const source = useMemo(() => buildFields(data, school), [data, school]);
+  const baseSource = useMemo(() => buildFields(data, school), [data, school]);
+  const source = useMemo(() => {
+    if (!directOverrides) return baseSource;
+    const next = { ...baseSource };
+    for (const [k, v] of Object.entries(directOverrides)) {
+      if (k in next && typeof v === "string") {
+        (next as Record<string, string>)[k] = v;
+      }
+    }
+    return next;
+  }, [baseSource, directOverrides]);
   const sourceKey = JSON.stringify(source);
   const studentKey = `${S.grNumber || ""}|${S.dateOfBirth || ""}|${data.serialNo || ""}`;
   const [fields, setFields] = useState<LCFields>(source);
@@ -765,6 +798,90 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
   const dirty = useRef(new Set<keyof LCFields>());
   const prevKey = useRef(sourceKey);
   const prevStudent = useRef(studentKey);
+  const controlled = Boolean(onDirectFieldChange);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    let raf = 0;
+    const updateFit = () => {
+      const inner = innerRef.current;
+      const fit = fitRef.current;
+      if (!inner || !fit) return;
+      fit.style.transform = "";
+      fit.style.transformOrigin = "";
+      fit.style.width = "";
+      const style = getComputedStyle(inner);
+      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const avail = inner.clientHeight - padY;
+      if (avail <= 0) return;
+
+      const target = Math.max(100, avail - 6);
+      const needed = fit.scrollHeight;
+      if (needed <= avail + 1) return;
+
+      // Multi-pass width-compensated fit so multi-line fields never clip Statutory Warning at the bottom.
+      let s = Math.min(1, Math.max(0.6, target / needed));
+      for (let pass = 0; pass < 3; pass += 1) {
+        fit.style.width = `${(100 / s).toFixed(4)}%`;
+        const nextNeeded = fit.scrollHeight;
+        if (nextNeeded * s <= target) break;
+        const nextS = Math.min(s, Math.max(0.58, target / nextNeeded));
+        if (Math.abs(nextS - s) < 0.002) {
+          s = nextS;
+          break;
+        }
+        s = nextS;
+      }
+      fit.style.width = `${(100 / s).toFixed(4)}%`;
+      fit.style.transform = `scale(${s.toFixed(4)})`;
+      fit.style.transformOrigin = "top left";
+    };
+    const scheduleFit = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(updateFit);
+    };
+    scheduleFit();
+    let cancelled = false;
+    document.fonts?.ready?.then(() => {
+      if (!cancelled) scheduleFit();
+    });
+    const inner = innerRef.current;
+    const fit = fitRef.current;
+    const mo = fit
+      ? new MutationObserver((records) => {
+          if (records.some((r) => r.target !== fit)) scheduleFit();
+        })
+      : null;
+    if (fit && mo) {
+      mo.observe(fit, {
+        attributes: true,
+        attributeFilter: ["style", "class"],
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    const ro =
+      inner && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => scheduleFit())
+        : null;
+    if (inner && ro) ro.observe(inner);
+    const printMql = window.matchMedia?.("print");
+    const onPrintMedia = () => scheduleFit();
+    printMql?.addEventListener?.("change", onPrintMedia);
+    window.addEventListener("resize", scheduleFit);
+    window.addEventListener("beforeprint", updateFit);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      mo?.disconnect();
+      ro?.disconnect();
+      printMql?.removeEventListener?.("change", onPrintMedia);
+      window.removeEventListener("resize", scheduleFit);
+      window.removeEventListener("beforeprint", updateFit);
+    };
+  }, [fields, fontEpoch]);
 
   useEffect(() => {
     if (prevStudent.current !== studentKey) {
@@ -776,31 +893,37 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
     }
     if (prevKey.current === sourceKey) return;
     prevKey.current = sourceKey;
+    if (controlled) {
+      setFields(source);
+      return;
+    }
     setFields((prev) => {
       const next = { ...source };
       for (const key of dirty.current) next[key] = prev[key];
       return next;
     });
-  }, [source, sourceKey, studentKey]);
+  }, [source, sourceKey, studentKey, controlled]);
 
   const set =
     (key: keyof LCFields) =>
     (value: string) => {
-      dirty.current.add(key);
+      if (!controlled) dirty.current.add(key);
       setFields((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
+      onDirectFieldChange?.(key, value);
     };
 
   const reset = () => {
     dirty.current = new Set();
     prevKey.current = sourceKey;
-    setFields(source);
+    setFields(baseSource);
     setFontEpoch((n) => n + 1);
+    onResetAll?.();
   };
 
-  const f = fields;
+  const f = controlled ? source : fields;
 
   return (
-    <FontSizeScope resetKey={String(fontEpoch)}>
+    <FontSizeScope resetKey={String(fontEpoch)} onCommit={onDirectFieldCommit}>
     <div className="lc-up-print-wrap">
       <div className="lc-up-edit-hint no-print">
         <span>Labels A+ se saare labels ek saath badhte hain. Ek label alag chahiye ho to us par click karke A+ dabao. Phir Fix font.</span>
@@ -812,7 +935,8 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
         </span>
       </div>
       <div className="lc-up-sheet" style={{ fontFamily: FONT }}>
-        <div className="lc-up-inner">
+        <div ref={innerRef} className="lc-up-inner">
+          <div ref={fitRef} className="lc-up-fit">
           <Editable sizeKey="schoolNameGu" value={f.schoolNameGu} onChange={set("schoolNameGu")} className="lc-up-name-gu" />
           <Editable sizeKey="schoolNameEn" value={f.schoolNameEn} onChange={set("schoolNameEn")} className="lc-up-name-en" />
           <Editable sizeKey="sectionLabel" value={f.sectionLabel} onChange={set("sectionLabel")} className="lc-up-section" />
@@ -823,8 +947,10 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
           </p>
 
           <div className="lc-up-title-row">
-            <Editable sizeKey="titleGu" value={f.titleGu} onChange={set("titleGu")} className="lc-up-title-gu" />
-            <Editable sizeKey="titleEn" value={f.titleEn} onChange={set("titleEn")} className="lc-up-title-en" />
+            <div className="lc-up-title-center">
+              <Editable sizeKey="titleGu" value={f.titleGu} onChange={set("titleGu")} className="lc-up-title-gu" />
+              <Editable sizeKey="titleEn" value={f.titleEn} onChange={set("titleEn")} className="lc-up-title-en" />
+            </div>
             <div className="lc-up-lcno">
               <Lab>
                 <Editable sizeKey="lcNoLabel" value={f.lcNoLabel} onChange={set("lcNoLabel")} />
@@ -835,17 +961,18 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
             </div>
           </div>
 
+          <div className="lc-up-body">
           <div className="lc-up-id-row">
-            <div style={{ flex: "1 1 0", minWidth: 0 }}>
-              <Lab style={{ fontWeight: 700 }}>
+            <div style={{ flex: "0.75 1 0", minWidth: 0 }}>
+              <Lab style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
                 <Editable sizeKey="grLabel" value={f.grLabel} onChange={set("grLabel")} />
               </Lab>
               <Slot>
-                <Fill sizeKey="grNumber" value={f.grNumber} onChange={set("grNumber")} />
+                <Fill sizeKey="grNumber" value={f.grNumber} onChange={set("grNumber")} style={{ textAlign: "center" }} />
               </Slot>
             </div>
-            <div style={{ flex: "1.2 1 0", minWidth: 0 }}>
-              <Lab style={{ fontWeight: 700 }}>
+            <div style={{ flex: "1.35 1 0", minWidth: 0 }}>
+              <Lab style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
                 <Editable sizeKey="diseLabel" value={f.diseLabel} onChange={set("diseLabel")} />
               </Lab>
               <Slot>
@@ -853,12 +980,13 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
                   sizeKey="diseCode"
                   value={f.diseCode}
                   onChange={set("diseCode")}
-                  style={{ fontWeight: 800, letterSpacing: "0.02em", whiteSpace: "nowrap" }}
+                  className="lc-up-fill"
+                  style={{ fontWeight: 800, letterSpacing: "0.02em", whiteSpace: "nowrap", textAlign: "center" }}
                 />
               </Slot>
             </div>
             <div style={{ flex: "1 1 0", minWidth: 0 }}>
-              <Lab style={{ fontWeight: 700 }}>
+              <Lab style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
                 <Editable sizeKey="mediumLabel" value={f.mediumLabel} onChange={set("mediumLabel")} />
               </Lab>
               <Slot>
@@ -948,6 +1076,7 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
           <FieldRow sizePrefix="progress" n={13} en={f.progressEnLabel} gu={f.progressGuLabel} value={f.progressEn} valueGu={f.progressGu} onEn={set("progressEnLabel")} onGu={set("progressGuLabel")} onValue={set("progressEn")} onValueGu={set("progressGu")} />
           <FieldRow sizePrefix="conduct" n={14} en={f.conductEnLabel} gu={f.conductGuLabel} value={f.conductEn} valueGu={f.conductGu} onEn={set("conductEnLabel")} onGu={set("conductGuLabel")} onValue={set("conductEn")} onValueGu={set("conductGu")} />
           <FieldRow sizePrefix="remarks" n={15} en={f.remarksEnLabel} gu={f.remarksGuLabel} value={f.remarksEn} valueGu={f.remarksGu} onEn={set("remarksEnLabel")} onGu={set("remarksGuLabel")} onValue={set("remarksEn")} onValueGu={set("remarksGu")} />
+          </div>
 
           <div className="lc-up-footer">
             <div className="lc-up-meta">
@@ -956,7 +1085,7 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
                   <Editable sizeKey="outwardLabel" value={f.outwardLabel} onChange={set("outwardLabel")} />
                 </Lab>
                 <Slot>
-                  <Fill sizeKey="outwardNo" value={f.outwardNo} onChange={set("outwardNo")} style={{ flex: "0 1 160px", maxWidth: 180 }} />
+                  <Fill sizeKey="outwardNo" value={f.outwardNo} onChange={set("outwardNo")} />
                 </Slot>
               </div>
               <div className="lc-up-meta-row">
@@ -964,7 +1093,7 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
                   <Editable sizeKey="dateLabel" value={f.dateLabel} onChange={set("dateLabel")} />
                 </Lab>
                 <Slot>
-                  <Fill sizeKey="issueDate" value={f.issueDate} onChange={set("issueDate")} style={{ flex: "0 1 140px", maxWidth: 160 }} />
+                  <Fill sizeKey="issueDate" value={f.issueDate} onChange={set("issueDate")} />
                 </Slot>
               </div>
             </div>
@@ -984,6 +1113,7 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
             </div>
 
             <Editable sizeKey="warning" value={f.warning} onChange={set("warning")} className="lc-up-warning" multiline />
+          </div>
           </div>
         </div>
       </div>

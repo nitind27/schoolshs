@@ -12,6 +12,7 @@ export type SubjectMarkInput = {
   achievementMarks?: number;
   graceMarks?: number;
   maxMarks: number;
+  passMarks?: number | null;
   isAbsent?: boolean;
 };
 
@@ -50,6 +51,7 @@ export function computeResultStatus(
   totalGrace: number,
   rules: ExamRules = DEFAULT_EXAM_RULES,
   subjects?: SubjectMarkInput[],
+  explicitPassMarks?: number | null,
 ): string {
   if (subjects && subjects.length > 0) {
     const rows = subjects
@@ -57,9 +59,10 @@ export function computeResultStatus(
       .map((m) => ({
         obtained: subjectFinalMarks(m),
         maxMarks: Number(m.maxMarks) || 0,
+        passMarks: m.passMarks ?? explicitPassMarks ?? null,
         isAbsent: Boolean(m.isAbsent),
       }));
-    if (!allSubjectsPassing(rows, rules)) return "નાપાસ થાય છે";
+    if (!allSubjectsPassing(rows, rules, explicitPassMarks)) return "નાપાસ થાય છે";
   } else if (!isPassingPercent(percentage, rules)) {
     return "નાપાસ થાય છે";
   }

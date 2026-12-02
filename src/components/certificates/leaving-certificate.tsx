@@ -20,6 +20,7 @@ import {
 
 export interface LCData {
   student: {
+    id?: string;
     firstName: string;
     middleName?: string | null;
     surname: string;
@@ -185,7 +186,17 @@ function Field({
   );
 }
 
-export function LeavingCertificateView({ data }: { data: LCData }) {
+export function LeavingCertificateView({
+  data,
+  directOverrides,
+  onDirectFieldChange,
+  onResetAll,
+}: {
+  data: LCData;
+  directOverrides?: Record<string, string>;
+  onDirectFieldChange?: (key: string, value: string) => void;
+  onResetAll?: () => void;
+}) {
   const school = useCertificateBrand();
   const S = data.student;
   const p = data.print;
@@ -353,8 +364,22 @@ export function LeavingCertificateView({ data }: { data: LCData }) {
       S.grNumber,
     ],
   );
+  const mergedSeed = useMemo(() => {
+    if (!directOverrides) return seed;
+    const next = { ...seed };
+    for (const [k, v] of Object.entries(directOverrides)) {
+      if (k in next && typeof v === "string") {
+        (next as Record<string, string>)[k] = v;
+      }
+    }
+    return next;
+  }, [seed, directOverrides]);
   const resetKey = `${S.grNumber || ""}|${dob}|${data.serialNo || ""}`;
-  const { values: f, set, reset } = useSheetState(seed, resetKey);
+  const { values: f, set, reset } = useSheetState(mergedSeed, resetKey, {
+    controlled: Boolean(onDirectFieldChange),
+    onFieldChange: onDirectFieldChange,
+    onResetAll,
+  });
   const uidChars = Array.from({ length: 18 }, (_, i) => (f.uid || "")[i] || "");
 
   return (

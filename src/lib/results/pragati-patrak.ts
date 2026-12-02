@@ -71,13 +71,17 @@ export const PRAGATI_PATRAK_SUBJECTS: PragatiSubjectDef[] = [
     key: "ss",
     name: "સા.વિજ્ઞાન/પર્યાવરણ",
     aliases: [
-      "social",
       "social science",
+      "social studies",
+      "social",
       "સામાજિક વિજ્ઞાન",
+      "સા.વિજ્ઞાન/પર્યાવરણ",
       "સા.વિજ્ઞાન",
+      "સામાજિક",
       "પર્યાવરણ",
       "environment",
       "ss",
+      "sst",
     ],
     sem1Max: 100,
     sem2Max: 100,
@@ -92,7 +96,13 @@ export const PRAGATI_PATRAK_SUBJECTS: PragatiSubjectDef[] = [
   {
     key: "sci",
     name: "વિજ્ઞાન",
-    aliases: ["science", "વિજ્ઞાન", "sci"],
+    aliases: [
+      "science",
+      "વિજ્ઞાન",
+      "વૈજ્ઞાનિક",
+      "sci",
+      "science/env",
+    ],
     sem1Max: 100,
     sem2Max: 100,
   },
@@ -171,9 +181,7 @@ export type PragatiSubjectInput = {
 };
 
 /**
- * Fold legacy paper + internal into one out-of-100 mark.
- * Used for 24261004404 when old 80+20 rows must display as a single total.
- * Empty stored 0 stays blank when both sides are empty.
+ * Display-only: if paper marks exist, add internal when present (no DB write).
  */
 export function combineTheoryInternal(
   theory: number | null | undefined,
@@ -182,8 +190,8 @@ export function combineTheoryInternal(
   const paper = cleanMark(theory);
   const teacher = cleanMark(internal);
   if (paper == null && teacher == null) return null;
-  if ((paper == null || paper === 0) && teacher == null) return null;
-  return (paper || 0) + (teacher || 0);
+  if (paper != null) return paper + (teacher ?? 0);
+  return teacher;
 }
 
 /** @deprecated Card is paper-only /100; kept for legacy split totals helpers. */
@@ -227,20 +235,39 @@ function norm(s: string) {
     .trim();
 }
 
+/**
+ * Match exam subject → પ્રગતિપત્રક row.
+ * Exact matches first. Do NOT let short names like "વિજ્ઞાન" match
+ * longer aliases like "સામાજિક વિજ્ઞાન" (that was swallowing Science marks).
+ */
 export function matchPragatiSubject(
   subjectName: string,
 ): PragatiSubjectDef | null {
   const n = norm(subjectName);
   if (!n) return null;
+
+  // 1) Exact name / alias
   for (const def of PRAGATI_PATRAK_SUBJECTS) {
     if (norm(def.name) === n) return def;
     for (const a of def.aliases) {
-      const an = norm(a);
-      if (!an) continue;
-      if (n === an || n.includes(an) || an.includes(n)) return def;
+      if (norm(a) === n) return def;
     }
   }
-  return null;
+
+  // 2) Subject contains an alias (prefer longest alias — more specific)
+  let best: { def: PragatiSubjectDef; score: number } | null = null;
+  for (const def of PRAGATI_PATRAK_SUBJECTS) {
+    const tokens = [def.name, ...def.aliases].map(norm).filter(Boolean);
+    for (const an of tokens) {
+      // Skip tiny tokens ("ss","pe") for fuzzy contains — too ambiguous
+      if (an.length < 3) continue;
+      if (n.includes(an)) {
+        const score = an.length;
+        if (!best || score > best.score) best = { def, score };
+      }
+    }
+  }
+  return best?.def ?? null;
 }
 
 export function pragatiGradeFromPercent(pct: number | null | undefined): string {
@@ -290,12 +317,15 @@ export function withUpperPrimaryResultMarks(
   return def;
 }
 
+export type PragatiExamTermScope = "all" | "sem1" | "sem2";
+
 export function buildPragatiSubjectRows(
   inputs: PragatiSubjectInput[],
-  options?: { schoolCode?: string | null },
+  options?: { schoolCode?: string | null; examTerm?: PragatiExamTermScope },
 ): PragatiSubjectRow[] {
   const used = new Set<number>();
   const rows: PragatiSubjectRow[] = [];
+  const examTerm: PragatiExamTermScope = options?.examTerm || "all";
 
   const pickInput = (def: PragatiSubjectDef): PragatiSubjectInput | null => {
     for (let i = 0; i < inputs.length; i++) {
@@ -312,7 +342,23 @@ export function buildPragatiSubjectRows(
   for (const base of PRAGATI_PATRAK_SUBJECTS) {
     const def = withUpperPrimaryResultMarks(base, options?.schoolCode);
     const input = pickInput(def);
-    rows.push(computeSubjectRow(def, input));
+    rows.push(computeSubjectRow(def, input, examTerm));
+  }
+
+  // If displaying all terms together and NO subject has any Second Exam data yet,
+  // keep વર્ષાન્તે (annual) blank rather than computing partial sem1/1800 totals.
+  if (examTerm === "all") {
+    const hasAnySem2 = rows.some((r) => r.sem2Obtained != null || r.sem2Absent);
+    const hasAnySem1 = rows.some((r) => r.sem1Obtained != null || r.sem1Absent);
+    if (hasAnySem1 && !hasAnySem2) {
+      return rows.map((r) => ({
+        ...r,
+        annualObtained: null,
+        annualTheory: null,
+        annualInternal: null,
+        annualGrade: "",
+      }));
+    }
   }
 
   return rows;
@@ -321,6 +367,7 @@ export function buildPragatiSubjectRows(
 function computeSubjectRow(
   def: PragatiSubjectDef,
   input: PragatiSubjectInput | null,
+  examTerm: PragatiExamTermScope = "all",
 ): PragatiSubjectRow {
   const sem1Max = def.sem1Max;
   const sem2Max = def.sem2Max;
@@ -339,17 +386,19 @@ function computeSubjectRow(
   let sem2Theory = cleanMark(input?.theory2);
   let sem2Internal = cleanMark(input?.internal2);
 
-  // If only annual/total stored, put it in year-end; leave terms empty
-  let annual: number | null = null;
-  if (sem1 != null || sem2 != null) {
-    annual = (sem1 || 0) + (sem2 || 0);
-    // If one term N/A, don't add zero for missing — only sum present applicable terms
-    if (sem1Max == null) annual = sem2;
-    else if (sem2Max == null) annual = sem1;
-    else if (sem1 == null && sem2 != null) annual = sem2;
-    else if (sem2 == null && sem1 != null) annual = sem1;
-  } else if (fallback != null) {
-    annual = fallback;
+  let absent1 = Boolean(input?.absent1) && sem1Max != null;
+  let absent2 = Boolean(input?.absent2) && sem2Max != null;
+
+  if (examTerm === "sem1") {
+    sem2 = null;
+    sem2Theory = null;
+    sem2Internal = null;
+    absent2 = false;
+  } else if (examTerm === "sem2") {
+    sem1 = null;
+    sem1Theory = null;
+    sem1Internal = null;
+    absent1 = false;
   }
 
   // Clamp marks that don't apply. A dash subject must not add into the year total.
@@ -363,10 +412,7 @@ function computeSubjectRow(
     sem2Theory = null;
     sem2Internal = null;
   }
-  if (annualMax == null) annual = null;
 
-  const absent1 = Boolean(input?.absent1) && sem1Max != null;
-  const absent2 = Boolean(input?.absent2) && sem2Max != null;
   if (absent1) {
     sem1 = 0;
     sem1Theory = 0;
@@ -377,24 +423,37 @@ function computeSubjectRow(
     sem2Theory = 0;
     sem2Internal = 0;
   }
-  if (absent1 || absent2) {
-    if (sem1Max == null) annual = sem2;
-    else if (sem2Max == null) annual = sem1;
-    else annual = (sem1 || 0) + (sem2 || 0);
+
+  // Only compute વર્ષાન્તે (annual) when viewing "all" AND both applicable terms
+  // are present (or it is a legacy annual-only record with fallback marks).
+  let annual: number | null = null;
+  if (examTerm === "all" && annualMax != null) {
+    if (sem1 != null && sem2 != null) {
+      annual = sem1 + sem2;
+    } else if (sem1Max == null && sem2 != null) {
+      annual = sem2;
+    } else if (sem2Max == null && sem1 != null) {
+      annual = sem1;
+    } else if (sem1 == null && sem2 == null && fallback != null) {
+      annual = fallback;
+    }
   }
 
-  const annualTheory = addSplitParts(sem1Theory, sem2Theory, sem1Max != null, sem2Max != null);
-  const annualInternal = addSplitParts(
-    sem1Internal,
-    sem2Internal,
-    sem1Max != null,
-    sem2Max != null,
-  );
+  const annualTheory =
+    annual == null
+      ? null
+      : addSplitParts(sem1Theory, sem2Theory, sem1Max != null, sem2Max != null);
+  const annualInternal =
+    annual == null
+      ? null
+      : addSplitParts(sem1Internal, sem2Internal, sem1Max != null, sem2Max != null);
 
-  const g1 = pragatiGradeFromPercent(pragatiPercent(sem1, sem1Max));
-  const g2 = pragatiGradeFromPercent(pragatiPercent(sem2, sem2Max));
-  const gA = input?.letterGrade?.trim()
-    || pragatiGradeFromPercent(pragatiPercent(annual, annualMax));
+  const g1 = absent1 ? "AB" : pragatiGradeFromPercent(pragatiPercent(sem1, sem1Max));
+  const g2 = absent2 ? "AB" : pragatiGradeFromPercent(pragatiPercent(sem2, sem2Max));
+  const gA =
+    annual == null
+      ? ""
+      : input?.letterGrade?.trim() || pragatiGradeFromPercent(pragatiPercent(annual, annualMax));
 
   return {
     key: def.key,

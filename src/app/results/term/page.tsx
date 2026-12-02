@@ -84,6 +84,7 @@ export default function TermMarksPage() {
       maxMarks: number;
       internalMax?: number;
       totalMax?: number;
+      passMarks?: number;
       computerOutOf?: number;
       marksDisplay?: MarksDisplayMode;
       published: boolean;
@@ -430,8 +431,9 @@ export default function TermMarksPage() {
             </Link>
           )}
           {data &&
-            ["11", "12"].includes(data.class.standard) &&
-            data.term.role === "component" && (
+            ((["11", "12"].includes(data.class.standard) &&
+              data.term.role === "component") ||
+              ["9", "10"].includes(data.class.standard.replace(/^0+/, ""))) && (
               <Link
                 href={`/results/print?examId=${data.exam.id}&classId=${data.class.id}&term=${data.term.key}&mode=all`}
               >
@@ -530,6 +532,14 @@ export default function TermMarksPage() {
             <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full">
               {data.completion.complete}/{data.completion.total} {t("examTerms.complete")}
             </span>
+            {paperOutOf > 0 && (
+              <span className="bg-amber-100 text-amber-900 px-3 py-1 rounded-full font-medium">
+                {t("examsHub.passPreview", {
+                  pass: data.term.passMarks ?? Math.ceil(paperOutOf * 0.33 - 1e-9),
+                  total: paperOutOf,
+                })}
+              </span>
+            )}
             {hasInternal ? (
               <span className="text-slate-500">
                 {t("examsHub.paperTeacherTotal", {

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { AuthError, requireSchoolAuth } from "@/lib/auth";
-import { cleanEditLinkFields, formatStoredEditLink } from "@/lib/student-edit-link";
+import {
+  cleanEditLinkFields,
+  formatStoredEditLink,
+  generateEditLinkPassword,
+  sealEditLinkPassword,
+} from "@/lib/student-edit-link";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -29,6 +34,25 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       body = {};
     }
 
+    if (body.action === "reset_password") {
+      const nextPassword = generateEditLinkPassword();
+      const updated = await prisma.studentEditLink.update({
+        where: { id },
+        data: { passwordEnc: sealEditLinkPassword(nextPassword) },
+        include: linkInclude,
+      });
+      return NextResponse.json({ success: true, link: formatStoredEditLink(updated) });
+    }
+
+    if (typeof body.isActive === "boolean") {
+      const updated = await prisma.studentEditLink.update({
+        where: { id },
+        data: { isActive: body.isActive },
+        include: linkInclude,
+      });
+      return NextResponse.json({ success: true, link: formatStoredEditLink(updated) });
+    }
+
     if (Array.isArray(body.fields)) {
       const fields = cleanEditLinkFields(body.fields);
       if (!fields.length) {
@@ -42,11 +66,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ success: true, link: formatStoredEditLink(updated) });
     }
 
-    await prisma.studentEditLink.update({
+    const updated = await prisma.studentEditLink.update({
       where: { id },
       data: { isActive: false },
+      include: linkInclude,
     });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, link: formatStoredEditLink(updated) });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

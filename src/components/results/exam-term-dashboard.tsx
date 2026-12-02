@@ -17,6 +17,7 @@ import {
 import { useT } from "@/i18n/locale-provider";
 import { cn } from "@/lib/utils";
 import type { ExamTermKey } from "@/lib/results/exam-terms";
+import { ReleaseResultLinkButton } from "@/components/results/release-result-link-button";
 
 export type TermStat = {
   key: ExamTermKey;
@@ -181,10 +182,20 @@ export function ExamTermDashboard({
                       {t("results.gunPatrakTitle")}
                     </Button>
                   </Link>
-                  {["11", "12"].includes(standard) &&
-                    ts.role === "component" && (
+                  {(() => {
+                    const cleanStd = standard.replace(/^0+/, "");
+                    const isPrimaryOrUpper = ["1", "2", "3", "4", "5", "6", "7", "8"].includes(cleanStd);
+                    const canPrintTerm =
+                      (["11", "12"].includes(cleanStd) && ts.role === "component") ||
+                      ["9", "10"].includes(cleanStd) ||
+                      isPrimaryOrUpper;
+                    if (!canPrintTerm) return null;
+                    const semQuery = isPrimaryOrUpper
+                      ? `&sem=${ts.key === "mid1" ? "sem1" : "sem2"}`
+                      : "";
+                    return (
                       <Link
-                        href={`/results/print?examId=${examId}&classId=${classId}&term=${ts.key}&mode=all`}
+                        href={`/results/print?examId=${examId}&classId=${classId}&term=${ts.key}${semQuery}&mode=all`}
                       >
                         <Button
                           size="sm"
@@ -195,7 +206,8 @@ export function ExamTermDashboard({
                           પ્રિન્ટ
                         </Button>
                       </Link>
-                    )}
+                    );
+                  })()}
                   {!ts.published && onPublish && (
                     <Button
                       size="sm"
@@ -208,6 +220,19 @@ export function ExamTermDashboard({
                       {busyTerm === ts.key ? "..." : t("examTerms.publish")}
                     </Button>
                   )}
+                  <ReleaseResultLinkButton
+                    examId={examId}
+                    classId={classId}
+                    standard={standard}
+                    terms={termStats.map((item) => ({
+                      key: item.key,
+                      labelGu: item.labelGu,
+                      labelEn: item.labelEn,
+                    }))}
+                    defaultTermKey={ts.key}
+                    buttonLabel="એપ લિંક"
+                    compact
+                  />
                   {ts.published && onUnpublish && isAdmin && (
                     <Button
                       size="sm"

@@ -1,37 +1,43 @@
 "use client";
 
-import { Spinner } from "@/components/ui/loader";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import {
-  GraduationCap,
-  ExternalLink,
-  Search,
-  RefreshCw,
-  LayoutGrid,
-  Table2,
-  BarChart3,
-  BookOpen,
-  PenLine,
-  ClipboardList,
-  Download,
-  ChevronDown,
-  ChevronRight,
-  CheckCircle2,
-  ArrowRight,
-  ArrowLeft,
-} from "lucide-react";
-import { useT } from "@/i18n/locale-provider";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { PageShell } from "@/components/layout/page-shell";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  GraduationCap,
+  LayoutGrid,
+  PenLine,
+  Printer,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Table2,
+  X,
+} from "lucide-react";
 import { BoardAnalysisPanel } from "@/components/board-records/board-analysis-panel";
+import { BoardSeatEntry } from "@/components/board-records/board-seat-entry";
 import { DivisionResultsView } from "@/components/board-records/division-results";
 import { GradeLegend } from "@/components/board-records/grade-legend";
-import { BoardSeatEntry } from "@/components/board-records/board-seat-entry";
-import { SeatNumbersGuide } from "@/components/students/seat-numbers-guide";
 import { GsebBulkFetch, studentsToGsebBulk } from "@/components/board-records/gseb-bulk-fetch";
+import { PageShell } from "@/components/layout/page-shell";
+import { SeatNumbersGuide } from "@/components/students/seat-numbers-guide";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/loader";
 import { TablePagination } from "@/components/ui/table-pagination";
-import { PAGE_SIZE, paginateSlice } from "@/lib/pagination";
+import { toast } from "@/components/ui/toast";
+import { useT } from "@/i18n/locale-provider";
 import {
   analyzeBoardStudents,
   type BoardStudent,
@@ -39,6 +45,8 @@ import {
   gsebGrade,
   resultStatus,
 } from "@/lib/board-records/gseb";
+import { PAGE_SIZE, paginateSlice } from "@/lib/pagination";
+import { cn } from "@/lib/utils";
 
 type ViewMode = "home" | "entry" | "analysis" | "divisions" | "table";
 type StandardFilter = "10" | "12";
@@ -55,7 +63,9 @@ function BoardRecordsContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const basePath = pathname.startsWith("/teacher") ? "/teacher/board-records" : "/students/board-records";
+  const basePath = pathname.startsWith("/teacher")
+    ? "/teacher/board-records"
+    : "/students/board-records";
 
   const view = parseView(searchParams.get("view"));
   const standard: StandardFilter = searchParams.get("std") === "12" ? "12" : "10";
@@ -89,46 +99,67 @@ function BoardRecordsContent() {
     ssc: { totalStudents: number; totalClasses: number; seatsFilled: number };
     hsc: { totalStudents: number; totalClasses: number; seatsFilled: number };
   } | null>(null);
+  const reqSeq = useRef(0);
 
-  const load = () => {
+  const load = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
-    Promise.all([
-      fetch("/api/board-records").then((r) => r.json()),
-      fetch("/api/board-records/overview").then((r) => r.json()),
-    ])
-      .then(([board, ov]) => {
-        setStudents(board.students || []);
-        if (ov.ssc) setOverview(ov);
-      })
-      .finally(() => setLoading(false));
-  };
+    try {
+      const [board, ov] = await Promise.all([
+        fetch("/api/board-records", { cache: "no-store" }).then((r) => r.json()),
+        fetch("/api/board-records/overview", { cache: "no-store" }).then((r) => r.json()),
+      ]);
+      if (seq !== reqSeq.current) return;
+      setStudents(board.students || []);
+      if (ov?.ssc) setOverview(ov);
+    } catch {
+      if (seq === reqSeq.current) setStudents([]);
+    } finally {
+      if (seq === reqSeq.current) setLoading(false);
+    }
+  }, []);
 
-  useEffect(load, []);
+  useEffect(() => {
+    const tmr = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(tmr);
+  }, [load]);
 
   const runImport = async () => {
     if (!importCsv.trim()) return;
     setImporting(true);
-    const res = await fetch("/api/board-records/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ csv: importCsv }),
-    });
-    const data = await res.json();
-    setImporting(false);
-    if (res.ok) {
-      alert(t("boardRecords.importDone", { created: data.created, updated: data.updated }));
+    try {
+      const res = await fetch("/api/board-records/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csv: importCsv }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Import failed");
+      toast.success(
+        t("boardRecords.importDone", { created: data.created, updated: data.updated }),
+      );
       setImportCsv("");
-      load();
-    } else {
-      alert(data.error || "Import failed");
+      void load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setImporting(false);
     }
   };
 
-  const analysis = useMemo(() => analyzeBoardStudents(students, standard), [students, standard]);
+  const analysis = useMemo(
+    () => analyzeBoardStudents(students, standard),
+    [students, standard],
+  );
 
   const sections = useMemo(() => {
     const set = new Set(
-      students.filter((s) => s.standard === standard).map((s) => s.section?.toUpperCase()).filter(Boolean),
+      students
+        .filter((s) => s.standard === standard)
+        .map((s) => s.section?.toUpperCase())
+        .filter(Boolean),
     );
     return ["", ...[...set].sort()];
   }, [students, standard]);
@@ -164,57 +195,10 @@ function BoardRecordsContent() {
   );
 
   const stdOverview = overview?.[standard === "10" ? "ssc" : "hsc"];
+  const digitNeed = standard === "12" ? 6 : 7;
   const seatsReady = gsebBulkStudents.filter(
-    (s) => s.seatNo && s.seatNo !== "—" && s.seatNo.replace(/\D/g, "").length === (standard === "12" ? 6 : 7),
+    (s) => s.seatNo && s.seatNo !== "—" && s.seatNo.replace(/\D/g, "").length === digitNeed,
   ).length;
-
-  const featureCards = [
-    {
-      key: "entry",
-      title: t("boardRecords.hubPrimaryEntry"),
-      desc: t("boardRecords.hubStep1Desc"),
-      icon: PenLine,
-      tone: "bg-emerald-50 border-emerald-200 text-emerald-800",
-      iconTone: "bg-emerald-600 text-white",
-      action: () => goView("entry"),
-    },
-    {
-      key: "fetch",
-      title: t("boardRecords.hubFeatureFetch"),
-      desc: t("boardRecords.hubFeatureFetchDesc"),
-      icon: Download,
-      tone: "bg-violet-50 border-violet-200 text-violet-900",
-      iconTone: "bg-violet-600 text-white",
-      action: () => goView("divisions"),
-    },
-    {
-      key: "divisions",
-      title: t("boardRecords.hubFeatureDivisions"),
-      desc: t("boardRecords.hubFeatureDivisionsDesc"),
-      icon: LayoutGrid,
-      tone: "bg-blue-50 border-blue-200 text-blue-900",
-      iconTone: "bg-blue-600 text-white",
-      action: () => goView("divisions"),
-    },
-    {
-      key: "analysis",
-      title: t("boardRecords.hubFeatureAnalysis"),
-      desc: t("boardRecords.hubFeatureAnalysisDesc"),
-      icon: BarChart3,
-      tone: "bg-amber-50 border-amber-200 text-amber-950",
-      iconTone: "bg-amber-600 text-white",
-      action: () => goView("analysis"),
-    },
-    {
-      key: "table",
-      title: t("boardRecords.hubFeatureTable"),
-      desc: t("boardRecords.hubFeatureTableDesc"),
-      icon: Table2,
-      tone: "bg-slate-50 border-slate-200 text-slate-800",
-      iconTone: "bg-slate-700 text-white",
-      action: () => goView("table"),
-    },
-  ] as const;
 
   const printLinks = [
     {
@@ -222,18 +206,21 @@ function BoardRecordsContent() {
       title: t("boardRecords.hubFeatureResultList"),
       desc: t("boardRecords.hubFeatureResultListDesc"),
       icon: ClipboardList,
+      tone: "border-indigo-200 bg-indigo-50/70 text-indigo-800",
     },
     {
       href: `${basePath}/exam-result-sheet`,
       title: t("boardRecords.hubFeatureExamSheet"),
       desc: t("boardRecords.hubFeatureExamSheetDesc"),
       icon: BookOpen,
+      tone: "border-emerald-200 bg-emerald-50/70 text-emerald-800",
     },
     {
       href: `${basePath}/overall-analysis`,
       title: t("boardRecords.hubFeatureOverall"),
       desc: t("boardRecords.hubFeatureOverallDesc"),
       icon: BarChart3,
+      tone: "border-amber-200 bg-amber-50/70 text-amber-800",
     },
   ];
 
@@ -250,380 +237,502 @@ function BoardRecordsContent() {
 
   const crumbs =
     view === "home"
-      ? [{ label: t("nav.dashboard"), href: "/dashboard" }, { label: t("navExt.boardRecords") }]
+      ? [
+          { label: t("nav.dashboard"), href: "/dashboard" },
+          { label: t("navExt.boardRecords") },
+        ]
       : [
           { label: t("nav.dashboard"), href: "/dashboard" },
           { label: t("navExt.boardRecords"), href: `${pathname}?std=${standard}` },
           { label: viewLabel },
         ];
 
+  const totalStudentsStd =
+    stdOverview?.totalStudents ?? students.filter((s) => s.standard === standard).length;
+  const seatsFilledStd = stdOverview?.seatsFilled ?? seatsReady;
+
   return (
     <PageShell
       title={t("boardRecords.title")}
-      subtitle={standard === "10" ? t("boardRecords.sscSubtitle") : t("boardRecords.hscSubtitle")}
-      icon={<GraduationCap className="h-6 w-6" />}
-      accentColor="border-emerald-500"
+      subtitle={
+        standard === "10"
+          ? t("boardRecords.sscSubtitle")
+          : t("boardRecords.hscSubtitle")
+      }
+      icon={<GraduationCap className="h-5 w-5" />}
       breadcrumbs={crumbs}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {view !== "home" && (
-            <button
-              type="button"
-              onClick={goHome}
-              className="flex items-center gap-1.5 h-9 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-sm font-medium text-emerald-900"
-            >
+            <Button type="button" size="sm" variant="outline" onClick={goHome}>
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("common.back")}
-            </button>
+            </Button>
           )}
-          <button
-            onClick={load}
-            className="flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700"
+          <a
+            href="https://result.gseb.org/"
+            target="_blank"
+            rel="noopener noreferrer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <Button type="button" size="sm" variant="outline">
+              <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+              GSEB પોર્ટલ
+            </Button>
+          </a>
+          <Button type="button" size="sm" variant="outline" onClick={() => void load()}>
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
             {t("boardRecords.refresh")}
-          </button>
+          </Button>
         </div>
       }
     >
-      <div className="space-y-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex gap-2 p-1 bg-slate-100 rounded-xl w-fit">
-            {(
-              [
-                ["10", t("boardRecords.sscResults")],
-                ["12", t("boardRecords.hscResults")],
-              ] as const
-            ).map(([std, label]) => (
-              <button
-                key={std}
-                onClick={() => {
-                  setSectionFilter("");
-                  navigateBoard({ std, view: "home" });
-                }}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                  standard === std
-                    ? "bg-emerald-700 text-white shadow-md"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <GraduationCap className="h-4 w-4" />
-                {label}
-                <span
-                  className={`text-xs px-1.5 py-0.5 rounded-full ${
-                    standard === std ? "bg-white/20" : "bg-slate-200"
-                  }`}
-                >
-                  {std === "10"
-                    ? (overview?.ssc.totalStudents ?? students.filter((s) => s.standard === "10").length)
-                    : (overview?.hsc.totalStudents ?? students.filter((s) => s.standard === "12").length)}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {stdOverview && (
-            <div className="flex flex-wrap gap-2 text-xs">
-              <span className="bg-white border border-slate-200 rounded-lg px-3 py-2 font-semibold text-slate-700">
-                {stdOverview.totalClasses} {t("boardRecords.classesCreated")}
-              </span>
-              <span className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 font-semibold text-emerald-700">
-                {stdOverview.seatsFilled}/{stdOverview.totalStudents} {t("boardRecords.seatsFilled")}
-              </span>
-              <span className="bg-violet-50 border border-violet-200 rounded-lg px-3 py-2 font-semibold text-violet-800">
-                {seatsReady} GSEB ready
-              </span>
-            </div>
-          )}
-        </div>
-
-        {view === "home" && (
-          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-              <div>
-                <p className="text-sm font-bold text-emerald-900">{t("boardRecords.hubHowTitle")}</p>
-                <p className="text-xs text-slate-600 mt-1">{t("boardRecords.hubGsebNote")}</p>
+      <div className="space-y-4 pb-10">
+        {/* Royal Navy Hero with Clear Std 10 / Std 12 Switcher & 4 Live Stats */}
+        <section
+          className="relative overflow-hidden rounded-2xl border border-[#0f294a]/25 p-4 sm:p-5 text-white shadow-lg"
+          style={{
+            background:
+              "radial-gradient(ellipse 65% 90% at 100% 0%, rgb(20 184 166 / 0.25), transparent 55%), radial-gradient(ellipse 55% 75% at 0% 100%, rgb(245 158 11 / 0.14), transparent 55%), linear-gradient(135deg, #08172b 0%, #0f294a 58%, #0d4a5a 100%)",
+          }}
+        >
+          <div className="grid gap-4 lg:grid-cols-12 items-center">
+            <div className="lg:col-span-6 space-y-3">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-300">
+                <Sparkles className="h-3 w-3" />
+                બોર્ડ પરિણામ અને GSEB સિંક કેન્દ્ર
               </div>
-              <a
-                href="https://result.gseb.org/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:underline"
-              >
-                {t("boardRecords.hubOfficialLink")}
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            </div>
-            <div className="grid gap-3 md:grid-cols-3">
-              {[
-                { title: t("boardRecords.hubStep1Title"), desc: t("boardRecords.hubStep1Desc"), n: "1" },
-                { title: t("boardRecords.hubStep2Title"), desc: t("boardRecords.hubStep2Desc"), n: "2" },
-                { title: t("boardRecords.hubStep3Title"), desc: t("boardRecords.hubStep3Desc"), n: "3" },
-              ].map((step) => (
-                <div key={step.n} className="rounded-xl bg-white border border-emerald-100 p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="w-7 h-7 rounded-full bg-emerald-700 text-white text-xs font-bold grid place-items-center">
-                      {step.n}
+
+              {/* Big Clean Std 10 / Std 12 Toggle */}
+              <div className="inline-flex rounded-xl bg-white/10 p-1 border border-white/15">
+                {(
+                  [
+                    ["10", t("boardRecords.sscResults"), overview?.ssc.totalStudents ?? students.filter((s) => s.standard === "10").length],
+                    ["12", t("boardRecords.hscResults"), overview?.hsc.totalStudents ?? students.filter((s) => s.standard === "12").length],
+                  ] as const
+                ).map(([std, label, cnt]) => (
+                  <button
+                    key={std}
+                    type="button"
+                    onClick={() => {
+                      setSectionFilter("");
+                      navigateBoard({ std, view: view === "home" ? "home" : view });
+                    }}
+                    className={cn(
+                      "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-extrabold transition",
+                      standard === std
+                        ? "bg-white text-[#08172b] shadow-sm"
+                        : "text-sky-100 hover:bg-white/10",
+                    )}
+                  >
+                    <GraduationCap className="h-4 w-4" />
+                    <span>{label}</span>
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.2 text-[10px] tabular-nums",
+                        standard === std
+                          ? "bg-[#0f294a] text-amber-300"
+                          : "bg-white/15 text-white",
+                      )}
+                    >
+                      {cnt}
                     </span>
-                    <p className="text-sm font-bold text-slate-900">{step.title}</p>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{step.desc}</p>
-                </div>
-              ))}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-xs text-slate-300 leading-relaxed max-w-xl">
+                સરળ ૩ પગલાં: (૧) વિદ્યાર્થીઓના બોર્ડ સીટ નંબર ઉમેરો → (૨) એક ક્લિકમાં સીધા <strong className="text-white">result.gseb.org</strong> પરથી અસલી પરિણામ લાવો → (૩) પત્રક અને વિશ્લેષણ પ્રિન્ટ કરો.
+              </p>
+            </div>
+
+            <div className="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+              <div className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur-xs">
+                <span className="block text-[10px] font-bold text-slate-300">
+                  કુલ વિદ્યાર્થીઓ
+                </span>
+                <strong className="mt-0.5 block text-lg font-black text-white">
+                  {totalStudentsStd}
+                </strong>
+                <span className="block text-[10px] text-sky-200">
+                  {stdOverview?.totalClasses ?? sections.filter(Boolean).length} વર્ગો
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur-xs">
+                <span className="block text-[10px] font-bold text-slate-300">
+                  સીટ નંબર ભરાયેલ
+                </span>
+                <strong className="mt-0.5 block text-lg font-black text-amber-300">
+                  {seatsFilledStd} / {totalStudentsStd}
+                </strong>
+                <span className="block text-[10px] text-amber-200">
+                  {digitNeed}-અંક ({standard === "10" ? "SSC" : "HSC"})
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur-xs">
+                <span className="block text-[10px] font-bold text-slate-300">
+                  GSEB માટે તૈયાર
+                </span>
+                <strong className="mt-0.5 block text-lg font-black text-emerald-300">
+                  {seatsReady}
+                </strong>
+                <span className="block text-[10px] text-emerald-200">માન્ય સીટ</span>
+              </div>
+
+              <div className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur-xs">
+                <span className="block text-[10px] font-bold text-slate-300">
+                  પાસ / સરેરાશ
+                </span>
+                <strong className="mt-0.5 block text-lg font-black text-white">
+                  {analysis.passCount}
+                  <span className="text-xs font-bold text-sky-200 ml-1">
+                    {analysis.average != null ? `(${analysis.average}%)` : ""}
+                  </span>
+                </strong>
+                <span className="block text-[10px] text-rose-200">
+                  {analysis.failCount} નાપાસ · {analysis.pending} બાકી
+                </span>
+              </div>
             </div>
           </div>
-        )}
+        </section>
 
-        <div className="flex gap-1 p-1 bg-slate-100 rounded-xl w-fit overflow-x-auto">
+        {/* Clean Numbered View Switcher */}
+        <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xs">
           {(
             [
-              ["home", t("boardRecords.hubHome"), LayoutGrid],
-              ["entry", t("boardRecords.viewEntry"), PenLine],
-              ["divisions", t("boardRecords.viewDivisions"), LayoutGrid],
-              ["analysis", t("boardRecords.viewAnalysis"), BarChart3],
-              ["table", t("boardRecords.viewTable"), Table2],
+              ["home", "મુખ્ય ડેશબોર્ડ", LayoutGrid],
+              ["entry", "૧. સીટ નંબર એન્ટ્રી", PenLine],
+              ["divisions", "૨. વર્ગવાર & GSEB ફેચ", Download],
+              ["analysis", "૩. પરિણામ વિશ્લેષણ", BarChart3],
+              ["table", "૪. પૂરી યાદી (Table)", Table2],
             ] as const
           ).map(([v, label, Icon]) => (
             <button
               key={v}
+              type="button"
               onClick={() => goView(v)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                view === v ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
-              }`}
+              className={cn(
+                "flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold whitespace-nowrap transition",
+                view === v
+                  ? "bg-[#0f294a] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+              )}
             >
-              <Icon className="h-3.5 w-3.5" /> {label}
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{label}</span>
             </button>
           ))}
         </div>
 
+        {/* HOME VIEW — Simple 3-Step Flow + Bulk GSEB Fetch + Print Cards */}
         {view === "home" && (
-          <div className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {featureCards.map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={f.action}
-                  className={`text-left rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:shadow-md ${f.tone}`}
-                >
-                  <div className="flex items-start gap-3">
-                    <span className={`w-10 h-10 rounded-xl grid place-items-center shrink-0 ${f.iconTone}`}>
-                      <f.icon className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-sm">{f.title}</p>
-                      <p className="text-xs mt-1 opacity-80 leading-relaxed">{f.desc}</p>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold mt-3">
-                        Open <ArrowRight className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              ))}
+          <div className="space-y-4">
+            {/* Simple 1-2-3 Interactive Workflow Steps */}
+            <div className="grid gap-3 md:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => goView("entry")}
+                className="group text-left rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-white p-4 shadow-2xs hover:border-emerald-400 hover:shadow-md transition"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-700 text-xs font-black text-white">
+                    ૧
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                    {seatsFilledStd}/{totalStudentsStd} ભરાયેલ
+                  </span>
+                </div>
+                <p className="text-sm font-black text-slate-900 group-hover:text-emerald-800">
+                  સીટ નંબર દાખલ કરો
+                </p>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  દરેક વિદ્યાર્થીનો {digitNeed}-અંકનો બોર્ડ સીટ નંબર (દા.ત. {standard === "10" ? "A1234567" : "B123456"}) દાખલ કરો અથવા Excel થી અપલોડ કરો.
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700">
+                  સીટ એન્ટ્રી ખોલો <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goView("divisions")}
+                className="group text-left rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50/70 via-white to-white p-4 shadow-2xs hover:border-violet-400 hover:shadow-md transition"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-violet-700 text-xs font-black text-white">
+                    ૨
+                  </span>
+                  <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-800">
+                    {seatsReady} તૈયાર
+                  </span>
+                </div>
+                <p className="text-sm font-black text-slate-900 group-hover:text-violet-800">
+                  GSEB થી પરિણામ લાવો
+                </p>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  સીધા <strong>result.gseb.org</strong> પરથી બધા વિદ્યાર્થીઓનું અસલી નામ, ટકા, ગ્રેડ અને વિષયવાર માર્ક્સ એક સાથે સેવ કરો.
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-violet-700">
+                  વર્ગવાર જુઓ / ફેચ કરો <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goView("analysis")}
+                className="group text-left rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50/70 via-white to-white p-4 shadow-2xs hover:border-sky-400 hover:shadow-md transition"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#0f294a] text-xs font-black text-white">
+                    ૩
+                  </span>
+                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                    {analysis.passCount} પાસ
+                  </span>
+                </div>
+                <p className="text-sm font-black text-slate-900 group-hover:text-[#0f294a]">
+                  વિશ્લેષણ અને પ્રિન્ટ
+                </p>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  ગ્રેડ વિતરણ (A1–E), ટોપર્સ, પાસ-નાપાસ ટકાવારી અને શાળાનું સત્તાવાર બોર્ડ પત્રક પ્રિન્ટ કરો.
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#0f294a]">
+                  વિશ્લેષણ જુઓ <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
             </div>
 
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm">
-              <p className="text-sm font-bold text-slate-900 mb-3">{t("boardRecords.hubStep3Title")}</p>
+            {/* Direct Bulk GSEB Fetch Box Right on Home */}
+            <GsebBulkFetch
+              students={gsebBulkStudents}
+              standard={standard}
+              onComplete={() => void load()}
+              onGoEntry={() => goView("entry")}
+            />
+
+            {/* Print & Official Registers */}
+            <Card className="rounded-2xl border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-sm font-black text-slate-900">
+                  <Printer className="h-4 w-4 text-[#0f294a]" />
+                  પ્રિન્ટ અને સત્તાવાર રજિસ્ટર
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => goView("table")}
+                  className="text-xs font-extrabold text-teal-700 hover:underline"
+                >
+                  બધા વિદ્યાર્થીઓની યાદી જુઓ →
+                </button>
+              </div>
               <div className="grid gap-3 md:grid-cols-3">
                 {printLinks.map((p) => (
                   <Link
                     key={p.href}
                     href={p.href}
-                    className="rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-white hover:border-emerald-300 p-4 transition"
+                    className="group rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 hover:bg-white hover:border-teal-300 hover:shadow-sm transition"
                   >
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <p.icon className="h-4 w-4 text-emerald-700" />
-                      <p className="text-sm font-bold text-slate-900">{p.title}</p>
+                    <div className="flex items-center gap-2.5 mb-1.5">
+                      <span
+                        className={cn(
+                          "inline-flex h-8 w-8 items-center justify-center rounded-lg border",
+                          p.tone,
+                        )}
+                      >
+                        <p.icon className="h-4 w-4" />
+                      </span>
+                      <p className="text-sm font-black text-slate-900 group-hover:text-teal-800">
+                        {p.title}
+                      </p>
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">{p.desc}</p>
                   </Link>
                 ))}
               </div>
-            </div>
-
-            {seatsReady > 0 && (
-              <GsebBulkFetch students={gsebBulkStudents} standard={standard} onComplete={load} />
-            )}
-
-            {!loading && analysis.total > 0 && (
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  {analysis.passCount} {t("boardRecords.passed")}
-                </span>
-                <span>
-                  {analysis.failCount} {t("boardRecords.failed")}
-                </span>
-                <span>
-                  {analysis.pending} {t("boardRecords.pending")}
-                </span>
-                {analysis.average != null && (
-                  <span>
-                    {t("boardRecords.avg")}: {analysis.average}%
-                  </span>
-                )}
-              </div>
-            )}
+            </Card>
           </div>
         )}
 
+        {/* VIEW 1: SEAT NUMBER ENTRY */}
         {view === "entry" && (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={goHome}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800 hover:underline"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              {t("common.back")} — {t("boardRecords.hubHome")}
-            </button>
             <SeatNumbersGuide
               teacher={pathname.startsWith("/teacher")}
               highlight="board"
             />
-            <BoardSeatEntry standard={standard} onSaved={load} />
+            <BoardSeatEntry standard={standard} onSaved={() => void load()} />
           </div>
         )}
 
+        {/* VIEW 2, 3, 4: DIVISIONS / ANALYSIS / TABLE */}
         {view !== "home" && view !== "entry" && (
           <>
-            <button
-              type="button"
-              onClick={goHome}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-800 hover:underline"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              {t("common.back")} — {t("boardRecords.hubHome")}
-            </button>
+            <GsebBulkFetch
+              students={gsebBulkStudents}
+              standard={standard}
+              onComplete={() => void load()}
+              onGoEntry={() => goView("entry")}
+            />
 
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-950">
-              {t("boardRecords.hubGsebNote")}
-            </div>
-
-            <GsebBulkFetch students={gsebBulkStudents} standard={standard} onComplete={load} />
-
-            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-4 flex flex-col md:flex-row gap-3">
-              <div className="relative flex-1 md:max-w-md">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setTablePage(1);
-                  }}
-                  placeholder={t("boardRecords.searchPlaceholder")}
-                  className="w-full h-9 pl-8 pr-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400"
-                />
-              </div>
-              <div className="flex gap-1 flex-wrap">
-                {sections.map((sec) => (
-                  <button
-                    key={sec || "all"}
-                    onClick={() => {
-                      setSectionFilter(sec);
+            {/* Filter Toolbar */}
+            <Card className="rounded-2xl border-slate-200/90 p-3 sm:p-4 shadow-sm">
+              <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+                <div className="relative flex-1 md:max-w-md">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
                       setTablePage(1);
                     }}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
-                      sectionFilter === sec
-                        ? "bg-emerald-700 text-white border-emerald-700"
-                        : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300"
-                    }`}
-                  >
-                    {sec ? `Div ${sec}` : t("boardRecords.filterAll")}
-                  </button>
-                ))}
+                    placeholder={t("boardRecords.searchPlaceholder")}
+                    className="w-full h-9 pl-9 pr-8 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch("");
+                        setTablePage(1);
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {sections.map((sec) => (
+                    <button
+                      key={sec || "all"}
+                      type="button"
+                      onClick={() => {
+                        setSectionFilter(sec);
+                        setTablePage(1);
+                      }}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-xs font-bold transition",
+                        sectionFilter === sec
+                          ? "border-transparent bg-[#0f294a] text-white"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-300",
+                      )}
+                    >
+                      {sec ? `વર્ગ ${sec}` : t("boardRecords.filterAll")}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            </Card>
 
             {loading ? (
-              <div className="flex flex-col items-center justify-center h-56 gap-3">
+              <Card className="flex h-56 flex-col items-center justify-center gap-3 rounded-2xl">
                 <Spinner size="lg" />
-                <p className="text-sm text-slate-500">{t("boardRecords.loadingRecords")}</p>
-              </div>
+                <p className="text-xs font-semibold text-slate-500">
+                  {t("boardRecords.loadingRecords")}
+                </p>
+              </Card>
             ) : analysis.total === 0 ? (
-              <div className="rounded-2xl bg-white border border-slate-200 p-16 text-center">
-                <GraduationCap className="h-12 w-12 text-slate-300 mx-auto mb-3" />
-                <p className="text-slate-500">{t("boardRecords.noStdStudents", { std: standard })}</p>
-                <button
+              <Card className="rounded-2xl border-dashed border-2 border-slate-200 p-14 text-center space-y-3">
+                <GraduationCap className="mx-auto h-12 w-12 text-slate-300" />
+                <p className="text-sm font-semibold text-slate-500">
+                  {t("boardRecords.noStdStudents", { std: standard })}
+                </p>
+                <Button
                   type="button"
+                  size="sm"
                   onClick={() => goView("entry")}
-                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 text-white text-sm font-semibold"
+                  className="bg-emerald-700 hover:bg-emerald-800"
                 >
                   <PenLine className="h-4 w-4" />
                   {t("boardRecords.hubPrimaryEntry")}
-                </button>
-              </div>
+                </Button>
+              </Card>
             ) : (
               <>
                 {view === "analysis" && <BoardAnalysisPanel analysis={analysis} />}
                 {view === "divisions" && (
-                  <DivisionResultsView divisions={filteredDivisions} standard={standard} onFetchGseb={load} />
+                  <DivisionResultsView
+                    divisions={filteredDivisions}
+                    standard={standard}
+                    onFetchGseb={() => void load()}
+                  />
                 )}
                 {view === "table" && (
-                  <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="px-5 py-3 border-b bg-slate-50 flex items-center justify-between">
-                      <p className="text-sm font-bold text-slate-800">
-                        {analysis.title} — {t("boardRecords.allResults")}
+                  <Card className="overflow-hidden rounded-2xl border-slate-200/90 shadow-sm">
+                    <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-black text-slate-900">
+                        {analysis.title} — {t("boardRecords.allResults")} ({tableRows.length})
                       </p>
                       <GradeLegend compact />
                     </div>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
+                      <table className="w-full min-w-[760px] text-sm">
                         <thead>
-                          <tr className="border-b bg-slate-50">
-                            {[
-                              t("boardRecords.colRank"),
-                              t("boardRecords.colStudent"),
-                              t("boardRecords.colClass"),
-                              t("boardRecords.colBoardNo"),
-                              t("boardRecords.colPct10"),
-                              t("boardRecords.colGrade"),
-                              t("boardRecords.colResult"),
-                              t("boardRecords.colMarksheet"),
-                            ].map((h) => (
-                              <th key={h} className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase">
-                                {h}
-                              </th>
-                            ))}
+                          <tr className="border-b bg-[#0f294a] text-white text-left text-[11px] font-bold uppercase">
+                            <th className="px-4 py-3">{t("boardRecords.colRank")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colStudent")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colClass")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colBoardNo")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colPct10")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colGrade")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colResult")}</th>
+                            <th className="px-4 py-3">{t("boardRecords.colMarksheet")}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-50">
+                        <tbody className="divide-y divide-slate-100">
                           {pagedTableRows.map((s) => {
                             const g = gsebGrade(s.displayPct);
-                            const ms = standard === "10" ? s.marksheet10Path : s.marksheet12Path;
+                            const ms =
+                              standard === "10" ? s.marksheet10Path : s.marksheet12Path;
                             return (
-                              <tr key={s.id} className="hover:bg-slate-50">
-                                <td className="px-4 py-3 font-semibold text-slate-500">{s.rank}</td>
-                                <td className="px-4 py-3 font-medium">
+                              <tr key={s.id} className="hover:bg-slate-50/80 transition">
+                                <td className="px-4 py-2.5 font-bold text-slate-500 tabular-nums">
+                                  #{s.rank}
+                                </td>
+                                <td className="px-4 py-2.5 font-bold text-slate-900">
                                   {s.firstName} {s.surname}
                                 </td>
-                                <td className="px-4 py-3">
-                                  <span className="text-xs font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                                <td className="px-4 py-2.5">
+                                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-xs font-bold text-indigo-800">
                                     {s.section || "—"}
                                   </span>
                                 </td>
-                                <td className="px-4 py-3 font-mono text-xs text-blue-700">{formatBoardNo(s.boardSeatNo)}</td>
-                                <td className="px-4 py-3 font-black text-slate-800">
+                                <td className="px-4 py-2.5 font-mono text-xs font-bold text-sky-800">
+                                  {formatBoardNo(s.boardSeatNo)}
+                                </td>
+                                <td className="px-4 py-2.5 font-black text-slate-900 tabular-nums">
                                   {s.displayPct != null ? `${s.displayPct}%` : "—"}
                                 </td>
-                                <td className="px-4 py-3">
-                                  <span className={`font-bold ${g.color}`}>{g.label}</span>
+                                <td className="px-4 py-2.5">
+                                  <span className={`font-extrabold ${g.color}`}>{g.label}</span>
                                 </td>
-                                <td
-                                  className={`px-4 py-3 capitalize text-xs font-semibold ${
-                                    s.resultStatus === "pass"
-                                      ? "text-emerald-700"
-                                      : s.resultStatus === "fail"
-                                        ? "text-red-600"
-                                        : "text-amber-600"
-                                  }`}
-                                >
-                                  {resultStatus(s.displayPct)}
+                                <td className="px-4 py-2.5">
+                                  <span
+                                    className={cn(
+                                      "inline-flex rounded-full px-2 py-0.5 text-xs font-bold",
+                                      s.resultStatus === "pass"
+                                        ? "bg-emerald-50 text-emerald-800"
+                                        : s.resultStatus === "fail"
+                                          ? "bg-rose-50 text-rose-700"
+                                          : "bg-amber-50 text-amber-800",
+                                    )}
+                                  >
+                                    {resultStatus(s.displayPct)}
+                                  </span>
                                 </td>
-                                <td className="px-4 py-3">
+                                <td className="px-4 py-2.5">
                                   {ms ? (
-                                    <a href={`/api/uploads/${ms}`} target="_blank" rel="noreferrer" className="text-blue-600 text-xs hover:underline">
+                                    <a
+                                      href={`/api/uploads/${ms}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:underline"
+                                    >
                                       {t("boardRecords.view")}
+                                      <ExternalLink className="h-3 w-3" />
                                     </a>
                                   ) : (
                                     "—"
@@ -635,42 +744,56 @@ function BoardRecordsContent() {
                         </tbody>
                       </table>
                     </div>
-                    <TablePagination page={tablePage} total={tableRows.length} onPageChange={setTablePage} />
-                  </div>
+                    <TablePagination
+                      page={tablePage}
+                      total={tableRows.length}
+                      onPageChange={setTablePage}
+                    />
+                  </Card>
                 )}
               </>
             )}
 
             <GradeLegend />
 
-            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            {/* Optional CSV Quick Paste */}
+            <Card className="overflow-hidden rounded-2xl border-slate-200/90">
               <button
                 type="button"
                 onClick={() => setShowImport((v) => !v)}
-                className="w-full flex items-center justify-between px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="flex w-full items-center justify-between px-4 py-3 text-left text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50"
               >
-                <span>{t("boardRecords.hubMoreImport")}</span>
-                {showImport ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                <span className="flex items-center gap-2">
+                  <FileSpreadsheet className="h-4 w-4 text-teal-700" />
+                  {t("boardRecords.hubMoreImport")}
+                </span>
+                {showImport ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
               </button>
               {showImport && (
-                <div className="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3">
+                <div className="space-y-3 border-t border-slate-100 px-4 py-3">
                   <p className="text-xs text-slate-500">{t("boardRecords.importDesc")}</p>
                   <textarea
-                    className="w-full h-28 rounded-xl border border-slate-300 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    className="h-28 w-full rounded-xl border border-slate-300 p-3 font-mono text-xs focus:border-teal-600 focus:outline-none"
                     placeholder={`section,roll,firstName,surname,seat,percentage,year\nA,1,REHAN,PATEL,A1234567,72.5,2025`}
                     value={importCsv}
                     onChange={(e) => setImportCsv(e.target.value)}
                   />
-                  <button
-                    onClick={runImport}
-                    disabled={importing}
-                    className="px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-semibold hover:bg-slate-900 disabled:opacity-60"
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void runImport()}
+                    loading={importing}
                   >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
                     {importing ? t("boardRecords.importing") : t("boardRecords.importBtn")}
-                  </button>
+                  </Button>
                 </div>
               )}
-            </div>
+            </Card>
           </>
         )}
       </div>

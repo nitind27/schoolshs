@@ -19,6 +19,14 @@ import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { getSupervisorClassIds } from "@/lib/supervisor-scope";
 import { describeMarkChange, logMarkEdits, studentAuditLabel } from "@/lib/change-log";
 import { compareRollNumbers } from "@/lib/attendance";
+import {
+  defaultExamTermMeta,
+  resolveExamPassingMarks,
+  resolveExamSubjectMaxMarks,
+  secondaryStd9TermMeta,
+  secondaryStd10TermMeta,
+  serializeExamTermMeta,
+} from "@/lib/results/exam-terms";
 
 export async function GET(request: NextRequest) {
   try {
@@ -163,6 +171,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(existing);
       }
 
+      const normStd = String(standard || "").trim().replace(/^0+/, "");
+      const starterMeta =
+        normStd === "9"
+          ? secondaryStd9TermMeta()
+          : normStd === "10"
+            ? secondaryStd10TermMeta()
+            : defaultExamTermMeta(2);
+      const subjectMax = resolveExamSubjectMaxMarks(starterMeta);
       const exam = await prisma.exam.create({
         data: {
           schoolId: session.schoolId,
@@ -172,14 +188,15 @@ export async function POST(request: NextRequest) {
           standard,
           section: section || null,
           term: "Annual",
-          maxMarks: 1000,
-          passingMarks: 33,
+          maxMarks: ANNUAL_RESULT_SUBJECTS.length * subjectMax,
+          passingMarks: resolveExamPassingMarks(starterMeta),
           reopeningDate: reopeningDate || null,
+          termMeta: serializeExamTermMeta(starterMeta),
           subjects: {
             create: ANNUAL_RESULT_SUBJECTS.map((s, i) => ({
               name: s.name,
               code: s.nameEn,
-              maxMarks: s.maxMarks,
+              maxMarks: subjectMax,
               sortOrder: i,
             })),
           },

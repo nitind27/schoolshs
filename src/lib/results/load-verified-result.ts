@@ -1,0 +1,442 @@
+import { prisma } from "@/lib/db";
+import { getClassMarksSheetConfig } from "@/lib/class-subjects";
+import { buildExamPrintPayload } from "@/lib/results/print-builder";
+import { loadSchoolExamRules } from "@/lib/results/exam-stats";
+import { summarizeTermMarks } from "@/lib/results/exam-rules";
+import {
+  buildStudentTermRows,
+  componentTerms,
+  finalTerm,
+  getTerm,
+  isComputerTerm,
+  isValidTermKey,
+  parseExamTermMeta,
+} from "@/lib/results/exam-terms";
+import {
+  parseResultVerifyToken,
+  resultVerificationCode,
+} from "@/lib/results/verify-token";
+import { studentFullNameEn, studentFullNameGu } from "@/lib/student-names";
+import { ANNUAL_RESULT_SUBJECTS } from "@/lib/results/config";
+import {
+  CERTIFICATE_PACK_BRANDS,
+  resolveCertificateBrand,
+} from "@/lib/certificates/school-brand";
+
+export interface VerifiedSubjectRow {
+  nameEn: string;
+  nameGu: string;
+  maxMarks: number;
+  obtained: number | null;
+  first?: number | null;
+  second?: number | null;
+  achievement?: number;
+  grace?: number;
+  finalMarks: number | null;
+  grade?: string | null;
+  isAbsent?: boolean;
+}
+
+export interface VerifiedResultData {
+  verificationCode: string;
+  verifiedAtIso: string;
+  mode: "annual" | "term";
+  school: {
+    nameEn: string;
+    nameGu: string;
+    code: string;
+    udiseCode: string;
+    address: string;
+    phone: string;
+  };
+  exam: {
+    name: string;
+    academicYear: string;
+    standard: string;
+    section: string;
+    termLabelEn?: string;
+    termLabelGu?: string;
+    isPublished: boolean;
+  };
+  student: {
+    nameEn: string;
+    nameGu: string;
+    grNumber: string;
+    rollNumber: string;
+    standard: string;
+    section: string;
+    dateOfBirth: string;
+    childUid: string;
+    seatNumber?: string;
+  };
+  summary: {
+    obtained: number | null;
+    max: number | null;
+    percentage: number | null;
+    grade: string | null;
+    rank: number | null;
+    resultText: string | null;
+    passNumber: string | null;
+    attendancePresent: number | null;
+    attendanceTotal: number | null;
+    achievementTotal?: number;
+    graceTotal?: number;
+  };
+  subjects: VerifiedSubjectRow[];
+}
+
+function subjectGuName(rawName: string): string {
+  const norm = rawName.trim().toLowerCase();
+  const match = ANNUAL_RESULT_SUBJECTS.find(
+    (s) => s.name.toLowerCase() === norm || s.nameEn.toLowerCase() === norm,
+  );
+  return match?.name || rawName;
+}
+
+function resolveSchoolDisplay(
+  school: {
+    name: string;
+    code: string;
+    udiseCode: string | null;
+    address: string | null;
+    city: string | null;
+    taluka: string | null;
+    district: string | null;
+    pincode: string | null;
+    phone: string | null;
+  },
+  packFormat?: string | null,
+) {
+  const packId =
+    packFormat && packFormat !== "default"
+      ? packFormat
+      : school.code === "24261004403" ||
+          school.code === "24261004404" ||
+          school.code === "24261004405"
+        ? school.code
+        : school.udiseCode === "24261004403" ||
+            school.udiseCode === "24261004404" ||
+            school.udiseCode === "24261004405"
+          ? school.udiseCode
+          : "default";
+
+  const packBrand =
+    CERTIFICATE_PACK_BRANDS[packId] ||
+    resolveCertificateBrand(packId, {
+      name: school.name,
+      code: school.code,
+      udiseCode: school.udiseCode,
+      address: school.address,
+      city: school.city,
+      taluka: school.taluka,
+      district: school.district,
+      pincode: school.pincode,
+      phone: school.phone,
+    });
+
+  const merged = resolveCertificateBrand(packId, {
+    name: school.name,
+    code: school.code,
+    udiseCode: school.udiseCode,
+    address: school.address,
+    city: school.city,
+    taluka: school.taluka,
+    district: school.district,
+    pincode: school.pincode,
+    phone: school.phone,
+  });
+
+  const addressParts = [
+    school.address || merged.address,
+    school.city,
+    school.taluka ? `Ta. ${school.taluka}` : "",
+    school.district ? `Dist. ${school.district}` : "",
+  ].filter(Boolean);
+
+  return {
+    nameEn: school.name || merged.nameEnAlt || packBrand.nameEnAlt,
+    nameGu:
+      merged.nameGu && merged.nameGu !== "શાળા"
+        ? merged.nameGu
+        : school.name || merged.nameEnAlt,
+    code: school.code || school.udiseCode || "",
+    udiseCode: school.udiseCode || school.code || "",
+    address: addressParts.join(", "),
+    phone: school.phone || merged.phone || "",
+  };
+}
+
+export async function loadVerifiedResultByToken(
+  token: string,
+): Promise<VerifiedResultData | null> {
+  const parsed = await parseResultVerifyToken(token);
+  if (!parsed) return null;
+
+  const { schoolId, examId, studentId, termKey } = parsed;
+
+  const [school, student, exam, sub] = await Promise.all([
+    prisma.school.findFirst({
+      where: { id: schoolId, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        udiseCode: true,
+        address: true,
+        city: true,
+        taluka: true,
+        district: true,
+        pincode: true,
+        phone: true,
+      },
+    }),
+    prisma.student.findFirst({
+      where: { id: studentId, schoolId, status: { not: "archived" } },
+      include: { schoolClass: true },
+    }),
+    prisma.exam.findFirst({
+      where: { id: examId, schoolId },
+      include: { subjects: { orderBy: { sortOrder: "asc" } } },
+    }),
+    prisma.schoolSubscription.findUnique({
+      where: { schoolId },
+      select: { moduleFormats: true },
+    }),
+  ]);
+
+  if (!school || !student || !exam) return null;
+
+  const moduleFormats =
+    sub?.moduleFormats && typeof sub.moduleFormats === "object"
+      ? (sub.moduleFormats as Record<string, string>)
+      : {};
+  const schoolInfo = resolveSchoolDisplay(
+    school,
+    moduleFormats.certificates || moduleFormats.results || null,
+  );
+
+  const verificationCode = resultVerificationCode(token);
+  const verifiedAtIso = new Date().toISOString();
+
+  // Check if this QR points to a specific Term / Component exam (e.g., Std 11-12 mid-term or Sem 1 / Sem 2)
+  const meta = parseExamTermMeta(exam.termMeta);
+  const nonComputerComps = componentTerms(meta).filter((t) => !isComputerTerm(t));
+  const resolvedTermKey =
+    termKey === "sem1"
+      ? nonComputerComps[0]?.key || termKey
+      : termKey === "sem2"
+        ? (nonComputerComps[1] &&
+          ((nonComputerComps[1].maxMarks || 0) > 0 ||
+            (nonComputerComps[1].internalMax || 0) > 0)
+            ? nonComputerComps[1].key
+            : finalTerm(meta)?.key) || termKey
+        : termKey;
+
+  if (resolvedTermKey && isValidTermKey(resolvedTermKey, meta)) {
+    const term = getTerm(meta, resolvedTermKey);
+    if (term) {
+      const targetClass = student.schoolClass || (await prisma.schoolClass.findFirst({
+        where: {
+          schoolId,
+          standard: exam.standard || student.standard || undefined,
+          section: exam.section || student.section || undefined,
+          academicYear: exam.academicYear,
+        },
+      }));
+      const classIdForConfig = targetClass?.id || student.classId || "";
+      const sheetConfig = await getClassMarksSheetConfig(
+        classIdForConfig,
+        targetClass?.standard || exam.standard || student.standard || undefined,
+        targetClass?.stream ?? undefined,
+        schoolId,
+      );
+      const classStudents = classIdForConfig
+        ? await prisma.student.findMany({
+            where: { schoolId, classId: classIdForConfig, status: { not: "archived" } },
+          })
+        : [student];
+      if (!classStudents.some((s) => s.id === student.id)) {
+        classStudents.push(student);
+      }
+      const results = await prisma.examResult.findMany({
+        where: { examId: exam.id },
+      });
+      const examRules = await loadSchoolExamRules(schoolId);
+      const termRows = buildStudentTermRows(
+        term.key,
+        meta,
+        sheetConfig,
+        classStudents,
+        results,
+        exam.subjects,
+      );
+      const seatAssignment = await prisma.examSeatAssignment.findFirst({
+        where: {
+          schoolId,
+          studentId: student.id,
+          examId: exam.id,
+          termKey: term.key,
+        },
+        select: { seatNumber: true },
+      });
+
+      const rankedList = termRows
+        .map((row) => ({
+          id: row.studentId,
+          sum: summarizeTermMarks(row.subjectMarks, examRules, term.passMarks),
+        }))
+        .filter((x) => x.sum.result !== "pending")
+        .sort((a, b) => b.sum.obtained - a.sum.obtained);
+
+      const rankMap = new Map<string, number>();
+      rankedList.forEach((item, idx) => {
+        const prev = rankedList[idx - 1];
+        rankMap.set(
+          item.id,
+          prev && prev.sum.obtained === item.sum.obtained
+            ? rankMap.get(prev.id) || idx + 1
+            : idx + 1,
+        );
+      });
+
+      const studentRow = termRows.find((r) => r.studentId === student.id);
+      if (studentRow) {
+        const summary = summarizeTermMarks(studentRow.subjectMarks, examRules, term.passMarks);
+        const subjects: VerifiedSubjectRow[] = studentRow.subjectMarks
+          .filter((sm) => sm.subjectType === "numeric")
+          .map((sm) => {
+            const paperMax = Math.max(0, Number(sm.paperMax) || 0);
+            const internalMax = Math.max(0, Number(sm.internalMax) || 0);
+            const max = paperMax + internalMax;
+            const totalGot = sm.isAbsent
+              ? 0
+              : sm.termValue == null && sm.internalValue == null
+                ? null
+                : Number(sm.termValue || 0) + Number(sm.internalValue || 0);
+            return {
+              nameEn: sm.subjectName,
+              nameGu: subjectGuName(sm.subjectName),
+              maxMarks: max,
+              obtained: totalGot,
+              finalMarks: totalGot,
+              grade: null,
+              isAbsent: Boolean(sm.isAbsent),
+            };
+          });
+
+        const resultLabel =
+          summary.result === "pass"
+            ? "પાસ (PASS)"
+            : summary.result === "fail"
+              ? "નાપાસ (FAIL)"
+              : "અપૂર્ણ (PENDING)";
+
+        return {
+          verificationCode,
+          verifiedAtIso,
+          mode: "term",
+          school: schoolInfo,
+          exam: {
+            name: exam.name,
+            academicYear: exam.academicYear,
+            standard: String(targetClass?.standard || exam.standard || student.standard || ""),
+            section: String(targetClass?.section || exam.section || student.section || ""),
+            termLabelEn: term.labelEn,
+            termLabelGu: term.labelGu,
+            isPublished: Boolean(term.published || exam.isPublished),
+          },
+          student: {
+            nameEn: studentFullNameEn(student),
+            nameGu: studentFullNameGu(student),
+            grNumber: student.grNumber || "",
+            rollNumber: student.rollNumber || "",
+            standard: String(student.standard || targetClass?.standard || exam.standard || ""),
+            section: String(student.section || targetClass?.section || exam.section || ""),
+            dateOfBirth: student.dateOfBirth || "",
+            childUid: student.childUid || "",
+            seatNumber: seatAssignment?.seatNumber || "",
+          },
+          summary: {
+            obtained: summary.obtained,
+            max: summary.max,
+            percentage: summary.percent,
+            grade: summary.grade || null,
+            rank: rankMap.get(student.id) ?? null,
+            resultText: resultLabel,
+            passNumber: null,
+            attendancePresent: null,
+            attendanceTotal: null,
+          },
+          subjects,
+        };
+      }
+    }
+  }
+
+  // Standard / Annual / Pragati Patrak verification via shared print builder
+  const payload = await buildExamPrintPayload({
+    schoolId,
+    examId: exam.id,
+    filterStudentId: student.id,
+    classId: student.classId,
+    termKeyParam: termKey || "",
+  });
+
+  const card = payload?.cards?.[0];
+  if (!payload || !card) return null;
+
+  const totalMax = card.subjects.reduce((sum, s) => sum + Number(s.maxMarks || 0), 0);
+  const rc = card.reportCard;
+  const totals = card.totals;
+
+  return {
+    verificationCode,
+    verifiedAtIso,
+    mode: "annual",
+    school: schoolInfo,
+    exam: {
+      name: payload.exam.name,
+      academicYear: payload.exam.academicYear,
+      standard: String(card.student.standard || payload.exam.standard || ""),
+      section: String(card.student.section || payload.exam.section || ""),
+      isPublished: Boolean(payload.exam.isPublished),
+    },
+    student: {
+      nameEn: studentFullNameEn(card.student),
+      nameGu: studentFullNameGu(card.student),
+      grNumber: card.student.grNumber || "",
+      rollNumber: card.student.rollNumber || "",
+      standard: String(card.student.standard || payload.exam.standard || ""),
+      section: String(card.student.section || payload.exam.section || ""),
+      dateOfBirth: card.student.dateOfBirth || "",
+      childUid: card.student.childUid || "",
+    },
+    summary: {
+      obtained: totals?.totalFinal ?? rc?.totalMarks ?? null,
+      max: totalMax > 0 ? totalMax : null,
+      percentage:
+        totals?.percentage ?? (rc?.percentage != null ? Number(rc.percentage) : null),
+      grade: (totals && "grade" in totals ? (totals.grade as string | undefined) : null) || rc?.grade || null,
+      rank: rc?.rank ?? null,
+      resultText: rc?.result || null,
+      passNumber: rc?.passNumber || null,
+      attendancePresent: rc?.attendancePresent ?? null,
+      attendanceTotal: rc?.attendanceTotal ?? null,
+      achievementTotal: totals?.totalAchievement ?? 0,
+      graceTotal: totals?.totalGrace ?? 0,
+    },
+    subjects: card.subjects.map((s) => ({
+      nameEn: s.name,
+      nameGu: subjectGuName(s.name),
+      maxMarks: Number(s.maxMarks || 0),
+      obtained: s.marksObtained,
+      first: s.first ?? null,
+      second: s.second ?? null,
+      achievement: s.achievementMarks ?? 0,
+      grace: s.graceMarks ?? 0,
+      finalMarks: s.finalMarks,
+      grade: s.letterGrade || s.grade || null,
+      isAbsent: Boolean(s.isAbsent),
+    })),
+  };
+}

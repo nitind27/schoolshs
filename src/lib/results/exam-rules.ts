@@ -102,27 +102,45 @@ export function isPassingPercent(percent: number, rules: ExamRules = DEFAULT_EXA
 }
 
 /**
- * Per-subject pass: 33 marks out of 100 (or 33% of that subject's max).
- * e.g. max 100 → need ≥33; max 50 → need ≥16.5.
+ * Per-subject pass:
+ * - If `explicitPassMarks` (> 0) is set on the exam, require `obtained >= explicitPassMarks`.
+ * - Under default 33% rule: 50 → ≥17, 80 → ≥26, 100 → ≥33.
+ * - Otherwise fallback to `rules.passPercent`.
  */
 export function isSubjectPassing(
   obtained: number,
   maxMarks: number,
   rules: ExamRules = DEFAULT_EXAM_RULES,
+  explicitPassMarks?: number | null,
 ): boolean {
   if (!(maxMarks > 0) || !Number.isFinite(obtained)) return false;
-  return (Number(obtained) / maxMarks) * 100 + 1e-9 >= (rules.passPercent ?? RESULT_PASS_PERCENTAGE);
+  if (explicitPassMarks != null && Number.isFinite(Number(explicitPassMarks)) && Number(explicitPassMarks) > 0) {
+    return Number(obtained) + 1e-9 >= Number(explicitPassMarks);
+  }
+  const passPct = rules.passPercent ?? RESULT_PASS_PERCENTAGE;
+  if (Math.abs(passPct - RESULT_PASS_PERCENTAGE) < 1e-6) {
+    return Number(obtained) + 1e-9 >= requiredMarksForTotal(maxMarks, rules);
+  }
+  return (Number(obtained) / maxMarks) * 100 + 1e-9 >= passPct;
 }
 
-/** True only when every numeric subject clears the 33/100 rule (absent = fail). */
+/** True only when every numeric subject clears the passing rule (absent = fail). */
 export function allSubjectsPassing(
-  subjects: Array<{ obtained: number; maxMarks: number; isAbsent?: boolean }>,
+  subjects: Array<{ obtained: number; maxMarks: number; isAbsent?: boolean; passMarks?: number | null }>,
   rules: ExamRules = DEFAULT_EXAM_RULES,
+  explicitPassMarks?: number | null,
 ): boolean {
   const rows = subjects.filter((s) => Number(s.maxMarks) > 0);
   if (!rows.length) return false;
   return rows.every(
-    (s) => !s.isAbsent && isSubjectPassing(Number(s.obtained) || 0, Number(s.maxMarks), rules),
+    (s) =>
+      !s.isAbsent &&
+      isSubjectPassing(
+        Number(s.obtained) || 0,
+        Number(s.maxMarks),
+        rules,
+        s.passMarks ?? explicitPassMarks,
+      ),
   );
 }
 
@@ -135,8 +153,13 @@ export function resultFromPercent(
 
 export function requiredMarksForTotal(max: number, rules: ExamRules = DEFAULT_EXAM_RULES): number {
   if (max <= 0) return 0;
-  // 100 → 33; keep integer-friendly ceil for non-100 totals
-  return Math.ceil(((rules.passPercent ?? RESULT_PASS_PERCENTAGE) / 100) * max - 1e-9);
+  const passPct = rules.passPercent ?? RESULT_PASS_PERCENTAGE;
+  if (Math.abs(passPct - RESULT_PASS_PERCENTAGE) < 1e-6) {
+    if (max === 50) return 17;
+    if (max === 80) return 26;
+    if (max === 100) return 33;
+  }
+  return Math.ceil((passPct / 100) * max - 1e-9);
 }
 
 export type TermMarkLike = {
@@ -161,6 +184,7 @@ export type TermResultSummary = {
 export function summarizeTermMarks(
   subjectMarks: TermMarkLike[],
   rules: ExamRules = DEFAULT_EXAM_RULES,
+  explicitPassMarks?: number | null,
 ): TermResultSummary {
   const numeric = subjectMarks.filter((item) => item.subjectType !== "grade");
   let obtained = 0;
@@ -197,7 +221,7 @@ export function summarizeTermMarks(
   const percent = max > 0 ? Math.round((obtained / max) * 1000) / 10 : 0;
   const complete = numeric.length > 0 && filled === numeric.length;
   const pending = !complete;
-  const passed = complete && allSubjectsPassing(subjectRows, rules);
+  const passed = complete && allSubjectsPassing(subjectRows, rules, explicitPassMarks);
   return {
     obtained: Math.round(obtained * 10) / 10,
     max: Math.round(max * 10) / 10,

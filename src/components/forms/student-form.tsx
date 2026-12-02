@@ -1,7 +1,6 @@
 "use client";
 
 import { Spinner } from "@/components/ui/loader";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +21,8 @@ import { GUJARAT_DISTRICTS,
   DEFAULT_ACADEMIC_YEAR,
 } from "@/lib/constants";
 import { PRE_MATRIC_SCHEMES, POST_MATRIC_SCHEMES } from "@/lib/dg-portal";
-import { ChevronLeft, ChevronRight, Save, CheckCircle, Sparkles, Cloud, CloudOff, Search, School } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Save, CheckCircle, Sparkles, Cloud, CloudOff, Search } from "lucide-react";
+import { toast } from "@/components/ui/toast";
 import type { Student, SchoolClass } from "@/generated/prisma/client";
 import { getDgPortalConfig } from "@/lib/dg-portal";
 import { SsgujaratFetch } from "@/components/forms/ssgujarat-fetch";
@@ -75,6 +75,29 @@ type GuTouchKey =
 
 function guTouchedFromData(_data: FormData): Partial<Record<GuTouchKey, boolean>> {
   return {};
+}
+
+function buildConcatAadhaarEn(data: FormData): string {
+  return [data.firstName, data.middleName, data.surname]
+    .map((s) => String(s || "").trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+function buildConcatAadhaarGu(data: FormData): string {
+  const partGu = (gu?: string | null, en?: string | null) => {
+    const g = String(gu || "").trim();
+    if (g) return g;
+    const e = String(en || "").trim();
+    return e ? bilingualNamePair(e).gu : "";
+  };
+  return [
+    partGu(data.firstNameGu, data.firstName),
+    partGu(data.middleNameGu, data.middleName),
+    partGu(data.surnameGu, data.surname),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function ensureGuNameFields(data: FormData): FormData {
@@ -196,6 +219,16 @@ export function StudentForm({
   const [guTouched, setGuTouched] = useState<Partial<Record<GuTouchKey, boolean>>>(() =>
     guTouchedFromData({ ...initialData }),
   );
+  const [aadhaarEnAuto, setAadhaarEnAuto] = useState<boolean>(() => {
+    const stored = String(initialData.aadhaarName || "").trim();
+    const concat = buildConcatAadhaarEn(initialData);
+    return !stored || stored === concat;
+  });
+  const [aadhaarGuAuto, setAadhaarGuAuto] = useState<boolean>(() => {
+    const stored = String(initialData.aadhaarNameGu || "").trim();
+    const concat = buildConcatAadhaarGu(initialData);
+    return !stored || stored === concat;
+  });
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipAutoSave = useRef(true);
@@ -207,6 +240,7 @@ export function StudentForm({
   const [apaarFetchStatus, setApaarFetchStatus] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const [apaarFetchMsg, setApaarFetchMsg] = useState("");
   const [apaarPreview, setApaarPreview] = useState<StudentFormFields | null>(null);
+  const [importOpen, setImportOpen] = useState(!isEditMode && !initialData.firstName);
   const pincodeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const permPincodeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ifscTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -353,7 +387,36 @@ export function StudentForm({
   }, [form.parentOccupation]);
 
   const update = (field: string, value: unknown) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    setForm((prev) => {
+      const next: FormData = { ...prev, [field]: value };
+      const isStudentNamePart =
+        field === "firstName" ||
+        field === "middleName" ||
+        field === "surname" ||
+        field === "firstNameGu" ||
+        field === "middleNameGu" ||
+        field === "surnameGu";
+      if (isStudentNamePart) {
+        if (aadhaarEnAuto) {
+          next.aadhaarName = buildConcatAadhaarEn(next);
+        }
+        if (aadhaarGuAuto) {
+          next.aadhaarNameGu = buildConcatAadhaarGu(next);
+        }
+      }
+      return next;
+    });
+  };
+
+  const resetAadhaarAutoSync = () => {
+    setAadhaarEnAuto(true);
+    setAadhaarGuAuto(true);
+    setGuTouched((prev) => ({ ...prev, aadhaarNameGu: false }));
+    setForm((prev) => ({
+      ...prev,
+      aadhaarName: buildConcatAadhaarEn(prev),
+      aadhaarNameGu: buildConcatAadhaarGu(prev),
+    }));
   };
 
   useEffect(() => {
@@ -576,9 +639,14 @@ export function StudentForm({
       if (data.notes) {
         merged.notes = [prev.notes, data.notes].filter(Boolean).join(" | ");
       }
+      if (!merged.aadhaarName?.trim()) {
+        merged.aadhaarName = buildConcatAadhaarEn(merged);
+      }
       // Fill missing Gujarati only — never overwrite DB / pasted Gu names
       return ensureGuNameFields(merged);
     });
+    if (data.aadhaarName?.trim()) setAadhaarEnAuto(false);
+    if (data.aadhaarNameGu?.trim()) setAadhaarGuAuto(false);
     setGuTouched((prev) => ({
       ...prev,
       firstNameGu: true,
@@ -630,9 +698,24 @@ export function StudentForm({
       if (deferClassAssignment && !mapped.classId) {
         next.classId = undefined;
       }
+      if (!next.aadhaarName?.trim()) {
+        next.aadhaarName = buildConcatAadhaarEn(next);
+      }
+      if (!next.aadhaarNameGu?.trim()) {
+        next.aadhaarNameGu = buildConcatAadhaarGu(next);
+      }
 
       return next;
     });
+
+    setAadhaarEnAuto(
+      !String(mapped.aadhaarName || "").trim() ||
+        String(mapped.aadhaarName || "").trim() === buildConcatAadhaarEn(mapped),
+    );
+    setAadhaarGuAuto(
+      !String(mapped.aadhaarNameGu || "").trim() ||
+        String(mapped.aadhaarNameGu || "").trim() === buildConcatAadhaarGu(mapped),
+    );
 
     setGuTouched({
       firstNameGu: true,
@@ -916,11 +999,28 @@ export function StudentForm({
               {showUpdateHero ? t("studentForm.portalEditBadge") : t("studentForm.portalBadge")}
             </p>
             <h2 className="sf-hero__title">
-              {showUpdateHero ? t("studentForm.portalEditTitle") : t("studentForm.portalTitle")}
+              {buildConcatAadhaarEn(form) ||
+                (showUpdateHero ? t("studentForm.portalEditTitle") : t("studentForm.portalTitle"))}
             </h2>
-            <p className="sf-hero__sub">
-              {showUpdateHero ? t("studentForm.portalEditSubtitle") : t("studentForm.portalSubtitle")}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+              <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-amber-300">
+                GR: {form.grNumber || "—"}
+              </span>
+              <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-sky-100">
+                સત્ર: {form.financialYear || DEFAULT_ACADEMIC_YEAR}
+              </span>
+              {form.classId || form.standard ? (
+                <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-emerald-200">
+                  {classes.find((c) => c.id === form.classId)?.name ||
+                    classGroupLabelText(
+                      String(form.standard || ""),
+                      ["11", "12"].includes(String(form.standard || ""))
+                        ? String(form.courseType || "")
+                        : "",
+                    )}
+                </span>
+              ) : null}
+            </div>
           </div>
           <div className="sf-hero__meta">
             <div className="sf-hero__pct">
@@ -995,127 +1095,141 @@ export function StudentForm({
         <div className="sf-card__body">
           {step === 1 && (
             <div className="sf-stack">
-              {/* ── Top: only online fetch sources ── */}
-              <div className="space-y-3">
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">
-                    {t("studentForm.importFetchTitle")}
-                  </h4>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {t("studentForm.importFetchDesc")}
-                  </p>
-                </div>
-
-                <SsgujaratFetch
-                  aadhaarNumber={form.aadhaarNumber || ""}
-                  childUid={form.childUid || ""}
-                  onApply={applySsgujaratData}
-                />
-
-                <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 sm:p-4">
-                  <p className="text-sm font-semibold text-violet-900">
-                    {t("fields.apaarId")}
-                  </p>
-                  <p className="mt-0.5 text-xs text-violet-700">
-                    {t("studentForm.apaarFetchHint")}
-                  </p>
-                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-                    <div className="min-w-0 w-full flex-1">
-                      <Input
-                        label={t("fields.apaarId")}
-                        maxLength={16}
-                        placeholder={t("studentForm.apaarPlaceholder")}
-                        value={form.apaarId || ""}
-                        onChange={(e) => {
-                          setApaarFetchStatus("idle");
-                          setApaarFetchMsg("");
-                          setApaarPreview(null);
-                          update(
-                            "apaarId",
-                            e.target.value
-                              .replace(/[^a-zA-Z0-9]/g, "")
-                              .toUpperCase()
-                              .slice(0, 16),
-                          );
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void fetchByApaarId();
-                          }
-                        }}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      className="h-10 w-full cursor-pointer gap-1.5 bg-violet-700 hover:bg-violet-800 sm:w-auto"
-                      onClick={() => void fetchByApaarId()}
-                      disabled={
-                        apaarFetchStatus === "loading" ||
-                        !String(form.apaarId || "").trim()
-                      }
-                    >
-                      {apaarFetchStatus === "loading" ? (
-                        <Spinner size="sm" />
-                      ) : (
-                        <Search className="h-4 w-4" />
-                      )}
-                      {t("studentForm.apaarFetchBtn")}
-                    </Button>
-                  </div>
-                  {apaarFetchMsg && (
-                    <p
-                      className={`mt-2 text-xs font-medium ${
-                        apaarFetchStatus === "ok" ? "text-emerald-700" : "text-red-600"
-                      }`}
-                    >
-                      {apaarFetchMsg}
+              {/* ── Collapsible online fetch drawer (SSG + APAAR) ── */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen((o) => !o)}
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left hover:bg-slate-100/70 transition"
+                >
+                  <div className="min-w-0">
+                    <h4 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="h-4 w-4 text-teal-600 shrink-0" />
+                      {t("studentForm.importFetchTitle")}
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {t("studentForm.importFetchDesc")}
                     </p>
-                  )}
-                  {apaarPreview && apaarFetchStatus === "ok" && (
-                    <div className="mt-3 space-y-2">
-                      <p className="text-xs font-semibold text-violet-900">
-                        {t("studentForm.apaarLoadedPreview")}
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-500 shrink-0 transition-transform ${importOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {importOpen && (
+                  <div className="space-y-3 border-t border-slate-200/80 bg-white p-3.5">
+                    <SsgujaratFetch
+                      aadhaarNumber={form.aadhaarNumber || ""}
+                      childUid={form.childUid || ""}
+                      onApply={applySsgujaratData}
+                    />
+
+                    <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3 sm:p-4">
+                      <p className="text-sm font-semibold text-violet-900">
+                        {t("fields.apaarId")}
                       </p>
-                      <div className="grid max-h-80 grid-cols-1 gap-x-4 gap-y-1 overflow-y-auto rounded-lg border border-violet-200 bg-white p-3 text-xs sm:grid-cols-2">
-                        {studentFormPreviewRows(apaarPreview, {
-                          name: t("common.name"),
-                          aadhaarName: t("fields.aadhaarName"),
-                          aadhaar: t("fields.aadhaar"),
-                          dob: t("fields.dob"),
-                          gender: t("fields.gender"),
-                          mobile: t("fields.mobile"),
-                          fatherMother: t("ssg.fatherMother"),
-                          category: t("fields.category"),
-                          caste: t("fields.caste"),
-                          religion: t("fields.religion"),
-                          address: t("common.address"),
-                          district: t("common.district"),
-                          pincode: t("fields.currentPincode"),
-                          gr: t("fields.grNumber"),
-                          classLabel: t("fields.class"),
-                          apaar: t("fields.apaarId"),
-                          bank: t("fields.bank"),
-                          account: t("fields.account"),
-                          ifsc: t("fields.ifscCode"),
-                          scholarship: t("common.scholarship"),
-                          childUid: t("fields.childUid"),
-                        }).map(([label, value]) => (
-                          <div
-                            key={label}
-                            className="grid min-w-0 grid-cols-1 gap-0.5 py-1 min-[400px]:grid-cols-[6rem_minmax(0,1fr)]"
-                          >
-                            <span className="text-slate-500">{label}:</span>
-                            <span className="min-w-0 break-words font-medium text-slate-800 [overflow-wrap:anywhere]">
-                              {value}
-                            </span>
-                          </div>
-                        ))}
+                      <p className="mt-0.5 text-xs text-violet-700">
+                        {t("studentForm.apaarFetchHint")}
+                      </p>
+                      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                        <div className="min-w-0 w-full flex-1">
+                          <Input
+                            label={t("fields.apaarId")}
+                            maxLength={16}
+                            placeholder={t("studentForm.apaarPlaceholder")}
+                            value={form.apaarId || ""}
+                            onChange={(e) => {
+                              setApaarFetchStatus("idle");
+                              setApaarFetchMsg("");
+                              setApaarPreview(null);
+                              update(
+                                "apaarId",
+                                e.target.value
+                                  .replace(/[^a-zA-Z0-9]/g, "")
+                                  .toUpperCase()
+                                  .slice(0, 16),
+                              );
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void fetchByApaarId();
+                              }
+                            }}
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          className="h-10 w-full cursor-pointer gap-1.5 bg-violet-700 hover:bg-violet-800 sm:w-auto"
+                          onClick={() => void fetchByApaarId()}
+                          disabled={
+                            apaarFetchStatus === "loading" ||
+                            !String(form.apaarId || "").trim()
+                          }
+                        >
+                          {apaarFetchStatus === "loading" ? (
+                            <Spinner size="sm" />
+                          ) : (
+                            <Search className="h-4 w-4" />
+                          )}
+                          {t("studentForm.apaarFetchBtn")}
+                        </Button>
                       </div>
-                      <p className="text-[11px] text-violet-700">{t("studentForm.apaarLoadedHint")}</p>
+                      {apaarFetchMsg && (
+                        <p
+                          className={`mt-2 text-xs font-medium ${
+                            apaarFetchStatus === "ok" ? "text-emerald-700" : "text-red-600"
+                          }`}
+                        >
+                          {apaarFetchMsg}
+                        </p>
+                      )}
+                      {apaarPreview && apaarFetchStatus === "ok" && (
+                        <div className="mt-3 space-y-2">
+                          <p className="text-xs font-semibold text-violet-900">
+                            {t("studentForm.apaarLoadedPreview")}
+                          </p>
+                          <div className="grid max-h-80 grid-cols-1 gap-x-4 gap-y-1 overflow-y-auto rounded-lg border border-violet-200 bg-white p-3 text-xs sm:grid-cols-2">
+                            {studentFormPreviewRows(apaarPreview, {
+                              name: t("common.name"),
+                              aadhaarName: t("fields.aadhaarName"),
+                              aadhaar: t("fields.aadhaar"),
+                              dob: t("fields.dob"),
+                              gender: t("fields.gender"),
+                              mobile: t("fields.mobile"),
+                              fatherMother: t("ssg.fatherMother"),
+                              category: t("fields.category"),
+                              caste: t("fields.caste"),
+                              religion: t("fields.religion"),
+                              address: t("common.address"),
+                              district: t("common.district"),
+                              pincode: t("fields.currentPincode"),
+                              gr: t("fields.grNumber"),
+                              classLabel: t("fields.class"),
+                              apaar: t("fields.apaarId"),
+                              bank: t("fields.bank"),
+                              account: t("fields.account"),
+                              ifsc: t("fields.ifscCode"),
+                              scholarship: t("common.scholarship"),
+                              childUid: t("fields.childUid"),
+                            }).map(([label, value]) => (
+                              <div
+                                key={label}
+                                className="grid min-w-0 grid-cols-1 gap-0.5 py-1 min-[400px]:grid-cols-[6rem_minmax(0,1fr)]"
+                              >
+                                <span className="text-slate-500">{label}:</span>
+                                <span className="min-w-0 break-words font-medium text-slate-800 [overflow-wrap:anywhere]">
+                                  {value}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          <p className="text-[11px] text-violet-700">{t("studentForm.apaarLoadedHint")}</p>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="sf-block sf-block--plain">
@@ -1174,10 +1288,42 @@ export function StudentForm({
                 required
                 enValue={form.aadhaarName || ""}
                 guValue={form.aadhaarNameGu || ""}
-                onEnChange={(v) => update("aadhaarName", v)}
+                syncFromLatin={aadhaarEnAuto ? false : !aadhaarGuAuto && !guTouched.aadhaarNameGu}
+                onEnChange={(v) => {
+                  setAadhaarEnAuto(false);
+                  update("aadhaarName", v);
+                }}
                 onGuChange={(v) => update("aadhaarNameGu", v)}
                 guTouched={!!guTouched.aadhaarNameGu}
-                onGuTouched={() => markGuTouched("aadhaarNameGu")}
+                onGuTouched={() => {
+                  setAadhaarGuAuto(false);
+                  markGuTouched("aadhaarNameGu");
+                }}
+                headerExtra={
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${
+                        aadhaarEnAuto && aadhaarGuAuto
+                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border border-slate-200"
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      {aadhaarEnAuto && aadhaarGuAuto
+                        ? "પ્રથમ + મધ્યમ + અટક પરથી ઓટો-જોડાયેલ"
+                        : "કસ્ટમ આધાર નામ (Manual)"}
+                    </span>
+                    {(!aadhaarEnAuto || !aadhaarGuAuto) && (
+                      <button
+                        type="button"
+                        onClick={resetAadhaarAutoSync}
+                        className="font-bold text-blue-700 hover:underline"
+                      >
+                        ↺ ફરી નામથી ઓટો-જોડો
+                      </button>
+                    )}
+                  </div>
+                }
               />
               <div>
                 <DateField
@@ -1266,10 +1412,15 @@ export function StudentForm({
                     )
                   }
                 />
-                <p className="sf-hint">{t("studentForm.rationCardHint")}</p>
-                {form.rationCardNumber && !isValidRationCard(form.rationCardNumber) && (
-                  <p className="sf-hint sf-hint--error">{t("studentForm.rationCardHint")}</p>
-                )}
+                <p
+                  className={
+                    form.rationCardNumber && !isValidRationCard(form.rationCardNumber)
+                      ? "sf-hint sf-hint--error"
+                      : "sf-hint"
+                  }
+                >
+                  {t("studentForm.rationCardHint")}
+                </p>
               </div>
               <Input label={t("fields.mobileNumber")} required placeholder="9876543210" maxLength={10} value={form.mobileNumber || ""} onChange={(e) => update("mobileNumber", e.target.value)} />
               <Input label={t("fields.email")} type="email" value={form.email || ""} onChange={(e) => update("email", e.target.value)} />
@@ -1335,9 +1486,6 @@ export function StudentForm({
               <div className="sf-block sf-block--school">
                 <div className="sf-block__head">
                   <h4 className="sf-block__title">{t("studentForm.schoolEnrollment")}</h4>
-                  <p className="sf-hint" style={{ marginTop: "0.25rem" }}>
-                    {t("studentForm.classOptionalHint")}
-                  </p>
                 </div>
                 <div className="sf-span-full" style={{ marginBottom: "0.75rem" }}>
                   <ClassDivisionPicker
@@ -1356,17 +1504,12 @@ export function StudentForm({
                 </div>
                 <div className="sf-grid">
                   <Input label={t("fields.rollNumber")} value={form.rollNumber || ""} onChange={(e) => update("rollNumber", e.target.value)} />
-                  <div>
-                    <Input
-                      label={t("fields.grNumber")}
-                      value={form.grNumber || ""}
-                      disabled={grLocked}
-                      onChange={(e) => update("grNumber", e.target.value)}
-                    />
-                    {grLocked ? (
-                      <p className="sf-hint">{t("studentForm.grEnrollmentLockedHint")}</p>
-                    ) : null}
-                  </div>
+                  <Input
+                    label={t("fields.grNumber")}
+                    value={form.grNumber || ""}
+                    disabled={grLocked}
+                    onChange={(e) => update("grNumber", e.target.value)}
+                  />
                   <DateField
                     label={t("fields.startDate")}
                     value={form.startDate || ""}
@@ -1376,7 +1519,7 @@ export function StudentForm({
                   <Select label={t("fields.bloodGroup")} options={[...BLOOD_GROUPS]} emptyLabel={t("common.select")} value={form.bloodGroup || ""} onChange={(e) => update("bloodGroup", e.target.value || null)} />
                 </div>
                 {grLocked && (
-                  <p className="sf-hint">{t("studentForm.grClassLockedHint")}</p>
+                  <p className="sf-hint">{t("studentForm.grEnrollmentLockedHint")}</p>
                 )}
                 {classes.length === 0 && !deferClassAssignment && (
                   <div className="sf-note sf-note--warn" style={{ marginTop: "0.75rem" }}>
@@ -1392,6 +1535,9 @@ export function StudentForm({
               <div className="sf-block sf-block--family">
                 <div className="sf-block__head">
                   <h4 className="sf-block__title">{t("studentForm.familyDetails")}</h4>
+                  <span className="rounded-full border border-rose-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-rose-800">
+                    {t("studentForm.parentAadhaarHint")}
+                  </span>
                 </div>
                 <div className="sf-grid">
                   <BilingualNameField
@@ -1404,21 +1550,18 @@ export function StudentForm({
                     guTouched={!!guTouched.motherNameGu}
                     onGuTouched={() => markGuTouched("motherNameGu")}
                   />
-                  <div>
-                    <Input
-                      label={t("fields.motherAadhaarNumber")}
-                      placeholder="123456789012"
-                      maxLength={12}
-                      value={form.motherAadhaarNumber || ""}
-                      onChange={(e) =>
-                        update(
-                          "motherAadhaarNumber",
-                          e.target.value.replace(/\D/g, "").slice(0, 12),
-                        )
-                      }
-                    />
-                    <p className="sf-hint">{t("studentForm.parentAadhaarHint")}</p>
-                  </div>
+                  <Input
+                    label={t("fields.motherAadhaarNumber")}
+                    placeholder="123456789012"
+                    maxLength={12}
+                    value={form.motherAadhaarNumber || ""}
+                    onChange={(e) =>
+                      update(
+                        "motherAadhaarNumber",
+                        e.target.value.replace(/\D/g, "").slice(0, 12),
+                      )
+                    }
+                  />
                   <BilingualNameField
                     label={t("fields.fatherName")}
                     required
@@ -1429,21 +1572,18 @@ export function StudentForm({
                     guTouched={!!guTouched.fatherNameGu}
                     onGuTouched={() => markGuTouched("fatherNameGu")}
                   />
-                  <div>
-                    <Input
-                      label={t("fields.fatherAadhaarNumber")}
-                      placeholder="123456789012"
-                      maxLength={12}
-                      value={form.fatherAadhaarNumber || ""}
-                      onChange={(e) =>
-                        update(
-                          "fatherAadhaarNumber",
-                          e.target.value.replace(/\D/g, "").slice(0, 12),
-                        )
-                      }
-                    />
-                    <p className="sf-hint">{t("studentForm.parentAadhaarHint")}</p>
-                  </div>
+                  <Input
+                    label={t("fields.fatherAadhaarNumber")}
+                    placeholder="123456789012"
+                    maxLength={12}
+                    value={form.fatherAadhaarNumber || ""}
+                    onChange={(e) =>
+                      update(
+                        "fatherAadhaarNumber",
+                        e.target.value.replace(/\D/g, "").slice(0, 12),
+                      )
+                    }
+                  />
                   <BilingualNameField
                     label={t("fields.guardianName")}
                     enValue={form.guardianName || ""}
@@ -1530,19 +1670,20 @@ export function StudentForm({
                     <Input
                       label={t("fields.currentPincode")}
                       required
+                      placeholder="394101"
                       maxLength={6}
                       value={form.currentPincode || ""}
                       onChange={(e) => update("currentPincode", e.target.value.replace(/\D/g, "").slice(0, 6))}
                     />
-                    <p className="sf-hint">
-                      {pincodeStatus === "loading"
-                        ? t("studentForm.pincodeLookup")
-                        : pincodeStatus === "ok"
-                          ? t("studentForm.pincodeFilled")
-                          : pincodeStatus === "error"
-                            ? t("studentForm.pincodeFailed")
-                            : "Enter 6-digit pincode"}
-                    </p>
+                    {pincodeStatus !== "idle" && (
+                      <p className="sf-hint">
+                        {pincodeStatus === "loading"
+                          ? t("studentForm.pincodeLookup")
+                          : pincodeStatus === "ok"
+                            ? t("studentForm.pincodeFilled")
+                            : t("studentForm.pincodeFailed")}
+                      </p>
+                    )}
                   </div>
                   <Select label={t("fields.currentDistrict")} required options={GUJARAT_DISTRICTS} value={form.currentDistrict || ""} onChange={(e) => update("currentDistrict", e.target.value)} />
                   <Input label={t("fields.currentCity")} required value={form.currentCity || ""} onChange={(e) => update("currentCity", e.target.value)} />
@@ -1571,19 +1712,20 @@ export function StudentForm({
                     <Input
                       label={t("fields.permanentPincode")}
                       required
+                      placeholder="394101"
                       maxLength={6}
                       value={form.permanentPincode || ""}
                       onChange={(e) => update("permanentPincode", e.target.value.replace(/\D/g, "").slice(0, 6))}
                     />
-                    <p className="sf-hint">
-                      {permPincodeStatus === "loading"
-                        ? t("studentForm.pincodeLookup")
-                        : permPincodeStatus === "ok"
-                          ? t("studentForm.pincodeFilled")
-                          : permPincodeStatus === "error"
-                            ? t("studentForm.pincodeFailed")
-                            : "Enter 6-digit pincode"}
-                    </p>
+                    {permPincodeStatus !== "idle" && (
+                      <p className="sf-hint">
+                        {permPincodeStatus === "loading"
+                          ? t("studentForm.pincodeLookup")
+                          : permPincodeStatus === "ok"
+                            ? t("studentForm.pincodeFilled")
+                            : t("studentForm.pincodeFailed")}
+                      </p>
+                    )}
                   </div>
                   <Select label={t("fields.permanentDistrict")} required options={GUJARAT_DISTRICTS} value={form.permanentDistrict || ""} onChange={(e) => update("permanentDistrict", e.target.value)} />
                   <Input label={t("fields.permanentCity")} required value={form.permanentCity || ""} onChange={(e) => update("permanentCity", e.target.value)} />
@@ -1719,6 +1861,9 @@ export function StudentForm({
             <div className="sf-block sf-block--bank">
               <div className="sf-block__head">
                 <h4 className="sf-block__title">{t("studentForm.bankSection")}</h4>
+                <span className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                  {t("studentForm.bankFromIfsc")}
+                </span>
               </div>
               <div className="sf-grid">
               <div className="sf-span-full">
@@ -1741,14 +1886,14 @@ export function StudentForm({
                 </p>
               </div>
               <Input
-                label={`${t("fields.bankName")} (${t("studentForm.bankFromIfsc")})`}
+                label={t("fields.bankName")}
                 required
                 placeholder="State Bank of India"
                 value={form.bankName || ""}
                 onChange={(e) => update("bankName", e.target.value)}
               />
               <Input
-                label={`${t("fields.branchName")} (${t("studentForm.bankFromIfsc")})`}
+                label={t("fields.branchName")}
                 required
                 value={form.branchName || ""}
                 onChange={(e) => update("branchName", e.target.value)}
@@ -1944,21 +2089,39 @@ export function StudentForm({
               <ChevronLeft className="h-4 w-4" /> {t("common.previous")}
             </Button>
 
-            {step < 5 ? (
-              <Button type="button" onClick={() => setStep((s) => Math.min(6, s + 1))}>
-                {t("common.next")} <ChevronRight className="h-4 w-4" />
-              </Button>
-            ) : step === 5 ? (
-              <Button type="button" variant="success" onClick={handleSaveAndContinue} disabled={loading}>
-                <Save className="h-4 w-4" />
-                {loading ? t("common.saving") : t("studentForm.saveAndDocuments")}
-              </Button>
-            ) : (
-              <Button type="button" variant="success" onClick={() => onFinish?.()} disabled={loading}>
-                <CheckCircle className="h-4 w-4" />
-                {t("studentForm.finish")}
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {step < 5 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => {
+                    void handleSubmit().then((id) => {
+                      if (id) toast.success("માહિતી ડ્રાફ્ટ તરીકે સેવ થઈ ગઈ");
+                    });
+                  }}
+                >
+                  <Save className="h-4 w-4 text-teal-700" />
+                  <span className="hidden sm:inline">સાચવો</span>
+                </Button>
+              )}
+
+              {step < 5 ? (
+                <Button type="button" onClick={() => setStep((s) => Math.min(6, s + 1))}>
+                  {t("common.next")} <ChevronRight className="h-4 w-4" />
+                </Button>
+              ) : step === 5 ? (
+                <Button type="button" variant="success" onClick={handleSaveAndContinue} disabled={loading}>
+                  <Save className="h-4 w-4" />
+                  {loading ? t("common.saving") : t("studentForm.saveAndDocuments")}
+                </Button>
+              ) : (
+                <Button type="button" variant="success" onClick={() => onFinish?.()} disabled={loading}>
+                  <CheckCircle className="h-4 w-4" />
+                  {t("studentForm.finish")}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>

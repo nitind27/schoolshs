@@ -5,7 +5,12 @@ import { prisma } from "@/lib/db";
 import { CATEGORIES } from "@/lib/constants";
 import { studentFullNameEn, studentFullNameGu } from "@/lib/student-names";
 import { ensureClassExam } from "@/lib/class-subjects";
-import { buildStudentTermRows, parseExamTermMeta, type ExamTermDef } from "@/lib/results/exam-terms";
+import {
+  buildStudentTermRows,
+  parseExamTermMeta,
+  resolveTermPassMarks,
+  type ExamTermDef,
+} from "@/lib/results/exam-terms";
 import { compareRollNumbers } from "@/lib/attendance";
 import {
   emptyCategoryBucket,
@@ -93,6 +98,7 @@ export type ExamTermStats = {
     createdByName: string | null;
     createdAt: string | null;
     totalMax: number;
+    passMarks: number;
   };
   counts: {
     total: number;
@@ -208,7 +214,11 @@ export async function buildClassExamStats(options: {
     for (const row of rows) {
       const student = schoolClass.students.find((item) => item.id === row.studentId);
       if (!student) continue;
-      const summary: TermResultSummary = summarizeTermMarks(row.subjectMarks, rules);
+      const summary: TermResultSummary = summarizeTermMarks(
+        row.subjectMarks,
+        rules,
+        term.passMarks,
+      );
       const category = normalizeResultCategory(student.category);
       const gender = student.gender || null;
       const genderKey = String(gender || "").toLowerCase();
@@ -260,6 +270,7 @@ export async function buildClassExamStats(options: {
         published: term.published,
         examDate: term.examDate,
         totalMax: term.totalMax,
+        passMarks: resolveTermPassMarks(term, rules),
         ...termCreator(term),
       },
       counts,

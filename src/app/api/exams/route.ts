@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireSchoolAuth, AuthError } from "@/lib/auth";
-import { ensureClassExam, ensureComputerSubjectNumeric } from "@/lib/class-subjects";
+import {
+  ensureClassExam,
+  ensureComputerSubjectNumeric,
+  getClassMarksSheetConfig,
+  syncExamSubjects,
+} from "@/lib/class-subjects";
 import {
   componentTerms,
   finalTerm,
@@ -9,6 +14,9 @@ import {
   mergeExamTermIntoMeta,
   metaFromTemplateTerms,
   parseExamTermMeta,
+  resolveExamPassingMarks,
+  resolveExamSubjectMaxMarks,
+  resolveTermPassMarks,
   serializeExamTermMeta,
   totalTermMaxFromMeta,
   type ExamTermDef,
@@ -110,6 +118,8 @@ export async function GET(request: NextRequest) {
           totalMax: t.totalMax,
           maxMarks: t.maxMarks,
           internalMax: t.internalMax,
+          marksDisplay: t.marksDisplay,
+          passMarks: resolveTermPassMarks(t),
           role: t.role,
           subjectScope: t.subjectScope === "computer" ? "computer" : "all",
           createdById: t.createdById ?? null,
@@ -134,6 +144,8 @@ export async function GET(request: NextRequest) {
           totalMax: term.totalMax,
           maxMarks: term.maxMarks,
           internalMax: term.internalMax ?? 0,
+          marksDisplay: term.marksDisplay,
+          passMarks: resolveTermPassMarks(term),
           role: term.role,
           subjectScope: term.subjectScope === "computer" ? "computer" : "all",
         }))
@@ -255,9 +267,26 @@ export async function PUT(request: NextRequest) {
         midExamCount: nextTerms.filter((t) => t.role === "component").length,
       };
 
+      const sheetCfg = await getClassMarksSheetConfig(
+        schoolClass.id,
+        schoolClass.standard,
+        schoolClass.stream,
+        session.schoolId,
+      );
+      const nextNumericMax = resolveExamSubjectMaxMarks(next);
+      await syncExamSubjects(exam.id, sheetCfg.subjects, nextNumericMax);
+
       await prisma.exam.update({
         where: { id: exam.id },
-        data: { termMeta: serializeExamTermMeta(next) },
+        data: {
+          termMeta: serializeExamTermMeta(next),
+          passingMarks: resolveExamPassingMarks(next),
+          maxMarks: sheetCfg.subjects.reduce(
+            (sum, s) =>
+              sum + (s.type === "grade" ? 0 : s.maxMarks ?? nextNumericMax),
+            0,
+          ),
+        },
       });
       applied++;
     }
@@ -330,6 +359,10 @@ async function applySingleExam(
     internalMax,
     totalMax: Math.max(0, Number(examTerm.totalMax) || 0),
     marksDisplay: marksDisplayRaw ?? (internalMax > 0 ? "split" : "paper"),
+    passMarks:
+      examTerm.passMarks != null && Number.isFinite(Number(examTerm.passMarks))
+        ? Math.max(0, Number(examTerm.passMarks))
+        : undefined,
     computerOutOf: computerOutOf || undefined,
     role: examTerm.role === "final" ? "final" : "component",
     subjectScope: examTerm.subjectScope === "computer" ? "computer" : "all",
@@ -413,9 +446,48 @@ async function applySingleExam(
     const startFresh = !existing;
     const next = mergeExamTermIntoMeta(prev, normalized, { startFresh, createdBy });
 
+    const sheetCfg = await getClassMarksSheetConfig(
+      schoolClass.id,
+      schoolClass.standard,
+      schoolClass.stream,
+      schoolId,
+    );
+    const finTerm = next.terms.find((t) => t.role === "final");
+    const hasFinalScores = finTerm
+      ? (await prisma.examResult.findMany({
+          where: { examId: exam.id },
+          select: { remarks: true },
+        })).some((r) => {
+          if (!r.remarks) return false;
+          try {
+            const p = JSON.parse(r.remarks) as { scores?: Record<string, unknown> };
+            return p.scores?.[finTerm.key] != null || p.scores?.annual != null;
+          } catch {
+            return false;
+          }
+        })
+      : false;
+    const nextNumericMax =
+      normalized.role === "final" || !hasFinalScores
+        ? normalized.totalMax || resolveExamSubjectMaxMarks(next)
+        : resolveExamSubjectMaxMarks(next);
+    const nextPassingMarks =
+      normalized.role === "final" || !hasFinalScores
+        ? normalized.passMarks ?? resolveExamPassingMarks(next)
+        : resolveExamPassingMarks(next);
+    await syncExamSubjects(exam.id, sheetCfg.subjects, nextNumericMax);
+
     await prisma.exam.update({
       where: { id: exam.id },
-      data: { termMeta: serializeExamTermMeta(next) },
+      data: {
+        termMeta: serializeExamTermMeta(next),
+        passingMarks: nextPassingMarks,
+        maxMarks: sheetCfg.subjects.reduce(
+          (sum, s) =>
+            sum + (s.type === "grade" ? 0 : s.maxMarks ?? nextNumericMax),
+          0,
+        ),
+      },
     });
     applied++;
   }

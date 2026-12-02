@@ -7,6 +7,7 @@ import {
   type MarksSheetSubjectDef,
   type MarksSheetTermData,
 } from "@/lib/results/marks-sheet-config";
+import { requiredMarksForTotal, type ExamRules } from "@/lib/results/exam-rules";
 
 /** Any unique term id — mid1/mid2/final or custom_* */
 export type ExamTermKey = string;
@@ -39,6 +40,8 @@ export interface ExamTermDef {
   internalMax?: number;
   /** How paper/internal show on marks entry and result print */
   marksDisplay?: MarksDisplayMode;
+  /** Minimum marks needed to pass this exam out of entry max (e.g. 17/50, 26/80, 33/100). */
+  passMarks?: number;
   /**
    * If > 0, this exam ALSO includes Computer with this separate out-of
    * (e.g. subjects /100, Computer /50 on the same Exam 1).
@@ -99,6 +102,24 @@ export function termEntryMax(
     );
   }
   return Math.max(0, Number(term.maxMarks) || 0);
+}
+
+export function normalizePassMarks(raw: unknown, outOf: number): number | undefined {
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  const rounded = Math.round(n * 10) / 10;
+  return outOf > 0 ? Math.min(outOf, rounded) : rounded;
+}
+
+export function resolveTermPassMarks(
+  term: Pick<ExamTermDef, "passMarks" | "marksDisplay" | "internalMax" | "totalMax" | "maxMarks">,
+  rules?: ExamRules,
+): number {
+  const outOf = termEntryMax(term);
+  const explicit = normalizePassMarks(term.passMarks, outOf);
+  if (explicit != null) return explicit;
+  return requiredMarksForTotal(outOf, rules);
 }
 
 export interface ExamTermMeta {
@@ -173,6 +194,7 @@ export function createComponentTerm(opts: {
   internalMax?: number;
   totalMax?: number;
   marksDisplay?: MarksDisplayMode;
+  passMarks?: number;
   computerOutOf?: number;
   existingKeys?: string[];
   subjectScope?: ExamSubjectScope;
@@ -181,16 +203,21 @@ export function createComponentTerm(opts: {
   const key = opts.key || makeTermKey(opts.labelEn, existing);
   const fieldKey = LEGACY_FIELD[key] || key;
   const internalMax = opts.internalMax ?? 0;
+  const maxMarks = opts.maxMarks ?? 50;
+  const totalMax = opts.totalMax ?? maxMarks + internalMax;
+  const marksDisplay = normalizeMarksDisplay(opts.marksDisplay, internalMax);
+  const outOf = marksDisplay === "total" ? totalMax : maxMarks;
   return withStatus({
     key,
     labelEn: opts.labelEn,
     labelGu: opts.labelGu || opts.labelEn,
     fieldKey,
     role: "component",
-    maxMarks: opts.maxMarks ?? 50,
+    maxMarks,
     internalMax,
-    totalMax: opts.totalMax ?? (opts.maxMarks ?? 50) + internalMax,
-    marksDisplay: normalizeMarksDisplay(opts.marksDisplay, internalMax),
+    totalMax,
+    marksDisplay,
+    passMarks: normalizePassMarks(opts.passMarks, outOf),
     computerOutOf: Math.max(0, Number(opts.computerOutOf) || 0) || undefined,
     subjectScope: opts.subjectScope === "computer" ? "computer" : "all",
   });
@@ -201,12 +228,16 @@ export function createFinalTerm(opts?: {
   internalMax?: number;
   totalMax?: number;
   marksDisplay?: MarksDisplayMode;
+  passMarks?: number;
   computerOutOf?: number;
   labelEn?: string;
   labelGu?: string;
 }): ExamTermDef {
   const maxMarks = opts?.maxMarks ?? 80;
   const internalMax = opts?.internalMax ?? 0;
+  const totalMax = opts?.totalMax ?? maxMarks + internalMax;
+  const marksDisplay = normalizeMarksDisplay(opts?.marksDisplay, internalMax);
+  const outOf = marksDisplay === "total" ? totalMax : maxMarks;
   return withStatus({
     key: "final",
     labelEn: opts?.labelEn || "Final Exam",
@@ -215,8 +246,9 @@ export function createFinalTerm(opts?: {
     role: "final",
     maxMarks,
     internalMax,
-    totalMax: opts?.totalMax ?? maxMarks + internalMax,
-    marksDisplay: normalizeMarksDisplay(opts?.marksDisplay, internalMax),
+    totalMax,
+    marksDisplay,
+    passMarks: normalizePassMarks(opts?.passMarks, outOf),
     computerOutOf: Math.max(0, Number(opts?.computerOutOf) || 0) || undefined,
   });
 }
@@ -253,15 +285,28 @@ export function upperPrimaryResultTermMeta(): ExamTermMeta {
 }
 
 /**
- * Fold legacy paper + internal into one mark when the term is no longer split
- * (e.g. old 80+20 rows after switching to paper /100). Both empty → null.
+ * Display-only fold (no DB write).
+ * - No paper & no internal → blank
+ * - Paper marks exist → paper + (internal if entered, else 0)
+ * - Internal only (no paper yet) → show internal
+ * Used for legacy 80+20 and any split term on result print.
  */
 export function combineStoredTermMarks(
-  paper: number | null | undefined,
+    paper: number | null | undefined,
   internal: number | null | undefined,
 ): number | null {
-  if (paper == null && internal == null) return null;
-  return Number(paper || 0) + Number(internal || 0);
+  const p =
+    paper == null || !Number.isFinite(Number(paper))
+      ? null
+      : Number(paper);
+  const i =
+    internal == null || !Number.isFinite(Number(internal))
+      ? null
+      : Number(internal);
+  if (p == null && i == null) return null;
+  // Marks entered → manage internal on top of paper
+  if (p != null) return p + (i ?? 0);
+  return i;
 }
 
 function sameSplit(term: ExamTermDef, maxMarks: number, internalMax: number) {
@@ -427,20 +472,24 @@ export function parseExamTermMeta(raw?: string | null): ExamTermMeta {
           const role: ExamTermRole =
             t.role === "final" || t.key === "final" ? "final" : "component";
           const internalMax = Math.max(0, Number(t.internalMax) || 0);
+          const maxMarks = Math.max(0, Number(t.maxMarks) || 0);
+          const totalMax = Math.max(
+            0,
+            Number(t.totalMax) || maxMarks + internalMax,
+          );
+          const marksDisplay = normalizeMarksDisplay(t.marksDisplay, internalMax);
+          const outOf = marksDisplay === "total" ? totalMax : maxMarks;
           return withStatus({
             key: String(t.key),
             labelEn: t.labelEn || String(t.key),
             labelGu: t.labelGu || t.labelEn || String(t.key),
             fieldKey: t.fieldKey || LEGACY_FIELD[t.key] || String(t.key),
             role,
-            maxMarks: Math.max(0, Number(t.maxMarks) || 0),
+            maxMarks,
             internalMax,
-            totalMax: Math.max(
-              0,
-              Number(t.totalMax) ||
-                (Number(t.maxMarks) || 0) + internalMax,
-            ),
-            marksDisplay: normalizeMarksDisplay(t.marksDisplay, internalMax),
+            totalMax,
+            marksDisplay,
+            passMarks: normalizePassMarks(t.passMarks, outOf),
             computerOutOf: Math.max(0, Number(t.computerOutOf) || 0) || undefined,
             subjectScope:
               role === "final" || t.subjectScope !== "computer" ? "all" : "computer",
@@ -557,6 +606,43 @@ export function hasAnyComputerMarks(meta: ExamTermMeta): boolean {
     hasComputerExams(meta) ||
     meta.terms.some((term) => termIncludesComputer(term))
   );
+}
+
+export function resolveExamSubjectMaxMarks(
+  meta: ExamTermMeta,
+  code?: string | null,
+  name?: string | null,
+  fallback = 100,
+): number {
+  const computer = isComputerSubject(code, name);
+  if (computer && hasComputerExams(meta)) {
+    const compTotal = computerTermMaxFromMeta(meta);
+    if (compTotal > 0) return compTotal;
+  }
+  const generals = generalTerms(meta);
+  const fin = generals.find((t) => t.role === "final");
+  if (computer && fin && termComputerOutOf(fin) > 0) {
+    return termComputerOutOf(fin);
+  }
+  const active = fin || generals[0] || meta.terms[0];
+  if (!active) return fallback;
+  const outOf =
+    Math.max(
+      0,
+      Number(active.totalMax) ||
+        (Number(active.maxMarks) || 0) + (Number(active.internalMax) || 0),
+    ) || 0;
+  return outOf > 0 ? outOf : fallback;
+}
+
+export function resolveExamPassingMarks(
+  meta: ExamTermMeta,
+  rules?: ExamRules,
+): number {
+  const generals = generalTerms(meta);
+  const active = generals.find((t) => t.role === "final") || generals[0] || meta.terms[0];
+  if (!active) return requiredMarksForTotal(100, rules);
+  return resolveTermPassMarks(active, rules);
 }
 
 export function termAllowsSubject(
@@ -738,12 +824,92 @@ export function isReplaceableSongadhHsMeta(meta: ExamTermMeta): boolean {
   return matchesStock(1) || matchesStock(2);
 }
 
+/** Standard 9 default: 50 marks per exam, 17 required to pass. */
+export function secondaryStd9TermMeta(): ExamTermMeta {
+  return {
+    version: 2,
+    terms: [
+      createComponentTerm({
+        key: "mid1",
+        labelEn: "First Exam",
+        labelGu: "પ્રથમ પરીક્ષા",
+        maxMarks: 50,
+        internalMax: 0,
+        totalMax: 50,
+        marksDisplay: "paper",
+        passMarks: 17,
+      }),
+      createComponentTerm({
+        key: "mid2",
+        labelEn: "Second Exam",
+        labelGu: "દ્વિતીય પરીક્ષા",
+        maxMarks: 50,
+        internalMax: 0,
+        totalMax: 50,
+        marksDisplay: "paper",
+        passMarks: 17,
+      }),
+      createFinalTerm({
+        labelEn: "Annual Exam",
+        labelGu: "વાર્ષિક પરીક્ષા",
+        maxMarks: 50,
+        internalMax: 0,
+        totalMax: 50,
+        marksDisplay: "paper",
+        passMarks: 17,
+      }),
+    ],
+    midExamCount: 2,
+  };
+}
+
+/** Standard 10 default: 80 marks per exam, 26 required to pass. */
+export function secondaryStd10TermMeta(): ExamTermMeta {
+  return {
+    version: 2,
+    terms: [
+      createComponentTerm({
+        key: "mid1",
+        labelEn: "First Exam",
+        labelGu: "પ્રથમ પરીક્ષા",
+        maxMarks: 80,
+        internalMax: 0,
+        totalMax: 80,
+        marksDisplay: "paper",
+        passMarks: 26,
+      }),
+      createComponentTerm({
+        key: "mid2",
+        labelEn: "Second Exam",
+        labelGu: "દ્વિતીય પરીક્ષા",
+        maxMarks: 80,
+        internalMax: 0,
+        totalMax: 80,
+        marksDisplay: "paper",
+        passMarks: 26,
+      }),
+      createFinalTerm({
+        labelEn: "Annual Exam",
+        labelGu: "વાર્ષિક પરીક્ષા",
+        maxMarks: 80,
+        internalMax: 0,
+        totalMax: 80,
+        marksDisplay: "paper",
+        passMarks: 26,
+      }),
+    ],
+    midExamCount: 2,
+  };
+}
+
 const SONGADH_HS_ROW_LABELS = ["પ્રથમ", "દ્વિતીય", "તૃતીય"] as const;
+const SONGADH_STD12_ROW_LABELS = ["પ્રથમ પરીક્ષા", "દ્વિતીય પરીક્ષા"] as const;
 
 /**
  * School 24261004405 · Std 11–12:
- * Physical marksheet layout — subjects as columns; rows
- * પ્રથમ / દ્વિતીય / આંતરિક / વાર્ષિક / કુલ / રૂપાંતરણ / સિધ્ધિ / વિશિષ્ટ / કૃપા / મેળવેલ.
+ * Physical marksheet layout:
+ * - Std 11: પ્રથમ / દ્વિતીય / આંતરિક / વાર્ષિક / કુલ / રૂપાંતરણ / સિધ્ધિ / વિશિષ્ટ / કૃપા / મેળવેલ.
+ * - Std 12: પ્રથમ પરીક્ષા / દ્વિતીય પરીક્ષા only.
  */
 export function filterMarksSheetExamRowsForSchool(
   config: MarksSheetConfig,
@@ -771,11 +937,15 @@ export function filterMarksSheetExamRowsForSchool(
     .map((row, index) => {
       const classicKind =
         index === 0 ? "first" : index === 1 ? "second" : index === 2 ? "third" : "term";
+      const labelSource =
+        std === "12"
+          ? SONGADH_STD12_ROW_LABELS[index]
+          : SONGADH_HS_ROW_LABELS[index];
       return {
         ...row,
         kind: classicKind as MarksSheetExamRowDef["kind"],
         label:
-          SONGADH_HS_ROW_LABELS[index] ||
+          labelSource ||
           String(row.label || "")
             .replace(/\s*—\s*પેપર\s*$/u, "")
             .trim() ||
@@ -783,6 +953,41 @@ export function filterMarksSheetExamRowsForSchool(
         scoreType: "paper" as const,
       };
     });
+
+  if (std === "12") {
+    const std12Rows: MarksSheetExamRowDef[] = [];
+    const firstRow: MarksSheetExamRowDef = componentPapers[0] || {
+      key: "mid1",
+      label: "પ્રથમ પરીક્ષા",
+      maxMarks: 50,
+      kind: "first",
+      termKey: "mid1",
+      scoreType: "paper",
+    };
+    const secondRow: MarksSheetExamRowDef = componentPapers[1] || {
+      key: "mid2",
+      label: "દ્વિતીય પરીક્ષા",
+      maxMarks: 50,
+      kind: "second",
+      termKey: "mid2",
+      scoreType: "paper",
+    };
+    std12Rows.push(
+      { ...firstRow, label: "પ્રથમ પરીક્ષા", kind: "first", scoreType: "paper" },
+      { ...secondRow, label: "દ્વિતીય પરીક્ષા", kind: "second", scoreType: "paper" },
+    );
+    const std12Max = std12Rows.reduce(
+      (sum, row) => sum + (Number(row.maxMarks) || 0),
+      0,
+    );
+    return {
+      ...config,
+      examRows: [maxRow, ...std12Rows],
+      totalTermMax: std12Max > 0 ? std12Max : 100,
+      convertedMax: 100,
+      achievementMax: 0,
+    };
+  }
 
   const annualPaper = config.examRows.find(
     (row) => row.kind === "annual" && row.scoreType !== "internal",
@@ -1080,9 +1285,27 @@ export function readTermInternalScore(
   term: ExamTermDef,
   termData: MarksSheetTermData,
 ): number | null {
-  const dynamic = termData.internalScores?.[term.key];
-  if (dynamic != null) return Number(dynamic);
-  if (term.role === "final") return termData.internal ?? null;
+  const map = termData.internalScores || {};
+  const direct =
+    map[term.key] ??
+    (term.fieldKey ? map[term.fieldKey] : undefined);
+  if (direct != null && direct !== undefined) return Number(direct);
+
+  // Final / annual: legacy single internal field
+  if (term.role === "final" || term.fieldKey === "annual") {
+    return termData.internal != null ? Number(termData.internal) : null;
+  }
+
+  // Component terms: legacy alias keys only (read path — no DB write)
+  if (term.key === "mid1" || term.fieldKey === "first") {
+    if (map.first != null) return Number(map.first);
+    if (map.mid1 != null) return Number(map.mid1);
+  }
+  if (term.key === "mid2" || term.fieldKey === "second") {
+    if (map.second != null) return Number(map.second);
+    if (map.mid2 != null) return Number(map.mid2);
+  }
+
   return null;
 }
 
@@ -1436,6 +1659,7 @@ export function metaFromTemplateTerms(
     role?: ExamTermRole;
     internalMax?: number;
     marksDisplay?: MarksDisplayMode;
+    passMarks?: number;
     computerOutOf?: number;
     examDate?: string | null;
     subjectScope?: ExamSubjectScope;
@@ -1448,6 +1672,9 @@ export function metaFromTemplateTerms(
     if (item.role === "final" || item.key === "final") {
       const maxMarks = item.maxMarks;
       const internalMax = item.internalMax ?? 0;
+      const totalMax = item.totalMax ?? maxMarks + internalMax;
+      const marksDisplay = normalizeMarksDisplay(item.marksDisplay, internalMax);
+      const outOf = marksDisplay === "total" ? totalMax : maxMarks;
       final = withStatus({
         key: "final",
         labelEn: item.labelEn,
@@ -1456,8 +1683,9 @@ export function metaFromTemplateTerms(
         role: "final",
         maxMarks,
         internalMax,
-        totalMax: item.totalMax ?? maxMarks + internalMax,
-        marksDisplay: normalizeMarksDisplay(item.marksDisplay, internalMax),
+        totalMax,
+        marksDisplay,
+        passMarks: normalizePassMarks(item.passMarks, outOf),
         computerOutOf: Math.max(0, Number(item.computerOutOf) || 0) || undefined,
         subjectScope: "all",
       });
@@ -1472,6 +1700,7 @@ export function metaFromTemplateTerms(
       internalMax: item.internalMax,
       totalMax: item.totalMax,
       marksDisplay: item.marksDisplay,
+      passMarks: item.passMarks,
       computerOutOf: item.computerOutOf,
       existingKeys: components.map((c) => c.key),
       subjectScope: item.subjectScope === "computer" ? "computer" : "all",
@@ -1520,6 +1749,7 @@ export type ExamTermTemplateInput = {
   role?: ExamTermRole;
   internalMax?: number;
   marksDisplay?: MarksDisplayMode;
+  passMarks?: number;
   computerOutOf?: number;
   examDate?: string | null;
   subjectScope?: ExamSubjectScope;
@@ -1547,6 +1777,12 @@ export function mergeExamTermIntoMeta(
     item.marksDisplay ?? older?.marksDisplay,
     internalMax,
   );
+  const totalMax = item.totalMax ?? item.maxMarks + internalMax;
+  const outOf = marksDisplay === "total" ? totalMax : item.maxMarks;
+  const passMarks =
+    item.passMarks !== undefined
+      ? normalizePassMarks(item.passMarks, outOf)
+      : normalizePassMarks(older?.passMarks, outOf);
 
   const computerOutOf =
     item.computerOutOf !== undefined
@@ -1562,8 +1798,9 @@ export function mergeExamTermIntoMeta(
         role: "final",
         maxMarks: item.maxMarks,
         internalMax,
-        totalMax: item.totalMax ?? item.maxMarks + internalMax,
+        totalMax,
         marksDisplay,
+        passMarks,
         computerOutOf,
         subjectScope: "all",
         published: older?.published ?? false,
@@ -1579,6 +1816,7 @@ export function mergeExamTermIntoMeta(
         internalMax: item.internalMax,
         totalMax: item.totalMax,
         marksDisplay,
+        passMarks,
         computerOutOf,
         existingKeys: baseTerms.map((term) => term.key),
         subjectScope: item.subjectScope === "computer" ? "computer" : "all",

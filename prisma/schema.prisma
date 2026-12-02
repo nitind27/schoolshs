@@ -71,6 +71,7 @@ model School {
   galleryEvents          GalleryEvent[]
   helpConversations      HelpConversation[]
   changeLogs             ChangeLog[]
+  lcDrafts               StudentLcDraft[]
 
   @@index([isActive])
   @@index([district])
@@ -1059,6 +1060,7 @@ model Student {
   attendanceMonths       StudentAttendanceMonth[]
   generalRegisterEntries GeneralRegisterEntry[]
   activityParticipants   ActivityParticipant[]
+  lcDraft                StudentLcDraft?
 
   @@unique([schoolId, aadhaarNumber])
   @@index([schoolId])
@@ -1110,6 +1112,26 @@ model GeneralRegisterEntry {
   @@index([schoolId, academicYear])
   @@index([studentId])
   @@map("generalregisterentry")
+}
+
+/**
+ * Auto-saved per-student Leaving Certificate edits (print text + extra fields + direct LC edits).
+ */
+model StudentLcDraft {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  schoolId   String
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  studentId  String   @unique
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  extraJson  Json?
+  printJson  Json?
+  fieldsJson Json?
+
+  @@unique([schoolId, studentId])
+  @@index([schoolId])
+  @@map("studentlcdraft")
 }
 
 model TimetableEntry {

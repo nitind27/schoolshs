@@ -15,6 +15,7 @@ import { TablePagination } from "@/components/ui/table-pagination";
 import { PAGE_SIZE, paginateSlice } from "@/lib/pagination";
 import { useSchoolFeatures } from "@/components/school/use-school-features";
 import { shouldUsePrimaryExamReport } from "@/lib/results/songadh-exam-report";
+import { ReleaseResultLinkButton } from "@/components/results/release-result-link-button";
 import { compareRollNumbers } from "@/lib/attendance";
 import { studentFullNameGu } from "@/lib/student-names";
 
@@ -269,6 +270,16 @@ export default function ResultsClassPage() {
                   </Button>
                 </Link>
               )}
+              <ReleaseResultLinkButton
+                examId={exam.id}
+                classId={classId}
+                standard={cls.standard}
+                terms={termStats.map((t) => ({
+                  key: t.key,
+                  labelGu: t.labelGu,
+                  labelEn: t.labelEn,
+                }))}
+              />
             </>
           )}
           {exam && !stats.published && (

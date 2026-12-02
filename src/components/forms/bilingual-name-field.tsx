@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { GujaratiImeInput } from "@/components/forms/gujarati-ime-input";
 import { useT } from "@/i18n/locale-provider";
@@ -15,6 +15,8 @@ type BilingualNameFieldProps = {
   onGuTouched: () => void;
   required?: boolean;
   enPlaceholder?: string;
+  syncFromLatin?: boolean;
+  headerExtra?: ReactNode;
 };
 
 export function BilingualNameField({
@@ -27,6 +29,8 @@ export function BilingualNameField({
   onGuTouched,
   required,
   enPlaceholder,
+  syncFromLatin,
+  headerExtra,
 }: BilingualNameFieldProps) {
   const t = useT();
   const enId = useId();
@@ -42,27 +46,32 @@ export function BilingualNameField({
   };
 
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50/80 to-white p-3 shadow-sm [&>*]:min-w-0 sm:grid-cols-2">
-      <Input
-        id={enId}
-        label={`${label} (${t("fields.nameEnglish")})`}
-        required={required}
-        value={enValue}
-        placeholder={enPlaceholder || t("fields.nameEnglishHint")}
-        onChange={(e) => handleEnChange(e.target.value)}
-        className="font-sans"
-        autoComplete="off"
-      />
-      <GujaratiImeInput
-        id={guId}
-        label={`${label} (${t("fields.nameGujarati")})`}
-        required={required}
-        value={guValue}
-        latinSource={enValue}
-        syncFromLatin={!guTouched}
-        onChange={handleGuChange}
-        onManualGuEdit={onGuTouched}
-      />
+    <div className="min-w-0 rounded-xl border border-slate-200/90 bg-gradient-to-br from-slate-50/75 to-white p-3 shadow-2xs transition-colors hover:border-teal-300/80 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {headerExtra ?? <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">EN · ગુજરાતી</span>}
+      </div>
+      <div className="grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2">
+        <Input
+          id={enId}
+          label={`${label} (${t("fields.nameEnglish")})`}
+          required={required}
+          value={enValue}
+          placeholder={enPlaceholder || t("fields.nameEnglishHint")}
+          onChange={(e) => handleEnChange(e.target.value)}
+          className="font-sans"
+          autoComplete="off"
+        />
+        <GujaratiImeInput
+          id={guId}
+          label={`${label} (${t("fields.nameGujarati")})`}
+          required={required}
+          value={guValue}
+          latinSource={enValue}
+          syncFromLatin={syncFromLatin ?? !guTouched}
+          onChange={handleGuChange}
+          onManualGuEdit={onGuTouched}
+        />
+      </div>
     </div>
   );
 }

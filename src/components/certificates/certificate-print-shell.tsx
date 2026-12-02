@@ -175,12 +175,15 @@ export function CertificatePrintShell({
             page-break-after: avoid !important;
           }
           .print-area:has(.lc-up-sheet) {
+            page: lc-up-a4;
             width: 200mm !important;
             height: 285mm !important;
             max-height: 285mm !important;
             overflow: hidden !important;
             page-break-inside: avoid !important;
             page-break-after: avoid !important;
+            break-inside: avoid !important;
+            break-after: avoid-page !important;
           }
           .no-print { display: none !important; visibility: hidden !important; }
           /* Hide app chrome only — not certificate/result content tags */

@@ -18,6 +18,7 @@ import {
   SongadhPragatiPatrakCards,
   type PragatiPatrakCardData,
 } from "@/components/results/songadh-pragati-patrak";
+import { SongadhSecondaryAnnualCards } from "@/components/results/songadh-secondary-annual-card";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n/locale-provider";
 import { studentFullNameGu } from "@/lib/student-names";
@@ -25,6 +26,7 @@ import { useSchoolFeatures } from "@/components/school/use-school-features";
 import {
   isPragatiResultStandard,
   shouldUsePragatiPatrakResult,
+  type PragatiExamTermScope,
 } from "@/lib/results/pragati-patrak";
 import { CERTIFICATE_PACK_BRANDS } from "@/lib/certificates/school-brand";
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
@@ -44,8 +46,19 @@ function PrintInner() {
   const studentId = params.get("studentId") || "";
   const classId = params.get("classId") || "";
   const termKey = params.get("term") || "";
+  const urlSemRaw = (params.get("sem") || "").trim().toLowerCase();
+  const initialSelectedSem: PragatiExamTermScope | "" =
+    urlSemRaw === "sem1" || urlSemRaw === "sem2" || urlSemRaw === "all"
+      ? urlSemRaw
+      : termKey === "mid1"
+        ? "sem1"
+        : termKey === "mid2" || termKey === "final"
+          ? "sem2"
+          : "";
   const mode = params.get("mode") || (studentId ? "particular" : "all");
   const [cards, setCards] = useState<PrintCard[]>([]);
+  const [selectedSem, setSelectedSem] =
+    useState<PragatiExamTermScope | "">(initialSelectedSem);
   const [schoolCode, setSchoolCode] = useState<string>("");
   const [termPrintData, setTermPrintData] =
     useState<HigherSecondaryTermPrintData | null>(null);
@@ -84,6 +97,8 @@ function PrintInner() {
       const q = new URLSearchParams({ examId: resolvedExamId });
       if (isParticular && studentId) q.set("studentId", studentId);
       if (classId) q.set("classId", classId);
+      if (termKey) q.set("term", termKey);
+      if (selectedSem) q.set("sem", selectedSem);
 
       const r = await fetch(`/api/results/print?${q}`, { cache: "no-store" });
       const d = await r.json();
@@ -99,7 +114,11 @@ function PrintInner() {
         "";
 
       // Std 11–12 mid-term 3-up cards (Songadh physical format + other HS)
-      if (!termKey && (std === "11" || std === "12")) {
+      if (std === "11" || std === "12") {
+        if (termKey && resolvedClassId) {
+          await loadTermPrint(resolvedClassId, termKey);
+          return;
+        }
         let meta = d.exam?.termMeta;
         if (typeof meta === "string") {
           try {
@@ -122,6 +141,7 @@ function PrintInner() {
 
       const mapped: PrintCard[] = (d.cards || []).map((c: PrintCard) => ({
         student: c.student,
+        verifyToken: c.verifyToken,
         exam: d.exam,
         reportCard: c.reportCard,
         subjects: c.subjects,
@@ -137,12 +157,6 @@ function PrintInner() {
       setError(null);
       void (async () => {
         try {
-          if (termKey && classId) {
-            await loadTermPrint(classId, termKey);
-            if (featureCode) setSchoolCode(featureCode);
-            return;
-          }
-
           let resolvedExamId = examId;
           if (!resolvedExamId && classId) {
             const sess = await fetch("/api/results/class-overview", {
@@ -168,6 +182,7 @@ function PrintInner() {
     studentId,
     classId,
     termKey,
+    selectedSem,
     mode,
     isParticular,
     t,
@@ -221,8 +236,19 @@ function PrintInner() {
         ? t("results.printParticularTitle", { name: studentName })
         : t("results.printAllTitle", { count: printCards.length });
 
+  const isSongadhSecondaryPrint =
+    !usePragatiPatrak &&
+    effectiveSchoolCode === SONGADH_HS_SCHOOL_CODE &&
+    printCards.length > 0 &&
+    printCards.every((card) =>
+      ["9", "10"].includes(
+        String(card.student.standard || "").replace(/^0+/, ""),
+      ),
+    );
+
   const isStandard9Print =
     !usePragatiPatrak &&
+    !isSongadhSecondaryPrint &&
     printCards.length > 0 &&
     printCards.every((card) => String(card.student.standard || "") === "9");
 
@@ -236,7 +262,7 @@ function PrintInner() {
   );
 
   const defaultLandscape =
-    isHigherSecondaryTermPrint || isStandard9Print;
+    isHigherSecondaryTermPrint || isSongadhSecondaryPrint || isStandard9Print;
 
   useEffect(() => {
     if (orientationTouched || loading) return;
@@ -249,6 +275,25 @@ function PrintInner() {
     ? isHigherSecondaryTermPrint && visibleTermData.students.length > 0
     : printCards.length > 0;
 
+  const hasLoadedSem1 = printCards.some((c) =>
+    c.subjects.some((s) => {
+      const sub = s as PragatiPatrakCardData["subjects"][number];
+      return Boolean(
+        sub.first != null || sub.theory1 != null || sub.internal1 != null || sub.absent1,
+      );
+    }),
+  );
+  const hasLoadedSem2 = printCards.some((c) =>
+    c.subjects.some((s) => {
+      const sub = s as PragatiPatrakCardData["subjects"][number];
+      return Boolean(
+        sub.second != null || sub.theory2 != null || sub.internal2 != null || sub.absent2,
+      );
+    }),
+  );
+  const effectivePragatiSem: PragatiExamTermScope =
+    selectedSem || (hasLoadedSem2 ? "all" : hasLoadedSem1 ? "sem1" : "all");
+
   const packBrand =
     CERTIFICATE_PACK_BRANDS[effectiveSchoolCode] ||
     CERTIFICATE_PACK_BRANDS["24261004403"];
@@ -256,6 +301,7 @@ function PrintInner() {
   const pragatiCards: PragatiPatrakCardData[] = printCards.map((c) => ({
     ...c,
     schoolCode: effectiveSchoolCode,
+    examTerm: effectivePragatiSem,
     brand: {
       nameGu: packBrand.nameGu,
       sectionGu:
@@ -301,7 +347,9 @@ function PrintInner() {
       canPrint={canPrint}
       landscape={useLandscape}
       printMargin={
-        usePragatiPatrak || isHigherSecondaryTermPrint
+        usePragatiPatrak ||
+        isHigherSecondaryTermPrint ||
+        isSongadhSecondaryPrint
           ? "0"
           : useLandscape
             ? "5mm"
@@ -350,6 +398,44 @@ function PrintInner() {
           </button>
         </div>
       </div>
+
+      {usePragatiPatrak && (
+        <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 shadow-sm">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              પરિણામમાં કઈ પરીક્ષાના ગુણ દર્શાવવા?
+            </p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              પ્રથમ પરીક્ષા પસંદ કરવાથી દ્વિતીય અને વર્ષાન્તે કોલમ ખાલી રહેશે (QR ચકાસણી સહિત).
+            </p>
+          </div>
+          <div className="inline-flex flex-wrap rounded-lg border border-amber-300 bg-white p-0.5 gap-0.5">
+            {(
+              [
+                { id: "sem1", label: "પ્રથમ પરીક્ષા (First)" },
+                { id: "sem2", label: "દ્વિતીય પરીક્ષા (Second)" },
+                { id: "all", label: "બંને સત્ર / વાર્ષિક (All)" },
+              ] as const
+            ).map((opt) => {
+              const active = effectivePragatiSem === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedSem(opt.id)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${
+                    active
+                      ? "bg-amber-700 text-white shadow-sm"
+                      : "text-slate-700 hover:bg-amber-50"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {!visibleTermData && isAll && printCards.length > 1 && (
         <div className="no-print mb-4 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
@@ -452,29 +538,42 @@ function PrintInner() {
               {t("results.someMarksMissing")}
             </div>
           )}
-          <div className="result-print-bundle">
-            {printCards.length === 1 ? (
-              <AnnualResultCard data={printCards[0]} />
-            ) : (
-              <AnnualResultCards cards={printCards} />
-            )}
-          </div>
+          {isSongadhSecondaryPrint ? (
+            <div
+              className={`result-print-bundle result-print-bundle-hs-mid ${
+                useLandscape
+                  ? "hs-mid-bundle-landscape"
+                  : "hs-mid-bundle-portrait"
+              }`}
+            >
+              <SongadhSecondaryAnnualCards
+                cards={printCards}
+                orientation={orientation}
+              />
+            </div>
+          ) : (
+            <div className="result-print-bundle">
+              {printCards.length === 1 ? (
+                <AnnualResultCard data={printCards[0]} />
+              ) : (
+                <AnnualResultCards cards={printCards} />
+              )}
+            </div>
+          )}
         </>
       )}
 
       <style jsx global>{`
         .result-print-bundle-hs-mid {
+          width: 100%;
           max-width: 100%;
           margin: 0 auto;
           overflow-x: auto;
           background: #e8ecf0;
-          padding: 12px 0;
-        }
-        .hs-mid-bundle-landscape {
-          width: 297mm;
-        }
-        .hs-mid-bundle-portrait {
-          width: 210mm;
+          padding: 18px;
+          border-radius: 14px;
+          border: 1px solid #cbd5e1;
+          box-sizing: border-box;
         }
         @media print {
           main.shell-main,
@@ -501,6 +600,8 @@ function PrintInner() {
             max-width: none !important;
             margin: 0 !important;
             padding: 0 !important;
+            border: none !important;
+            border-radius: 0 !important;
             background: #fff !important;
             overflow: visible !important;
           }

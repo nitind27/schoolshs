@@ -1,0 +1,973 @@
+import { prisma } from "@/lib/db";
+import { ANNUAL_RESULT_SUBJECTS } from "@/lib/results/config";
+import {
+  assignRanks,
+  computeResultStatus,
+  computeStudentTotals,
+  subjectFinalMarks,
+} from "@/lib/results/calculations";
+import { loadSchoolExamRules } from "@/lib/results/exam-stats";
+import { parseTermRemarks, type MarksSheetTermData } from "@/lib/results/marks-sheet-config";
+import {
+  combineStoredTermMarks,
+  computerTerms,
+  componentTerms,
+  finalTerm,
+  hasComputerExams,
+  isComputerSubject,
+  isComputerTerm,
+  parseExamTermMeta,
+  readTermAbsent,
+  readTermInternalScore,
+  readTermScore,
+  resolveExamPassingMarks,
+  resolveExamSubjectMaxMarks,
+  secondaryStd10TermMeta,
+  secondaryStd9TermMeta,
+  type ExamTermDef,
+} from "@/lib/results/exam-terms";
+import type { Student } from "@/generated/prisma/client";
+import {
+  compareRollNumbers,
+  countMarkedDays,
+  countMonthPresent,
+  parseDaysJson,
+} from "@/lib/attendance";
+import { createResultVerifyToken } from "@/lib/results/verify-token";
+
+function parseAcademicYearBounds(academicYear: string): {
+  startYear: number;
+  endYear: number;
+} | null {
+  const m = String(academicYear || "")
+    .trim()
+    .match(/^(\d{4})\s*[-–/]\s*(\d{2,4})$/);
+  if (m) {
+    const startYear = Number(m[1]);
+    const endRaw = m[2]!;
+    const endYear =
+      endRaw.length === 2
+        ? Number(`${m[1]!.slice(0, 2)}${endRaw}`)
+        : Number(endRaw);
+    if (Number.isFinite(startYear) && Number.isFinite(endYear)) {
+      return { startYear, endYear };
+    }
+  }
+  const single = String(academicYear || "").trim().match(/^(\d{4})$/);
+  if (single) {
+    const y = Number(single[1]);
+    return { startYear: y, endYear: y };
+  }
+  return null;
+}
+
+async function loadStudentsForExam(
+  schoolId: string,
+  exam: { standard: string | null; section: string | null; academicYear: string },
+  filterStudentId: string | null,
+  classId: string | null,
+  resultStudentIds: string[],
+) {
+  if (filterStudentId) {
+    const st = await prisma.student.findFirst({
+      where: { id: filterStudentId, schoolId },
+      include: { schoolClass: true },
+    });
+    return st ? [st] : [];
+  }
+
+  const seen = new Set<string>();
+  const students: Student[] = [];
+
+  const add = (list: (Student & { schoolClass?: unknown })[]) => {
+    for (const s of list) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        students.push(s);
+      }
+    }
+  };
+
+  if (classId) {
+    add(
+      await prisma.student.findMany({
+        where: { schoolId, classId, status: { not: "archived" } },
+        orderBy: [{ rollNumber: "asc" }, { surname: "asc" }, { firstName: "asc" }],
+        include: { schoolClass: true },
+      }),
+    );
+  }
+
+  const schoolClass = classId
+    ? null
+    : await prisma.schoolClass.findFirst({
+        where: {
+          schoolId,
+          standard: exam.standard || undefined,
+          section: exam.section || undefined,
+          academicYear: exam.academicYear,
+        },
+      });
+
+  if (schoolClass) {
+    add(
+      await prisma.student.findMany({
+        where: { schoolId, classId: schoolClass.id, status: { not: "archived" } },
+        orderBy: [{ rollNumber: "asc" }, { surname: "asc" }, { firstName: "asc" }],
+        include: { schoolClass: true },
+      }),
+    );
+  }
+
+  if (students.length === 0 && exam.standard) {
+    add(
+      await prisma.student.findMany({
+        where: {
+          schoolId,
+          status: { not: "archived" },
+          standard: exam.standard,
+          ...(exam.section ? { OR: [{ section: exam.section }, { section: null }, { section: "" }] } : {}),
+        },
+        orderBy: [{ rollNumber: "asc" }, { surname: "asc" }, { firstName: "asc" }],
+        include: { schoolClass: true },
+      }),
+    );
+  }
+
+  if (resultStudentIds.length) {
+    add(
+      await prisma.student.findMany({
+        where: { schoolId, id: { in: resultStudentIds }, status: { not: "archived" } },
+        include: { schoolClass: true },
+      }),
+    );
+  }
+
+  return students.sort(
+    (a, b) =>
+      compareRollNumbers(a.rollNumber, b.rollNumber) ||
+      a.surname.localeCompare(b.surname) ||
+      a.firstName.localeCompare(b.firstName),
+  );
+}
+
+function splitSemesterMarks(
+  meta: ReturnType<typeof parseExamTermMeta>,
+  term: MarksSheetTermData,
+  annualMarks: number | null,
+  subjectCode?: string | null,
+  subjectName?: string | null,
+) {
+  const useComputer =
+    isComputerSubject(subjectCode, subjectName) && hasComputerExams(meta);
+  const comps = useComputer
+    ? computerTerms(meta)
+    : componentTerms(meta).filter((examTerm) => !isComputerTerm(examTerm));
+  const secondComponent = comps[1];
+  const second: ExamTermDef | null =
+    secondComponent &&
+    ((secondComponent.maxMarks || 0) > 0 || (secondComponent.internalMax || 0) > 0)
+      ? secondComponent
+      : useComputer
+        ? null
+        : finalTerm(meta);
+  const firstExam = comps[0] || null;
+  // Display-only reads — never writes DB. Paper + internal folded below.
+  const theory1 = firstExam ? readTermScore(firstExam, term, null) : null;
+  const internal1 = firstExam ? readTermInternalScore(firstExam, term) : null;
+  const absent1 = firstExam ? readTermAbsent(firstExam, term) : false;
+  const absent2 = second ? readTermAbsent(second, term) : false;
+  const internal2 = second ? readTermInternalScore(second, term) : null;
+  const hasExplicitSecond = Boolean(
+    second &&
+      (term.scores?.[second.key] != null ||
+        term.scores?.[second.fieldKey] != null ||
+        term.second != null ||
+        internal2 != null ||
+        absent2),
+  );
+  const hasFirstData = Boolean(
+    theory1 != null ||
+      internal1 != null ||
+      absent1 ||
+      term.first != null ||
+      (firstExam && term.scores?.[firstExam.key] != null),
+  );
+  // Never mirror annual marksObtained into Second Exam when First Exam marks exist
+  // without an explicit Second Exam score entry.
+  const secondFallback = hasFirstData && !hasExplicitSecond ? null : annualMarks;
+  const theory2 = second ? readTermScore(second, term, secondFallback) : null;
+  return {
+    theory1,
+    internal1,
+    theory2,
+    internal2,
+    // If marks exist → add internal when present (display only, no DB write)
+    first: combineStoredTermMarks(theory1, internal1),
+    second: combineStoredTermMarks(theory2, internal2),
+    absent1,
+    absent2,
+  };
+}
+
+function termOutOf(term: ExamTermDef): number {
+  return Math.max(
+    0,
+    Number(term.totalMax) ||
+      (Number(term.maxMarks) || 0) + (Number(term.internalMax) || 0),
+  );
+}
+
+function resolvePrintSubjectMarks(opts: {
+  termMeta: ReturnType<typeof parseExamTermMeta>;
+  termData: MarksSheetTermData;
+  annualMarks: number | null;
+  subjectMax: number;
+  classSubjectMax?: number | null;
+  selectedTermKey?: string | null;
+  examContext?: {
+    hasExplicitFinalScores: boolean;
+    hasAnnualColumnMarks: boolean;
+    activeCompsSum: number;
+  };
+  achievementMarks: number;
+  graceMarks: number;
+  isAbsent: boolean;
+  subjectCode?: string | null;
+  subjectName?: string | null;
+  split: ReturnType<typeof splitSemesterMarks>;
+}): {
+  marksObtained: number | null;
+  maxMarks: number;
+  finalMarks: number | null;
+  passMarks?: number | null;
+} {
+  if (opts.selectedTermKey) {
+    const sel = opts.termMeta.terms.find((t) => t.key === opts.selectedTermKey);
+    if (sel) {
+      const selMax = opts.subjectMax === 0 ? 0 : termOutOf(sel) || opts.subjectMax;
+      const selPass = sel.passMarks ?? null;
+      const selAbsent = readTermAbsent(sel, opts.termData);
+      if (opts.isAbsent || selAbsent) {
+        return { marksObtained: 0, maxMarks: selMax, finalMarks: 0, passMarks: selPass };
+      }
+      const p = readTermScore(sel, opts.termData, sel.role === "final" ? opts.annualMarks : null);
+      const i = readTermInternalScore(sel, opts.termData);
+      if (p == null && i == null) {
+        return { marksObtained: null, maxMarks: selMax, finalMarks: null, passMarks: selPass };
+      }
+      const got = Number(p || 0) + Number(i || 0);
+      return {
+        marksObtained: got,
+        maxMarks: selMax,
+        passMarks: selPass,
+        finalMarks: subjectFinalMarks({
+          marksObtained: got,
+          achievementMarks: opts.achievementMarks,
+          graceMarks: opts.graceMarks,
+          maxMarks: selMax,
+          isAbsent: false,
+        }),
+      };
+    }
+  }
+
+  const useComputer =
+    isComputerSubject(opts.subjectCode, opts.subjectName) &&
+    hasComputerExams(opts.termMeta);
+  const comps = useComputer
+    ? computerTerms(opts.termMeta)
+    : componentTerms(opts.termMeta).filter((t) => !isComputerTerm(t));
+  const fin = useComputer ? null : finalTerm(opts.termMeta);
+  const hasExplicitFinal = Boolean(
+    !useComputer && opts.termMeta.terms.some((t) => t.role === "final"),
+  );
+  const customClassMax =
+    opts.classSubjectMax != null &&
+    opts.classSubjectMax > 0 &&
+    opts.classSubjectMax !== 100
+      ? opts.classSubjectMax
+      : 0;
+  const customExamSubjectMax =
+    opts.subjectMax > 0 && opts.subjectMax !== 100 ? opts.subjectMax : 0;
+  const ctx = opts.examContext;
+  const compsOnlyMax =
+    ctx &&
+    !ctx.hasExplicitFinalScores &&
+    !ctx.hasAnnualColumnMarks &&
+    ctx.activeCompsSum > 0
+      ? ctx.activeCompsSum
+      : 0;
+  const configuredMax =
+    opts.subjectMax === 0
+      ? 0
+      : customClassMax ||
+        customExamSubjectMax ||
+        compsOnlyMax ||
+        (hasExplicitFinal && fin ? termOutOf(fin) : 0) ||
+        (comps[0] ? termOutOf(comps[0]) : 0) ||
+        opts.subjectMax;
+  const configuredPass =
+    (hasExplicitFinal ? fin?.passMarks : undefined) ??
+    comps[0]?.passMarks ??
+    null;
+
+  if (opts.isAbsent) {
+    return {
+      marksObtained: 0,
+      maxMarks: configuredMax,
+      finalMarks: 0,
+      passMarks: configuredPass,
+    };
+  }
+
+  const finalPaper = fin
+    ? readTermScore(fin, opts.termData, opts.annualMarks)
+    : opts.annualMarks != null && Number(opts.annualMarks) > 0
+      ? Number(opts.annualMarks)
+      : null;
+  const finalInternal = fin
+    ? readTermInternalScore(fin, opts.termData)
+    : null;
+  const hasFinal = finalPaper != null || finalInternal != null;
+
+  if (hasFinal) {
+    const obtained =
+      Number(finalPaper || 0) + Number(finalInternal || 0);
+    const max =
+      opts.subjectMax === 0
+        ? 0
+        : customClassMax ||
+          (customExamSubjectMax && !ctx?.hasExplicitFinalScores
+            ? customExamSubjectMax
+            : 0) ||
+          (fin ? termOutOf(fin) || configuredMax : configuredMax);
+    return {
+      marksObtained: obtained,
+      maxMarks: max,
+      passMarks: fin?.passMarks ?? configuredPass,
+      finalMarks: subjectFinalMarks({
+        marksObtained: obtained,
+        achievementMarks: opts.achievementMarks,
+        graceMarks: opts.graceMarks,
+        maxMarks: max,
+        isAbsent: false,
+      }),
+    };
+  }
+
+  let obtained = 0;
+  let max = 0;
+  let passSum = 0;
+  let allHavePass = true;
+  let any = false;
+  for (const c of comps) {
+    const paper = readTermScore(c, opts.termData, null);
+    const internal = readTermInternalScore(c, opts.termData);
+    const absent = readTermAbsent(c, opts.termData);
+    if (paper == null && internal == null && !absent) continue;
+    any = true;
+    obtained += absent ? 0 : Number(paper || 0) + Number(internal || 0);
+    max += termOutOf(c);
+    if (c.passMarks != null && c.passMarks > 0) passSum += Number(c.passMarks);
+    else allHavePass = false;
+  }
+
+  if (!any) {
+    const scores = opts.termData.scores || {};
+    const values = Object.values(scores).filter(
+      (v): v is number => typeof v === "number" && !Number.isNaN(v),
+    );
+    if (values.length) {
+      any = true;
+      obtained = values.reduce((s, v) => s + v, 0);
+      max = configuredMax || values.length * 100;
+      allHavePass = false;
+    }
+  }
+
+  if (!any) {
+    return {
+      marksObtained: null,
+      maxMarks: configuredMax,
+      finalMarks: null,
+      passMarks: configuredPass,
+    };
+  }
+
+  const resolvedMax = opts.subjectMax === 0 ? 0 : max || configuredMax;
+  return {
+    marksObtained: obtained,
+    maxMarks: resolvedMax,
+    passMarks: allHavePass && passSum > 0 ? passSum : configuredPass,
+    finalMarks: subjectFinalMarks({
+      marksObtained: obtained,
+      achievementMarks: opts.achievementMarks,
+      graceMarks: opts.graceMarks,
+      maxMarks: resolvedMax,
+      isAbsent: false,
+    }),
+  };
+}
+
+export async function buildExamPrintPayload(opts: {
+  schoolId: string;
+  examId: string;
+  filterStudentId?: string | null;
+  classId?: string | null;
+  termKeyParam?: string | null;
+  semParam?: string | null;
+}) {
+  const { schoolId, examId } = opts;
+  const filterStudentId = opts.filterStudentId || null;
+  const classId = opts.classId || null;
+  const termKeyParam = opts.termKeyParam || "";
+  const rawSem = (opts.semParam || "").trim().toLowerCase();
+  const normalizedSem: "sem1" | "sem2" | "all" | "" =
+    rawSem === "sem1" || rawSem === "sem2" || rawSem === "all" ? rawSem : "";
+
+  const schoolRow = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: {
+      code: true,
+      udiseCode: true,
+      name: true,
+      address: true,
+      city: true,
+      taluka: true,
+      district: true,
+      phone: true,
+      principalName: true,
+    },
+  });
+
+  const exam = await prisma.exam.findFirst({
+    where: { id: examId, schoolId },
+    include: { subjects: { orderBy: { sortOrder: "asc" } } },
+  });
+  if (!exam) return null;
+
+  const examStd = String(exam.standard || "")
+    .trim()
+    .replace(/^0+/, "");
+  let termMeta = parseExamTermMeta(exam.termMeta);
+  if (examStd === "9" || examStd === "10") {
+    const scheme =
+      examStd === "9" ? secondaryStd9TermMeta() : secondaryStd10TermMeta();
+    const schemeMax = resolveExamSubjectMaxMarks(scheme);
+    const liveMax = resolveExamSubjectMaxMarks(termMeta);
+    if (liveMax !== schemeMax || termMeta.terms.every((t) => t.passMarks == null)) {
+      termMeta = scheme;
+    }
+  }
+
+  const results = await prisma.examResult.findMany({
+    where: { examId, ...(filterStudentId ? { studentId: filterStudentId } : {}) },
+    include: { subject: true },
+  });
+
+  const resultStudentIds = [...new Set(results.map((r) => r.studentId))];
+
+  const students = await loadStudentsForExam(
+    schoolId,
+    exam,
+    filterStudentId,
+    classId,
+    resultStudentIds,
+  );
+
+  const reportCards = await prisma.reportCard.findMany({
+    where: { examId, ...(filterStudentId ? { studentId: filterStudentId } : {}) },
+    orderBy: [{ updatedAt: "desc" }],
+  });
+
+  const examRules = await loadSchoolExamRules(schoolId);
+  const settings = await prisma.schoolSettings.findUnique({ where: { schoolId } });
+
+  const resolvedClassIdForSubjects =
+    classId ||
+    (students[0] as { classId?: string | null } | undefined)?.classId ||
+    null;
+  const classSubjects = resolvedClassIdForSubjects
+    ? await prisma.classSubject.findMany({
+        where: { classId: resolvedClassIdForSubjects, isActive: true },
+        select: { code: true, name: true, type: true, maxMarks: true },
+      })
+    : [];
+  const classSubMaxByCode = new Map<string, number>();
+  const classSubMaxByName = new Map<string, number>();
+  for (const cs of classSubjects) {
+    if (cs.type !== "grade" && cs.maxMarks > 0) {
+      if (cs.code) classSubMaxByCode.set(cs.code.trim().toUpperCase(), cs.maxMarks);
+      if (cs.name) classSubMaxByName.set(cs.name.trim(), cs.maxMarks);
+    }
+  }
+
+  const finTermForCtx = termMeta.terms.find((t) => t.role === "final") || null;
+  const compTermsForCtx = componentTerms(termMeta).filter((t) => !isComputerTerm(t));
+  const firstCompTerm = compTermsForCtx[0] || null;
+  const secondCompTerm =
+    compTermsForCtx[1] &&
+    ((compTermsForCtx[1].maxMarks || 0) > 0 ||
+      (compTermsForCtx[1].internalMax || 0) > 0)
+      ? compTermsForCtx[1]
+      : finTermForCtx;
+  const effectiveTermKey =
+    normalizedSem === "sem1"
+      ? firstCompTerm?.key || "sem1"
+      : normalizedSem === "sem2"
+        ? secondCompTerm?.key || "sem2"
+        : normalizedSem === "all"
+          ? ""
+          : termKeyParam;
+  let hasExplicitFinalScores = false;
+  let hasAnnualColumnMarks = false;
+  const seenActiveCompKeys = new Set<string>();
+  for (const r of results) {
+    if (r.marksObtained != null && Number(r.marksObtained) > 0) {
+      hasAnnualColumnMarks = true;
+    }
+    const td = parseTermRemarks(r.remarks);
+    if (finTermForCtx) {
+      const fp = readTermScore(finTermForCtx, td, null);
+      const fi = readTermInternalScore(finTermForCtx, td);
+      if (fp != null || fi != null || readTermAbsent(finTermForCtx, td)) {
+        hasExplicitFinalScores = true;
+      }
+    }
+    for (const c of compTermsForCtx) {
+      const cp = readTermScore(c, td, null);
+      const ci = readTermInternalScore(c, td);
+      if (cp != null || ci != null || readTermAbsent(c, td)) {
+        seenActiveCompKeys.add(c.key);
+      }
+    }
+  }
+  const activeCompsSum = compTermsForCtx
+    .filter((c) => seenActiveCompKeys.has(c.key))
+    .reduce((sum, c) => sum + termOutOf(c), 0);
+  const examContext = {
+    hasExplicitFinalScores,
+    hasAnnualColumnMarks,
+    activeCompsSum,
+  };
+
+  const studentIds = students.map((s) => s.id);
+  const rcByStudent = new Map(reportCards.map((r) => [r.studentId, r]));
+
+  const needPassIds = studentIds.filter((id) => !rcByStudent.get(id)?.passNumber?.trim());
+  const fallbackPassByStudent = new Map<string, string>();
+  if (needPassIds.length && exam.academicYear) {
+    const yearCards = await prisma.reportCard.findMany({
+      where: {
+        studentId: { in: needPassIds },
+        academicYear: exam.academicYear,
+        passNumber: { not: null },
+      },
+      select: { studentId: true, passNumber: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    for (const yc of yearCards) {
+      const pn = yc.passNumber?.trim();
+      if (pn && !fallbackPassByStudent.has(yc.studentId)) {
+        fallbackPassByStudent.set(yc.studentId, pn);
+      }
+    }
+  }
+
+  const needAttendanceIds = studentIds.filter((id) => {
+    const rc = rcByStudent.get(id);
+    return rc?.attendanceTotal == null || rc?.attendancePresent == null;
+  });
+  const attendanceFallbackByStudent = new Map<
+    string,
+    { total: number; present: number }
+  >();
+  const yearBounds = parseAcademicYearBounds(exam.academicYear);
+  if (needAttendanceIds.length && yearBounds) {
+    const monthRows = await prisma.studentAttendanceMonth.findMany({
+      where: {
+        schoolId,
+        studentId: { in: needAttendanceIds },
+        ...(yearBounds.startYear === yearBounds.endYear
+          ? { year: yearBounds.startYear }
+          : {
+              OR: [
+                { year: yearBounds.startYear, month: { gte: 6 } },
+                { year: yearBounds.endYear, month: { lte: 5 } },
+              ],
+            }),
+      },
+      select: { studentId: true, daysJson: true },
+    });
+    const totalsMap = new Map<string, { total: number; present: number }>();
+    for (const row of monthRows) {
+      const days = parseDaysJson(row.daysJson);
+      const marked = countMarkedDays(days);
+      if (marked <= 0) continue;
+      const present = countMonthPresent(days);
+      const cur = totalsMap.get(row.studentId) || { total: 0, present: 0 };
+      cur.total += marked;
+      cur.present += present;
+      totalsMap.set(row.studentId, cur);
+    }
+    for (const [sid, val] of totalsMap) {
+      if (val.total > 0) attendanceFallbackByStudent.set(sid, val);
+    }
+  }
+
+  const missingUid = students.filter((s) => !String(s.childUid || "").trim());
+  const grUidByStudent = new Map<string, string>();
+  const grUidByGr = new Map<string, string>();
+  if (missingUid.length) {
+    const grEntries = await prisma.generalRegisterEntry.findMany({
+      where: {
+        schoolId,
+        NOT: { childUidDigits: "" },
+        OR: [
+          { studentId: { in: missingUid.map((s) => s.id) } },
+          { grNumber: { in: missingUid.map((s) => s.grNumber || "").filter(Boolean) } },
+        ],
+      },
+      select: { studentId: true, grNumber: true, childUidDigits: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    for (const e of grEntries) {
+      if (e.studentId && !grUidByStudent.has(e.studentId)) grUidByStudent.set(e.studentId, e.childUidDigits);
+      if (e.grNumber && !grUidByGr.has(e.grNumber)) grUidByGr.set(e.grNumber, e.childUidDigits);
+    }
+  }
+
+  const cards = await Promise.all(
+    students.map(async (rawStudent) => {
+      const student = String(rawStudent.childUid || "").trim()
+        ? rawStudent
+        : {
+            ...rawStudent,
+            childUid:
+              grUidByStudent.get(rawStudent.id) ||
+              (rawStudent.grNumber ? grUidByGr.get(rawStudent.grNumber) : undefined) ||
+              rawStudent.childUid,
+          };
+      const studentResults = results.filter((r) => r.studentId === student.id);
+      const rc = reportCards.find((r) => r.studentId === student.id);
+      const printSubjects = exam.subjects.filter(
+        (sub) => !isComputerSubject(sub.code, sub.name) || hasComputerExams(termMeta),
+      );
+
+      const subjectRows = printSubjects.map((sub) => {
+        const r = studentResults.find((x) => x.subjectId === sub.id);
+        const term = parseTermRemarks(r?.remarks);
+        const scoreMap = term.scores || {};
+        const pickScore = (...keys: string[]) => {
+          for (const key of keys) {
+            const v = scoreMap[key];
+            if (typeof v === "number" && !Number.isNaN(v)) return v;
+          }
+          return null;
+        };
+        const split = splitSemesterMarks(
+          termMeta,
+          term,
+          r?.marksObtained ?? null,
+          sub.code,
+          sub.name,
+        );
+        // Display: paper + internal always added (DB unchanged)
+        const firstPaper =
+          split.theory1 ??
+          term.first ??
+          pickScore("first", "sem1", "term1", "પ્રથમ", "mid1", "exam");
+        const firstInternal = split.internal1;
+        const first =
+          combineStoredTermMarks(firstPaper, firstInternal) ??
+          split.first ??
+          (firstPaper != null ? Number(firstPaper) : null);
+        const secondPaper =
+          split.theory2 ??
+          term.second ??
+          pickScore("second", "sem2", "term2", "દ્વિતીય", "mid2");
+        const secondInternal = split.internal2;
+        const second =
+          combineStoredTermMarks(secondPaper, secondInternal) ??
+          split.second ??
+          (secondPaper != null ? Number(secondPaper) : null);
+        const formative = pickScore(
+          "formative",
+          "omr",
+          "રચનાત્મક",
+          "fa",
+          "unit",
+        );
+        const internal =
+          term.internal ?? pickScore("internal", "આંતરિક", "self", "selfstudy");
+
+        const classSubMax =
+          (sub.code
+            ? classSubMaxByCode.get(sub.code.trim().toUpperCase())
+            : undefined) ??
+          (sub.name ? classSubMaxByName.get(sub.name.trim()) : undefined) ??
+          null;
+
+        const resolved = resolvePrintSubjectMarks({
+          termMeta,
+          termData: term,
+          annualMarks: r?.marksObtained ?? null,
+          subjectMax: sub.maxMarks,
+          classSubjectMax: classSubMax,
+          selectedTermKey: effectiveTermKey || null,
+          examContext,
+          achievementMarks: r?.achievementMarks ?? 0,
+          graceMarks: r?.graceMarks ?? 0,
+          isAbsent: r?.isAbsent ?? false,
+          subjectCode: sub.code,
+          subjectName: sub.name,
+          split,
+        });
+
+        const schemeMax =
+          sub.maxMarks === 0
+            ? 0
+            : resolveExamSubjectMaxMarks(termMeta, sub.code, sub.name);
+        const schemePass = resolveExamPassingMarks(termMeta, examRules);
+        const printMax =
+          resolved.maxMarks === 100 && schemeMax > 0 && schemeMax !== 100
+            ? schemeMax
+            : resolved.maxMarks > 0
+              ? resolved.maxMarks
+              : schemeMax;
+        const printPass =
+          resolved.passMarks != null && Number(resolved.passMarks) > 0
+            ? resolved.passMarks
+            : schemePass;
+
+        return {
+          subjectId: sub.id,
+          name: sub.name,
+          maxMarks: printMax,
+          passMarks: printPass ?? null,
+          marksObtained: resolved.marksObtained,
+          achievementMarks: r?.achievementMarks ?? 0,
+          graceMarks: r?.graceMarks ?? 0,
+          finalMarks: resolved.finalMarks,
+          grade: r?.grade ?? null,
+          letterGrade: term.letterGrade ?? r?.grade ?? null,
+          first: normalizedSem === "sem2" ? null : first,
+          second: normalizedSem === "sem1" ? null : second,
+          theory1: normalizedSem === "sem2" ? null : split.theory1,
+          internal1: normalizedSem === "sem2" ? null : split.internal1,
+          theory2: normalizedSem === "sem1" ? null : split.theory2,
+          internal2: normalizedSem === "sem1" ? null : split.internal2,
+          absent1: normalizedSem === "sem2" ? false : split.absent1,
+          absent2: normalizedSem === "sem1" ? false : split.absent2,
+          formative,
+          internal,
+          isAbsent: r?.isAbsent ?? false,
+        };
+      });
+
+      const numericForTotals = subjectRows
+        .filter((row) => row.marksObtained != null || row.finalMarks != null || row.isAbsent)
+        .map((row) => ({
+          marksObtained: Number(row.marksObtained || 0),
+          achievementMarks: row.achievementMarks || 0,
+          graceMarks: row.graceMarks || 0,
+          maxMarks: row.maxMarks,
+          passMarks: row.passMarks,
+          isAbsent: row.isAbsent,
+        }));
+
+      const hasMarks = subjectRows.some(
+        (row) =>
+          (row.marksObtained != null && Number(row.marksObtained) > 0) ||
+          (row.finalMarks != null && Number(row.finalMarks) > 0) ||
+          row.isAbsent ||
+          row.first != null ||
+          row.second != null,
+      );
+
+      const totals =
+        hasMarks && numericForTotals.length
+          ? computeStudentTotals(numericForTotals, examRules)
+          : hasMarks && rc?.totalMarks != null
+            ? {
+                totalObtained: 0,
+                totalAchievement: 0,
+                totalGrace: 0,
+                totalFinal: rc.totalMarks,
+                percentage: rc.percentage ?? 0,
+                grade: rc.grade ?? "",
+              }
+            : null;
+
+      const computedResult =
+        hasMarks && totals && numericForTotals.length
+          ? computeResultStatus(
+              totals.percentage,
+              totals.totalGrace,
+              examRules,
+              numericForTotals,
+            )
+          : null;
+
+      const attFallback = attendanceFallbackByStudent.get(student.id);
+      const resolvedPassNumber =
+        rc?.passNumber?.trim() || fallbackPassByStudent.get(student.id) || null;
+      const resolvedAttendanceTotal =
+        rc?.attendanceTotal ?? attFallback?.total ?? null;
+      const resolvedAttendancePresent =
+        rc?.attendancePresent ?? attFallback?.present ?? null;
+      const resolvedResult = rc?.result?.trim() || computedResult || null;
+
+      const verifyToken = await createResultVerifyToken({
+        schoolId,
+        examId: exam.id,
+        studentId: student.id,
+        termKey: effectiveTermKey || undefined,
+      });
+
+      return {
+        student: { ...student, id: student.id },
+        verifyToken,
+        reportCard:
+          rc ||
+          resolvedPassNumber ||
+          resolvedAttendanceTotal != null ||
+          resolvedAttendancePresent != null ||
+          resolvedResult
+            ? {
+                ...(rc || {}),
+                passNumber: resolvedPassNumber,
+                attendanceTotal: resolvedAttendanceTotal,
+                attendancePresent: resolvedAttendancePresent,
+                result: resolvedResult,
+                rank: rc?.rank ?? null,
+              }
+            : null,
+        subjects: subjectRows,
+        totals,
+        hasMarks,
+      };
+    }),
+  );
+
+  const needsDynamicRank = cards.some((c) => c.hasMarks && c.reportCard?.rank == null);
+  if (needsDynamicRank) {
+    const rankMap = new Map<string, number>();
+    if (!filterStudentId) {
+      const rankable = cards
+        .filter((c) => c.hasMarks && c.totals)
+        .map((c) => ({
+          studentId: c.student.id,
+          percentage: c.totals!.percentage,
+          totalFinal: c.totals!.totalFinal,
+        }));
+      for (const r of assignRanks(rankable)) {
+        rankMap.set(r.studentId, r.rank);
+      }
+    } else {
+      const allExamResults = await prisma.examResult.findMany({
+        where: { examId },
+        include: { subject: true },
+      });
+      const byStudent = new Map<string, typeof allExamResults>();
+      for (const row of allExamResults) {
+        const list = byStudent.get(row.studentId) || [];
+        list.push(row);
+        byStudent.set(row.studentId, list);
+      }
+      const rankable: { studentId: string; percentage: number; totalFinal: number }[] = [];
+      for (const [sid, rows] of byStudent) {
+        const resolvedInputs = rows.map((r) => {
+          const td = parseTermRemarks(r.remarks);
+          const sp = splitSemesterMarks(
+            termMeta,
+            td,
+            r.marksObtained ?? null,
+            r.subject.code,
+            r.subject.name,
+          );
+          const cMax =
+            (r.subject.code
+              ? classSubMaxByCode.get(r.subject.code.trim().toUpperCase())
+              : undefined) ??
+            (r.subject.name
+              ? classSubMaxByName.get(r.subject.name.trim())
+              : undefined) ??
+            null;
+          const res = resolvePrintSubjectMarks({
+            termMeta,
+            termData: td,
+            annualMarks: r.marksObtained ?? null,
+            subjectMax: r.subject.maxMarks,
+            classSubjectMax: cMax,
+            selectedTermKey: effectiveTermKey || null,
+            examContext,
+            achievementMarks: r.achievementMarks ?? 0,
+            graceMarks: r.graceMarks ?? 0,
+            isAbsent: r.isAbsent ?? false,
+            subjectCode: r.subject.code,
+            subjectName: r.subject.name,
+            split: sp,
+          });
+          return {
+            marksObtained: Number(res.marksObtained || 0),
+            achievementMarks: r.achievementMarks ?? 0,
+            graceMarks: r.graceMarks ?? 0,
+            maxMarks: res.maxMarks,
+            isAbsent: r.isAbsent,
+            hasData:
+              res.marksObtained != null ||
+              res.finalMarks != null ||
+              r.isAbsent,
+          };
+        });
+        const activeInputs = resolvedInputs.filter((x) => x.hasData);
+        if (!activeInputs.length) continue;
+        const t = computeStudentTotals(activeInputs, examRules);
+        rankable.push({
+          studentId: sid,
+          percentage: t.percentage,
+          totalFinal: t.totalFinal,
+        });
+      }
+      for (const r of assignRanks(rankable)) {
+        rankMap.set(r.studentId, r.rank);
+      }
+    }
+    for (const c of cards) {
+      if (c.hasMarks && c.reportCard?.rank == null) {
+        const r = rankMap.get(c.student.id) ?? null;
+        if (r != null) {
+          c.reportCard = {
+            ...(c.reportCard || {
+              passNumber: null,
+              attendanceTotal: null,
+              attendancePresent: null,
+              result: null,
+            }),
+            rank: r,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    exam,
+    cards,
+    settings,
+    template: ANNUAL_RESULT_SUBJECTS,
+    school: {
+      code: schoolRow?.code || null,
+      udiseCode: schoolRow?.udiseCode || schoolRow?.code || null,
+      name: schoolRow?.name || null,
+      address: schoolRow?.address || null,
+      city: schoolRow?.city || null,
+      taluka: schoolRow?.taluka || null,
+      district: schoolRow?.district || null,
+      phone: schoolRow?.phone || null,
+      principalName: schoolRow?.principalName || null,
+    },
+  };
+}

@@ -26,6 +26,7 @@ import { describeMarkChange, logMarkEdits, studentAuditLabel } from "@/lib/chang
 import { mergeSheetAbsent } from "@/lib/results/exam-terms";
 import { compareRollNumbers } from "@/lib/attendance";
 import { studentFullNameGu } from "@/lib/student-names";
+import { createResultVerifyToken } from "@/lib/results/verify-token";
 
 function matchSubject(
   def: MarksSheetSubjectDef,
@@ -123,24 +124,34 @@ export async function GET(request: NextRequest) {
     });
 
     const ranked = assignSheetRanks(students);
-    const rows = ranked.map((row) => ({
-      ...row,
-      computed: {
-        ...row.computed,
-        footer: {
-          ...row.computed.footer,
-          rank: row.rank,
-          result: row.computed.footer.result || "",
-          percentage: row.percentage,
-        },
-        summaryCells: {
-          ...row.computed.summaryCells,
-          rank: row.rank,
-          result: row.computed.footer.result || "",
-          percentage: row.percentage,
-        },
-      },
-    }));
+    const rows = await Promise.all(
+      ranked.map(async (row) => {
+        const verifyToken = await createResultVerifyToken({
+          schoolId: session.schoolId,
+          examId: exam.id,
+          studentId: row.id,
+        });
+        return {
+          ...row,
+          verifyToken,
+          computed: {
+            ...row.computed,
+            footer: {
+              ...row.computed.footer,
+              rank: row.rank,
+              result: row.computed.footer.result || "",
+              percentage: row.percentage,
+            },
+            summaryCells: {
+              ...row.computed.summaryCells,
+              rank: row.rank,
+              result: row.computed.footer.result || "",
+              percentage: row.percentage,
+            },
+          },
+        };
+      }),
+    );
 
     return NextResponse.json({
       class: {

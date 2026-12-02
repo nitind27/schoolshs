@@ -214,6 +214,11 @@ export function BirthdayCelebrationCard({ autoOpen = false, className }: Props) 
   if (!data || data.total === 0) return null;
 
   const preview = data.all.slice(0, 4);
+  const previewNames = data.all
+    .slice(0, 2)
+    .map((p) => (p.nameGu || p.name).split(" ")[0])
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <>
@@ -241,6 +246,7 @@ export function BirthdayCelebrationCard({ autoOpen = false, className }: Props) 
               staff: String(data.staffCount),
               students: String(data.studentCount),
             })}
+            {previewNames ? ` • 🎉 ${previewNames}${data.total > 2 ? ` +${data.total - 2}` : ""}` : ""}
           </span>
         </div>
         <div className="bday-card-faces" aria-hidden>

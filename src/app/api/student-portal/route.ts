@@ -15,6 +15,7 @@ import { parseTermRemarks } from "@/lib/results/marks-sheet-config";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { formatBoardSeatNumber } from "@/lib/exam-seat-series";
+import { createResultVerifyToken } from "@/lib/results/verify-token";
 
 export const dynamic = "force-dynamic";
 
@@ -134,9 +135,18 @@ export async function GET(request: NextRequest) {
             internalMax,
           };
         });
-        const summary = summarizeTermMarks(subjectMarks, rules);
+        const summary = summarizeTermMarks(subjectMarks, rules, term.passMarks);
+        const verifyToken = student.schoolId
+          ? await createResultVerifyToken({
+              schoolId: student.schoolId,
+              examId,
+              studentId: student.id,
+              termKey: term.key,
+            })
+          : undefined;
         examSummary.push({
           examId,
+          verifyToken,
           examName: exam.name,
           academicYear: exam.academicYear,
           termKey: term.key,
@@ -162,10 +172,25 @@ export async function GET(request: NextRequest) {
       student,
     );
 
+    const reportCardsWithVerify = await Promise.all(
+      (student.reportCards || []).map(async (rc) => ({
+        ...rc,
+        verifyToken:
+          rc.examId && student.schoolId
+            ? await createResultVerifyToken({
+                schoolId: student.schoolId,
+                examId: rc.examId,
+                studentId: student.id,
+              })
+            : undefined,
+      })),
+    );
+
     return mobileJson(
       {
         student: {
           ...student,
+          reportCards: reportCardsWithVerify,
           examSeatAssignments,
           examSummary,
           seatNumber: examSeatAssignments[0]?.seatNumber || "",

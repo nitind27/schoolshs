@@ -6,6 +6,8 @@ import Link from "next/link";
 import {
   Award,
   ClipboardList,
+  Edit,
+  Eye,
   Hash,
   Loader2,
   Search,
@@ -135,8 +137,31 @@ export function NavbarGrSearch({
       if (rootRef.current && !rootRef.current.contains(e.target as Node))
         setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        return;
+      }
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const searchStudents = useCallback(
@@ -408,7 +433,11 @@ export function NavbarGrSearch({
           >
             <X className="h-3.5 w-3.5" />
           </button>
-        ) : null}
+        ) : (
+          <kbd className="hidden lg:inline-flex items-center justify-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-400">
+            /
+          </kbd>
+        )}
         <button
           type="submit"
           className="tn-gr-search__go"
@@ -438,30 +467,65 @@ export function NavbarGrSearch({
             hits.map((s) => {
               const classText = searchClassLabel(s, t);
               return (
-              <button
-                key={s.id}
-                type="button"
-                role="option"
-                aria-selected="false"
-                className="tn-gr-search__hit"
-                onClick={() => openStudent(s)}
-              >
-                <span className="tn-gr-search__hit-avatar">
-                  <UserRound className="h-3.5 w-3.5" />
-                </span>
-                <span className="tn-gr-search__hit-body">
-                  <span className="tn-gr-search__hit-name">
-                    {displayName(s)}
-                  </span>
-                  <span className="tn-gr-search__hit-meta">
-                    {s.grNumber ? `GR ${s.grNumber}` : t("navSearch.noGr")}
-                    {s.rollNumber ? ` · ${t("navSearch.roll", { roll: s.rollNumber })}` : ""}
-                  </span>
-                </span>
-                {classText ? (
-                  <span className="tn-gr-search__hit-class">{classText}</span>
-                ) : null}
-              </button>
+                <div
+                  key={s.id}
+                  role="option"
+                  aria-selected="false"
+                  className="tn-gr-search__hit-row flex items-center gap-1.5 border-b border-slate-100 pr-2 hover:bg-teal-50/70 transition-colors"
+                >
+                  <button
+                    type="button"
+                    className="tn-gr-search__hit flex-1 border-b-0 hover:bg-transparent"
+                    onClick={() => openStudent(s)}
+                  >
+                    <span className="tn-gr-search__hit-avatar">
+                      <UserRound className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="tn-gr-search__hit-body">
+                      <span className="tn-gr-search__hit-name">
+                        {displayName(s)}
+                      </span>
+                      <span className="tn-gr-search__hit-meta">
+                        {s.grNumber ? `GR ${s.grNumber}` : t("navSearch.noGr")}
+                        {s.rollNumber ? ` · ${t("navSearch.roll", { roll: s.rollNumber })}` : ""}
+                      </span>
+                    </span>
+                    {classText ? (
+                      <span className="tn-gr-search__hit-class">{classText}</span>
+                    ) : null}
+                  </button>
+
+                  {scope === "school" && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Link
+                        href={`/students/${s.id}`}
+                        onClick={() => {
+                          setOpen(false);
+                          setQ("");
+                          setHits([]);
+                        }}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900"
+                        title="પ્રોફાઈલ જુઓ"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span className="hidden sm:inline">પ્રોફાઈલ</span>
+                      </Link>
+                      <Link
+                        href={`/students/${s.id}/edit`}
+                        onClick={() => {
+                          setOpen(false);
+                          setQ("");
+                          setHits([]);
+                        }}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                        title="વિગત સુધારો"
+                        aria-label="Edit student"
+                      >
+                        <Edit className="h-3 w-3" />
+                      </Link>
+                    </div>
+                  )}
+                </div>
               );
             })
           )}

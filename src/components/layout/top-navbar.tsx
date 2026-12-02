@@ -2,8 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ChevronDown, Languages, LogOut, User } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  ChevronDown,
+  History,
+  Languages,
+  LogOut,
+  Palette,
+  User,
+} from "lucide-react";
 import { SchoolLogo } from "@/components/brand/school-logo";
 import { cn } from "@/lib/utils";
 import { useLocale, useT } from "@/i18n/locale-provider";
@@ -45,12 +52,26 @@ export function TopNavbar({
 }) {
   const t = useT();
   const router = useRouter();
+  const pathname = usePathname();
   const { locale, setLocale } = useLocale();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [todayChip, setTodayChip] = useState("");
   const [langOpen, setLangOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const tmr = window.setTimeout(() => {
+      setTodayChip(
+        new Date().toLocaleDateString("en-IN", {
+          day: "2-digit",
+          month: "short",
+        }),
+      );
+    }, 0);
+    return () => window.clearTimeout(tmr);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -104,14 +125,11 @@ export function TopNavbar({
     router.refresh();
   };
 
-  const initial = (
-    user?.schoolName ||
-    user?.name ||
-    "?"
-  )
-    .trim()
-    .charAt(0)
-    .toUpperCase() || "?";
+  const initial =
+    (user?.schoolName || user?.name || "?")
+      .trim()
+      .charAt(0)
+      .toUpperCase() || "?";
   const currentLang = LOCALES.find((l) => l.code === locale);
   const showNotifications = user?.role !== "student";
   const showChat = Boolean(
@@ -123,9 +141,13 @@ export function TopNavbar({
   const showMegaMenu = Boolean(
     user?.role && ["school_admin", "clerk"].includes(user.role),
   );
+  const showChangesShortcut = Boolean(
+    user?.role && ["school_admin", "clerk", "supervisor"].includes(user.role),
+  );
   const showGrSearch = Boolean(
     user?.role && ["school_admin", "teacher", "clerk"].includes(user.role),
   );
+  const changesActive = pathname === "/activity/changes";
   const brandTitle = user?.schoolName || t("landing.productName");
   const roleText = roleLabel(user?.role, t);
 
@@ -144,165 +166,220 @@ export function TopNavbar({
       data-variant={variant}
     >
       <div className="tn-toolbar">
-      {/* Brand first */}
-      <div className="tn-shell-left mr-auto flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
-        {!showMegaMenu && (
-          <span className="hidden sm:inline-flex">
-            <SchoolLogo size="xs" />
-          </span>
-        )}
-
-        <div className="tn-brand hidden min-w-0 sm:flex">
-          <p className="tn-brand-name" title={brandTitle}>
-            {isAdmin ? t("admin.shellBrand") : brandTitle}
-          </p>
-          {roleText ? (
-            <p className="tn-brand-meta">
-              <span className="tn-brand-dot" aria-hidden />
-              {roleText}
-            </p>
-          ) : null}
-        </div>
-
-        {isAdmin && (
-          <span className="admin-tn-badge hidden md:inline-flex" title={t("admin.shellLiveHint")}>
-            <span className="admin-tn-badge__dot" aria-hidden />
-            {t("admin.shellLive")}
-          </span>
-        )}
-
-        {showMegaMenu && (
-          <>
-            <span className="tn-divider hidden sm:block" aria-hidden />
-            <NavbarMegaMenu />
-          </>
-        )}
-      </div>
-
-      {showGrSearch && (
-        <NavbarGrSearch
-          scope={user?.role === "teacher" ? "teacher" : "school"}
-        />
-      )}
-
-      <div className="tn-actions flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <div className="tn-tools">
-          {showLetterhead && <NavbarLetterheadButton role={user?.role} />}
-          {showChat && <NavbarChatButton role={user?.role} />}
-          {showNotifications && <NotificationBell />}
-        </div>
-
-        <span className="tn-divider hidden sm:block" aria-hidden />
-
-        <div className="relative" ref={langRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setLangOpen((v) => !v);
-              setProfileOpen(false);
-            }}
-            className="tn-btn tn-lang"
-            data-active={langOpen ? "true" : "false"}
-            aria-label={t("lang.language")}
-            aria-expanded={langOpen}
-          >
-            <Languages className="h-3.5 w-3.5 opacity-70" />
-            <span className="hidden sm:inline">
-              {currentLang?.nativeLabel || locale.toUpperCase()}
+        {/* Brand + Mega Menu + Quick Actions */}
+        <div className="tn-shell-left mr-auto flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2.5">
+          {!showMegaMenu && (
+            <span className="hidden sm:inline-flex">
+              <SchoolLogo size="xs" />
             </span>
-            <ChevronDown
-              className={cn(
-                "hidden sm:block h-3 w-3 opacity-50 transition-transform",
-                langOpen && "rotate-180",
-              )}
-            />
-          </button>
+          )}
 
-          {langOpen && (
-            <div className="tn-dropdown tn-lang-menu absolute right-0 z-50 mt-2 w-44 rounded-xl p-1.5">
-              <p className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                {t("lang.language")}
-              </p>
-              {LOCALES.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  onClick={() => {
-                    setLocale(l.code as Locale);
-                    setLangOpen(false);
-                  }}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm transition-colors",
-                    locale === l.code
-                      ? "bg-teal-50 font-semibold text-teal-900"
-                      : "text-slate-700 hover:bg-slate-50",
-                  )}
-                >
-                  <span>{l.nativeLabel}</span>
-                  <span className="text-[10px] font-bold uppercase text-slate-400">
-                    {l.code}
-                  </span>
-                </button>
-              ))}
+          <div className="tn-brand hidden min-w-0 sm:flex">
+            <p className="tn-brand-name" title={brandTitle}>
+              {isAdmin ? t("admin.shellBrand") : brandTitle}
+            </p>
+            <div className="tn-brand-meta">
+              {roleText ? (
+                <>
+                  <span className="tn-brand-dot" aria-hidden />
+                  <span>{roleText}</span>
+                </>
+              ) : null}
+              {todayChip ? (
+                <span className="hidden xl:inline-flex items-center rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-bold text-slate-600 tracking-normal normal-case">
+                  {todayChip}
+                </span>
+              ) : null}
             </div>
+          </div>
+
+          {isAdmin && (
+            <span
+              className="admin-tn-badge hidden md:inline-flex"
+              title={t("admin.shellLiveHint")}
+            >
+              <span className="admin-tn-badge__dot" aria-hidden />
+              {t("admin.shellLive")}
+            </span>
+          )}
+
+          {showMegaMenu && (
+            <>
+              <span className="tn-divider hidden sm:block" aria-hidden />
+              <NavbarMegaMenu />
+            </>
           )}
         </div>
 
-        <div className="relative" ref={profileRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setProfileOpen((v) => !v);
-              setLangOpen(false);
-            }}
-            className="tn-btn tn-profile"
-            data-active={profileOpen ? "true" : "false"}
-            aria-label={t("accountSettings.myProfile")}
-            aria-expanded={profileOpen}
-            title={user?.name || user?.schoolName || undefined}
-          >
-            <span className="tn-avatar">{initial}</span>
-          </button>
+        {/* Center Instant Student / GR Search */}
+        {showGrSearch && (
+          <NavbarGrSearch
+            scope={user?.role === "teacher" ? "teacher" : "school"}
+          />
+        )}
 
-          {profileOpen && (
-            <div className="tn-dropdown tn-profile-menu absolute right-0 z-50 mt-2 w-60 rounded-xl p-1.5">
-              <div className="mb-1 rounded-lg bg-slate-50 px-3 py-2.5">
-                <p className="truncate text-sm font-semibold text-slate-900">
-                  {user?.name}
-                </p>
-                <p className="truncate text-xs text-slate-500">
-                  {user?.email || user?.schoolName}
-                </p>
-                {roleText ? (
-                  <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-teal-700">
-                    {roleText}
-                  </p>
-                ) : null}
-              </div>
-
-              {showProfile && profileHref && (
-                <Link
-                  href={profileHref}
-                  onClick={() => setProfileOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-50"
-                >
-                  <User className="h-4 w-4 text-slate-400" />
-                  {t("accountSettings.myProfile")}
-                </Link>
-              )}
-
-              <button
-                type="button"
-                onClick={logout}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-red-600 transition-colors hover:bg-red-50"
+        {/* Right Tools + Language + Profile */}
+        <div className="tn-actions flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="tn-tools">
+            {showChangesShortcut && (
+              <Link
+                href="/activity/changes"
+                className={cn(
+                  "tn-btn",
+                  changesActive && "tn-btn--active",
+                )}
+                data-active={changesActive ? "true" : "false"}
+                title={t("changeLog.title")}
+                aria-label={t("changeLog.title")}
               >
-                <LogOut className="h-4 w-4" />
-                {t("common.logout")}
-              </button>
-            </div>
-          )}
+                <History className="h-[1.05rem] w-[1.05rem]" />
+              </Link>
+            )}
+            {showLetterhead && <NavbarLetterheadButton role={user?.role} />}
+            {showChat && <NavbarChatButton role={user?.role} />}
+            {showNotifications && <NotificationBell />}
+          </div>
+
+          <span className="tn-divider hidden sm:block" aria-hidden />
+
+          <div className="relative" ref={langRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setLangOpen((v) => !v);
+                setProfileOpen(false);
+              }}
+              className="tn-btn tn-lang"
+              data-active={langOpen ? "true" : "false"}
+              aria-label={t("lang.language")}
+              aria-expanded={langOpen}
+            >
+              <Languages className="h-3.5 w-3.5 opacity-70" />
+              <span className="hidden sm:inline">
+                {currentLang?.nativeLabel || locale.toUpperCase()}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "hidden sm:block h-3 w-3 opacity-50 transition-transform",
+                  langOpen && "rotate-180",
+                )}
+              />
+            </button>
+
+            {langOpen && (
+              <div className="tn-dropdown tn-lang-menu absolute right-0 z-50 mt-2 w-44 rounded-xl p-1.5">
+                <p className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {t("lang.language")}
+                </p>
+                {LOCALES.map((l) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => {
+                      setLocale(l.code as Locale);
+                      setLangOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm transition-colors",
+                      locale === l.code
+                        ? "bg-teal-50 font-semibold text-teal-900"
+                        : "text-slate-700 hover:bg-slate-50",
+                    )}
+                  >
+                    <span>{l.nativeLabel}</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-400">
+                      {l.code}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="relative" ref={profileRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen((v) => !v);
+                setLangOpen(false);
+              }}
+              className="tn-btn tn-profile"
+              data-active={profileOpen ? "true" : "false"}
+              aria-label={t("accountSettings.myProfile")}
+              aria-expanded={profileOpen}
+              title={user?.name || user?.schoolName || undefined}
+            >
+              <span className="tn-avatar">{initial}</span>
+            </button>
+
+            {profileOpen && (
+              <div className="tn-dropdown tn-profile-menu absolute right-0 z-50 mt-2 w-64 rounded-2xl p-2">
+                <div className="mb-1.5 rounded-xl bg-gradient-to-br from-[#08172b] via-[#0f294a] to-[#0d4a5a] px-3 py-2.5 text-white">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-black text-amber-300 border border-white/20">
+                      {initial}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-white">
+                        {user?.name}
+                      </p>
+                      <p className="truncate text-[11px] text-sky-200">
+                        {user?.email || user?.schoolName}
+                      </p>
+                    </div>
+                  </div>
+                  {roleText ? (
+                    <span className="mt-2 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                      {roleText}
+                    </span>
+                  ) : null}
+                </div>
+
+                {showProfile && profileHref && (
+                  <Link
+                    href={profileHref}
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    <User className="h-4 w-4 text-slate-400" />
+                    {t("accountSettings.myProfile")}
+                  </Link>
+                )}
+
+                {showChangesShortcut && (
+                  <Link
+                    href="/activity/changes"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    <History className="h-4 w-4 text-teal-600" />
+                    {t("changeLog.title")}
+                  </Link>
+                )}
+
+                {user?.role === "school_admin" && (
+                  <Link
+                    href="/settings/theme"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    <Palette className="h-4 w-4 text-amber-600" />
+                    થીમ સેટિંગ્સ
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
+                >
+                  <LogOut className="h-4 w-4" />
+                  {t("common.logout")}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       </div>
     </header>
   );

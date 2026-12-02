@@ -1,19 +1,29 @@
 /* Upper Primary LC (24261004403 / 24261004404)
-   One A4 portrait page — bilingual labels, one fill line per field */
+   One A4 portrait page — crisp bilingual typography, generous value space & zero clipping */
 
 .lc-up-print-wrap,
 .lc-up-sheet {
-  font-family: "Times New Roman", Times, "Noto Serif Gujarati", Georgia, serif;
+  font-family:
+    var(--font-geist-sans),
+    "Helvetica Neue",
+    Arial,
+    var(--font-noto-gujarati),
+    "Noto Sans Gujarati",
+    system-ui,
+    sans-serif;
   color: #111;
   background: #fff;
   box-sizing: border-box;
+  letter-spacing: 0;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
 
 .lc-up-sheet {
-  width: 100%;
+  width: 210mm;
   max-width: 210mm;
+  min-height: 296mm;
+  padding: 5mm;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -21,12 +31,26 @@
 
 .lc-up-inner {
   border: 1.5px solid #111;
-  padding: 8px 12px 12px;
+  padding: 7px 14px 10px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
+  width: 199mm;
+  max-width: 199mm;
+  height: 284mm;
+  min-height: 284mm;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.lc-up-fit {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
 }
 
 /* ── Header ── */
@@ -47,112 +71,141 @@
 .lc-up-name-gu {
   text-align: center;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15px;
   margin: 0;
   line-height: 1.25;
 }
 .lc-up-name-en {
   text-align: center;
   font-weight: 800;
-  font-size: 16px;
-  margin: 2px 0 0;
+  font-size: 16.5px;
+  margin: 1px 0 0;
   letter-spacing: 0.01em;
   line-height: 1.2;
 }
 .lc-up-section {
   text-align: center;
   font-weight: 700;
-  font-size: 12px;
-  margin: 2px 0 0;
+  font-size: 11.5px;
+  margin: 1px 0 0;
   line-height: 1.2;
 }
 .lc-up-address {
   text-align: center;
   font-size: 11px;
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   font-weight: 600;
   line-height: 1.25;
 }
 
 .lc-up-title-row {
-  position: relative;
-  margin: 4px 0 4px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  margin: 3px 0 3px;
+}
+.lc-up-title-center {
+  grid-column: 2;
+  text-align: center;
 }
 .lc-up-title-gu {
   text-align: center;
   font-weight: 800;
   font-size: 15px;
   margin: 0;
-  line-height: 1.25;
+  line-height: 1.22;
 }
 .lc-up-title-en {
   text-align: center;
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13.5px;
   margin: 1px 0 0;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .lc-up-lcno {
-  position: absolute;
-  right: 0;
-  top: 2px;
-  display: grid;
-  grid-template-columns: auto 1.4em auto;
-  column-gap: 4px;
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
   align-items: center;
-  font-size: 10px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
+}
+.lc-up-lcno .lc-up-slot {
+  min-width: 0;
 }
 .lc-up-lcno-box {
   border: 1px solid #111;
-  min-width: 44px;
-  padding: 1px 7px;
+  min-width: 52px;
+  padding: 1.5px 8px;
   text-align: center;
   font-weight: 800;
   font-size: 12px;
+  line-height: 1.22;
+}
+
+/* ── Body: distributes vertical space cleanly between IDs & fields 1-15 ── */
+.lc-up-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  margin: 2px 0 3px;
 }
 
 /* ── ID block ── */
 .lc-up-id-row {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
-  gap: 8px;
-  font-size: 10.5px;
-  margin-bottom: 3px;
-  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 11px;
+  margin-bottom: 2px;
+  flex-wrap: nowrap;
 }
 .lc-up-id-row > div {
-  display: grid;
-  grid-template-columns: minmax(0, auto) 1.4em minmax(0, 1fr);
-  column-gap: 4px;
-  align-items: end;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   min-width: 0;
+}
+.lc-up-id-row .lc-up-slot {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+}
+.lc-up-id-row .lc-up-fill {
+  min-width: 44px;
 }
 .lc-up-id-line {
   display: grid;
-  grid-template-columns: minmax(11rem, 46%) 1.7em minmax(8rem, 1fr);
-  column-gap: 6px;
-  align-items: end;
+  grid-template-columns: minmax(238px, 37.5%) 1.35em minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: baseline;
   font-size: 11px;
-  margin-bottom: 3px;
+  line-height: 1.24;
+  margin-bottom: 1px;
 }
 .lc-up-id-line--last {
-  margin-bottom: 5px;
+  margin-bottom: 2px;
 }
 
-/* ── Fields: label + one underline ── */
+/* ── Fields: label + clean underline (handles multi-line values without cramping) ── */
 .lc-up-field {
-  margin-bottom: 2px;
+  margin-bottom: 1px;
 }
 .lc-up-field-top {
   display: grid;
-  grid-template-columns: minmax(11rem, 46%) 1.7em minmax(8rem, 1fr);
-  column-gap: 6px;
-  align-items: end;
+  grid-template-columns: minmax(238px, 37.5%) 1.35em minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: baseline;
   font-size: 11.5px;
-  line-height: 1.2;
+  line-height: 1.24;
 }
 .lc-up-field-en {
   font-weight: 700;
@@ -160,46 +213,47 @@
 .lc-up-colon {
   white-space: nowrap;
   font-weight: 700;
-  padding-bottom: 1px;
 }
 .lc-up-slot {
-  min-width: 8rem;
-  display: flex;
-  align-items: flex-end;
+  min-width: 0;
+  width: 100%;
+  display: block;
 }
 .lc-up-slot .lc-up-fill {
   width: 100%;
-  min-width: 48px;
+  min-width: 44px;
+  box-sizing: border-box;
 }
 .lc-up-field-gu {
-  margin: 2px 0 0;
-  font-size: 10px;
-  line-height: 1.15;
+  margin: 0.5px 0 0;
+  font-size: 10.8px;
+  line-height: 1.26;
   display: grid;
-  grid-template-columns: minmax(11rem, 46%) 1.7em minmax(8rem, 1fr);
-  column-gap: 6px;
-  align-items: end;
+  grid-template-columns: minmax(238px, 37.5%) 1.35em minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: baseline;
 }
-/* Gujarati matras sit above the Latin ascender line — give them room inside the clipped box */
+/* Gujarati matras sit above the Latin ascender line — give them crisp room */
 .lc-up-field-gu .lc-up-fill {
-  font-size: 11.5px;
-  line-height: 1.4;
-  padding-top: 2px;
-  padding-bottom: 2px;
+  font-size: 11.2px;
+  line-height: 1.28;
+  padding-top: 0;
+  padding-bottom: 1.5px;
 }
 
-/* Underline with space between value and the rule */
+/* Underline with clean spacing below wrapped or single-line values */
 .lc-up-fill {
-  display: inline-block;
-  flex: 1 1 auto;
-  min-width: 48px;
-  min-height: 16px;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 14px;
   border-bottom: 1px solid #111;
   vertical-align: bottom;
-  line-height: 1.3;
-  padding: 1px 6px 2px;
-  font-size: 12px;
-  letter-spacing: 0.01em;
+  line-height: 1.24;
+  padding: 0 5px 1.5px;
+  font-size: 11.5px;
+  letter-spacing: 0;
   white-space: normal;
   overflow: visible;
   overflow-wrap: anywhere;
@@ -283,11 +337,18 @@
 }
 .lc-up-dob-box.lc-up-sized {
   width: auto !important;
-  min-width: 38px !important;
+  min-width: 40px !important;
   padding: 0 4px !important;
 }
 
 @media screen {
+  .lc-up-print-wrap {
+    overflow-x: auto;
+    padding: 4px 0 12px;
+  }
+  .lc-up-sheet {
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.1);
+  }
   .lc-up-edit:hover {
     background: rgba(59, 130, 246, 0.08);
   }
@@ -301,20 +362,20 @@
 
 /* ── DOB ── */
 .lc-up-dob {
-  margin-bottom: 3px;
+  margin-bottom: 1px;
 }
 .lc-up-dob-title {
   font-size: 11.5px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.24;
 }
 .lc-up-dob-hint {
   margin-left: 14px;
-  font-size: 9.5px;
+  font-size: 10px;
   margin-top: 0;
   margin-bottom: 2px;
   font-weight: 400;
-  line-height: 1.2;
+  line-height: 1.24;
 }
 .lc-up-dob-row {
   display: flex !important;
@@ -328,20 +389,28 @@
 }
 .lc-up-dob-words {
   display: grid;
-  grid-template-columns: auto 1.4em minmax(0, 1fr);
+  grid-template-columns: minmax(145px, 40%) 1.35em minmax(0, 1fr);
   column-gap: 4px;
-  align-items: end;
+  align-items: baseline;
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 10px;
-  padding-bottom: 12px;
+  font-size: 10.8px;
+  line-height: 1.24;
+  padding-bottom: 4px;
+}
+.lc-up-dob-words .lc-up-slot {
+  min-width: 0;
+}
+.lc-up-dob-words .lc-up-fill {
+  font-size: 11px;
+  line-height: 1.26;
 }
 .lc-up-dob-boxes {
   display: flex !important;
   flex-direction: row !important;
   flex-wrap: nowrap !important;
   align-items: flex-start !important;
-  gap: 8px !important;
+  gap: 7px !important;
   flex: 0 0 auto !important;
 }
 .lc-up-dob-unit {
@@ -358,8 +427,8 @@
   box-sizing: border-box !important;
   background: #fff !important;
   font-weight: 800 !important;
-  font-size: 13px !important;
-  line-height: 24px !important;
+  font-size: 12.5px !important;
+  line-height: 21px !important;
   text-align: center !important;
   overflow: hidden !important;
   float: none !important;
@@ -368,13 +437,13 @@
 .lc-up-dob-box--day,
 .lc-up-dob-box--month {
   width: 38px !important;
-  height: 24px !important;
+  height: 23px !important;
   min-width: 38px !important;
 }
 .lc-up-dob-box--year {
-  width: 62px !important;
-  height: 24px !important;
-  min-width: 62px !important;
+  width: 60px !important;
+  height: 23px !important;
+  min-width: 60px !important;
 }
 .lc-up-dob-label {
   display: block !important;
@@ -388,53 +457,56 @@
 
 /* ── Bank ── */
 .lc-up-bank {
-  margin-bottom: 2px;
+  margin-bottom: 1px;
 }
 .lc-up-bank-row {
   display: grid;
-  grid-template-columns: minmax(11rem, 46%) 1.7em minmax(8rem, 1fr);
-  column-gap: 6px;
-  align-items: end;
+  grid-template-columns: minmax(238px, 37.5%) 1.35em minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: baseline;
   font-size: 11.5px;
+  line-height: 1.24;
 }
 .lc-up-bank-row + .lc-up-bank-row {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
-/* ── Footer stays on page 1 ── */
+/* ── Footer stays anchored cleanly on page 1 ── */
 .lc-up-footer {
+  flex: 0 0 auto;
   margin-top: auto;
-  padding-top: 3px;
+  padding-top: 4px;
   page-break-inside: avoid;
   break-inside: avoid;
 }
 .lc-up-meta {
   font-size: 11px;
+  line-height: 1.24;
 }
 .lc-up-meta-row {
   display: grid;
-  grid-template-columns: minmax(11rem, 46%) 1.7em minmax(8rem, 1fr);
-  column-gap: 6px;
-  align-items: end;
-  margin-bottom: 3px;
+  grid-template-columns: minmax(238px, 37.5%) 1.35em minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: baseline;
+  margin-bottom: 2px;
 }
 .lc-up-cert-en {
-  margin: 2px 0 1px;
-  font-size: 10.5px;
-  line-height: 1.3;
+  margin: 3px 0 2px;
+  font-size: 10.8px;
+  line-height: 1.32;
   font-weight: 600;
   text-align: left;
 }
 .lc-up-cert-gu {
   margin: 0;
-  font-size: 10.5px;
-  line-height: 1.3;
+  font-size: 10.8px;
+  line-height: 1.34;
 }
 .lc-up-signs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 32px;
-  margin-top: 8px;
+  gap: 36px;
+  margin-top: 4px;
   font-size: 11.5px;
   page-break-inside: avoid;
   break-inside: avoid;
@@ -442,7 +514,7 @@
   break-before: avoid;
 }
 .lc-up-sign-space {
-  height: 16px;
+  height: 22px;
 }
 .lc-up-sign-label {
   font-weight: 700;
@@ -453,27 +525,16 @@
 }
 .lc-up-warning {
   white-space: pre-line;
-  margin-top: 5px;
+  margin-top: 4px;
   border-top: 1px solid #111;
-  padding-top: 4px;
-  font-size: 8px;
-  line-height: 1.35;
-  text-align: justify;
+  padding: 4px 2px 2px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.38;
+  text-align: left;
+  overflow-wrap: break-word;
   page-break-inside: avoid;
   break-inside: avoid;
-}
-
-/* Screen: look like an A4 sheet so overflow is visible before print */
-@media screen {
-  .cert-preview-frame .lc-up-sheet {
-    width: 210mm;
-    min-height: 297mm;
-    max-width: 210mm;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.1);
-  }
-  .cert-preview-frame .lc-up-inner {
-    min-height: 285mm;
-  }
 }
 
 @media print {
@@ -486,6 +547,7 @@
     margin: 5mm;
   }
 
+  .print-area:has(.lc-up-sheet),
   .lc-up-print-wrap,
   .lc-up-sheet {
     page: lc-up-a4;
@@ -497,13 +559,12 @@
     font-size: var(--lc-fs) !important;
   }
 
-  .lc-up-print-wrap,
-  .lc-up-sheet,
-  .lc-up-inner {
+  .lc-up-print-wrap {
     width: 200mm !important;
     max-width: 200mm !important;
-    height: 277mm !important;
-    max-height: 277mm !important;
+    height: 285mm !important;
+    max-height: 285mm !important;
+    padding: 0 !important;
     margin: 0 auto !important;
     overflow: hidden !important;
     page-break-inside: avoid !important;
@@ -511,6 +572,35 @@
     break-inside: avoid !important;
     break-after: avoid-page !important;
     box-shadow: none !important;
+  }
+
+  .lc-up-sheet {
+    width: 199mm !important;
+    max-width: 199mm !important;
+    height: 284mm !important;
+    max-height: 284mm !important;
+    min-height: 284mm !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-inside: avoid !important;
+    break-after: avoid-page !important;
+    box-shadow: none !important;
+  }
+
+  .lc-up-inner {
+    width: 199mm !important;
+    max-width: 199mm !important;
+    height: 284mm !important;
+    max-height: 284mm !important;
+    min-height: 284mm !important;
+    padding: 7px 14px 10px !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   .lc-up-dob-row,

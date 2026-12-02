@@ -502,7 +502,8 @@ html.locale-gu .ops-eyebrow {
 }
 
 /* ?? Print / PDF report (screen: zero footprint) ??????????? */
-.dashboard-print-root {
+.dashboard-print-root,
+.gov-inspection-print-sheet {
   position: fixed;
   left: -9999px;
   top: 0;
@@ -571,6 +572,44 @@ html.locale-gu .ops-eyebrow {
     opacity: 1 !important;
     overflow: visible !important;
     background: #fff !important;
+  }
+
+  body.gov-inspection-printing .dashboard-page,
+  body.gov-inspection-printing .dashboard-page.ops-dash.ops-cards-v2 {
+    container-type: normal !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  body.gov-inspection-printing .dashboard-page > *:not(.gov-inspection-print-sheet) {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  body.gov-inspection-printing .dashboard-print-root,
+  body.gov-inspection-printing .dashboard-print-root * {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body.gov-inspection-printing .gov-inspection-print-sheet,
+  body.gov-inspection-printing .gov-inspection-print-sheet * {
+    visibility: visible !important;
+  }
+
+  body.gov-inspection-printing .gov-inspection-print-sheet {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    opacity: 1 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    display: block !important;
+    z-index: 99999;
   }
 
   body.printing-staff .dashboard-print-students {
@@ -7546,12 +7585,102 @@ a.ops-reports-kpi {
   box-shadow: 0 16px 32px -24px rgb(0 87 75 / 0.45) !important;
 }
 
+.ops-dash.ops-cards-v2.ops-theme-royal .dashboard-hero {
+  background:
+    radial-gradient(circle at 88% 18%, rgb(251 191 36 / 0.16), transparent 40%),
+    radial-gradient(circle at 12% 85%, rgb(20 184 166 / 0.22), transparent 44%),
+    linear-gradient(135deg, #091d3a 0%, #0f294a 48%, #0e4a5c 100%) !important;
+  border: 1px solid rgb(15 41 74 / 0.55) !important;
+  border-top: 3px solid #f97316 !important;
+  box-shadow:
+    0 20px 40px -24px rgb(9 29 58 / 0.65),
+    inset 0 1px 0 rgb(255 255 255 / 0.12) !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active {
+  background: #eff6ff !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active::after {
+  background: #0f294a !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-ico,
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-ico.is-overview,
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-ico.is-student,
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-ico.is-staff,
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-ico.is-reports {
+  background: #dbeafe !important;
+  color: #0f294a !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-label {
+  color: #0f294a !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active .ops-main-tab-copy small,
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active > .ops-main-tab-count {
+  color: #1d4ed8 !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-main-tabs > button.is-active > .ops-main-tab-count {
+  background: #dbeafe !important;
+  border-color: #bfdbfe !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-hero {
+  background: linear-gradient(135deg, #091d3a 0%, #0f294a 55%, #0e4a5c 100%) !important;
+  border: 1px solid rgb(15 41 74 / 0.45) !important;
+  box-shadow: 0 14px 30px -22px rgb(15 41 74 / 0.5) !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-hero-ico {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fde68a !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-kicker {
+  color: #fcd34d !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-hero h2 {
+  color: #ffffff !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-hero p {
+  color: #cbd5e1 !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-switch {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-switch > button {
+  color: #e2e8f0 !important;
+}
+
+.ops-dash.ops-cards-v2.ops-theme-royal .ops-reports-switch > button.is-active {
+  background: #ffffff !important;
+  color: #0f294a !important;
+}
+
+.ops-dash.ops-cards-v2 .ops-reports-kpi {
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.ops-dash.ops-cards-v2 .ops-reports-kpi:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -14px rgb(15 23 42 / 0.25);
+}
+
 /* Premium SaaS: floating tabs · action cards · alerts · analytics tiles */
 .ops-dash.ops-cards-v2 .ops-main-tabs,
 .ops-dash.ops-cards-v2 .ops-main-tabs[data-active],
 .ops-dash.ops-cards-v2.ops-dash .ops-main-tabs {
   display: grid !important;
-  grid-template-columns: 1fr 1fr 1fr !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   gap: 0.25rem !important;
   width: 100%;
   padding: 0.35rem !important;
@@ -7628,6 +7757,7 @@ a.ops-reports-kpi {
 }
 
 .ops-dash.ops-cards-v2 .ops-main-tab-ico,
+.ops-dash.ops-cards-v2 .ops-main-tab-ico.is-overview,
 .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-student,
 .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-staff,
 .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-reports {
@@ -7640,6 +7770,7 @@ a.ops-reports-kpi {
 }
 
 .ops-dash.ops-cards-v2 .ops-main-tabs > button.is-active .ops-main-tab-ico,
+.ops-dash.ops-cards-v2 .ops-main-tabs > button.is-active .ops-main-tab-ico.is-overview,
 .ops-dash.ops-cards-v2 .ops-main-tabs > button.is-active .ops-main-tab-ico.is-student,
 .ops-dash.ops-cards-v2 .ops-main-tabs > button.is-active .ops-main-tab-ico.is-staff,
 .ops-dash.ops-cards-v2 .ops-main-tabs > button.is-active .ops-main-tab-ico.is-reports {
@@ -8162,7 +8293,8 @@ html.locale-gu .ops-dash.ops-cards-v2 .ops-main-tab-copy small {
   display: block;
   height: 100%;
   border-radius: 99px;
-  background: #047857 !important;
+  background: #047857;
+  transition: width 0.25s ease;
 }
 
 .ops-dash.ops-cards-v2 .ops-pulse-tile.is-blue {
@@ -8443,6 +8575,12 @@ html.locale-gu .ops-dash.ops-cards-v2 .ops-main-tab-copy small {
 }
 
 @container opsdash (max-width: 980px) {
+  .ops-dash.ops-cards-v2 .ops-main-tabs,
+  .ops-dash.ops-cards-v2 .ops-main-tabs[data-active],
+  .ops-dash.ops-cards-v2.ops-dash .ops-main-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
   .ops-command-priority.is-compact {
     grid-template-columns: 1fr !important;
   }
@@ -8646,8 +8784,11 @@ html.locale-gu .ops-dash.ops-cards-v2 .ops-main-tab-copy small {
     padding: 0.85rem 0.85rem 2.15rem !important;
   }
 
-  .ops-dash.ops-cards-v2 .ops-main-tabs {
-    gap: 0.18rem !important;
+  .ops-dash.ops-cards-v2 .ops-main-tabs,
+  .ops-dash.ops-cards-v2 .ops-main-tabs[data-active],
+  .ops-dash.ops-cards-v2.ops-dash .ops-main-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.22rem !important;
     padding: 0.28rem !important;
     border-radius: 0.95rem !important;
   }
@@ -8789,6 +8930,7 @@ html.locale-gu .ops-dash.ops-cards-v2 .ops-main-tab-copy small {
 
 @media (max-width: 400px) {
   .ops-dash.ops-cards-v2 .ops-main-tab-ico,
+  .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-overview,
   .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-student,
   .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-staff,
   .ops-dash.ops-cards-v2 .ops-main-tab-ico.is-reports {

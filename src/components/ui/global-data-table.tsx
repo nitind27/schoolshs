@@ -30,6 +30,8 @@ interface GlobalDataTableProps<TData> {
   manualPagination?: boolean;
   /** Hide auto Sr. No column (default: show) */
   hideSrNo?: boolean;
+  /** Hide built-in pagination footer when parent renders a custom pagination bar */
+  hidePagination?: boolean;
   getRowClassName?: (row: TData) => string | undefined;
 }
 
@@ -45,6 +47,7 @@ export function GlobalDataTable<TData>({
   onPageChange,
   manualPagination = false,
   hideSrNo = false,
+  hidePagination = false,
   getRowClassName,
 }: GlobalDataTableProps<TData>) {
   const t = useT();
@@ -210,7 +213,7 @@ export function GlobalDataTable<TData>({
         </table>
       </div>
 
-      {total > 0 && (
+      {!hidePagination && total > 0 && (
         <div className="flex flex-col gap-2 border-t border-sky-100 bg-gradient-to-r from-slate-50 via-sky-50/40 to-indigo-50/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-slate-500">{t("common.showingRange", { from, to, total })}</p>
           <div className="flex items-center gap-1 self-end sm:self-auto">

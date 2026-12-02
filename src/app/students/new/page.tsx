@@ -1,6 +1,8 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/ui/loader";
+import { toast } from "@/components/ui/toast";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { StudentForm } from "@/components/forms/student-form";
@@ -38,7 +40,11 @@ function NewStudentContent() {
       return student.id as string;
     }
     const err = await res.json();
-    alert(err.error || err.errors?.map((e: { message: string }) => e.message).join("\n") || t("students.saveFailed"));
+    toast.error(
+      err.error ||
+        err.errors?.map((e: { message: string }) => e.message).join(" · ") ||
+        t("students.saveFailed"),
+    );
     return undefined;
   };
 
@@ -63,12 +69,9 @@ function NewStudentContent() {
           href={classId ? `/classes/${classId}` : "/students"}
           className="w-full sm:w-auto"
         >
-          <button
-            type="button"
-            className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 sm:w-auto"
-          >
+          <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto">
             <ArrowLeft className="h-4 w-4" /> {t("common.back")}
-          </button>
+          </Button>
         </Link>
       )}
     >

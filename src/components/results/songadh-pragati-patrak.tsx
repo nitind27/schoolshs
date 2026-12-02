@@ -11,10 +11,12 @@ import {
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
+  type PragatiExamTermScope,
   type PragatiSubjectInput,
   type PragatiSubjectRow,
 } from "@/lib/results/pragati-patrak";
 import { toLatinDigits } from "@/lib/digits";
+import { ResultVerifyQr } from "@/components/results/result-verify-qr";
 import "./songadh-pragati-patrak.css";
 
 export type PragatiPatrakCardData = ResultCardData & {
@@ -22,10 +24,17 @@ export type PragatiPatrakCardData = ResultCardData & {
     ResultCardData["subjects"][number] & {
       first?: number | null;
       second?: number | null;
+      theory1?: number | null;
+      internal1?: number | null;
+      theory2?: number | null;
+      internal2?: number | null;
+      absent1?: boolean;
+      absent2?: boolean;
       letterGrade?: string | null;
     }
   >;
   schoolCode?: string;
+  examTerm?: PragatiExamTermScope;
   brand?: {
     trustGu?: string;
     nameGu?: string;
@@ -184,9 +193,18 @@ function RemarksBlock({
         </div>
 
         <div className="pp-rm-signs">
-          <div className="pp-rm-sign">વર્ગ શિક્ષક :-</div>
-          <div className="pp-rm-sign">આચાર્ય :-</div>
-          <div className="pp-rm-sign">વાલી :-</div>
+          <div className="pp-rm-sign">
+            <span className="pp-rm-fixed">વર્ગ શિક્ષક :-</span>
+            <span className="pp-rm-dots pp-rm-dots--solid" />
+          </div>
+          <div className="pp-rm-sign">
+            <span className="pp-rm-fixed">આચાર્ય :-</span>
+            <span className="pp-rm-dots pp-rm-dots--solid" />
+          </div>
+          <div className="pp-rm-sign">
+            <span className="pp-rm-fixed">વાલી :-</span>
+            <span className="pp-rm-dots pp-rm-dots--solid" />
+          </div>
         </div>
       </div>
     </div>
@@ -463,7 +481,13 @@ function MarksTable({
   );
 }
 
-export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData }) {
+export function SongadhPragatiPatrakCard({
+  data,
+  examTerm,
+}: {
+  data: PragatiPatrakCardData;
+  examTerm?: PragatiExamTermScope;
+}) {
   const st = data.student as ResultCardData["student"] & {
     dateOfBirth?: string | null;
   };
@@ -477,6 +501,7 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
   };
 
   const schoolCode = String(data.schoolCode || brand.diseCode || "").trim();
+  const activeExamTerm: PragatiExamTermScope = examTerm || data.examTerm || "all";
   // 24261004404: show out-of-100 only (no 80+20 columns). Legacy paper+internal
   // scores are folded into one total before the card renders.
   const upperPrimary = schoolCode === "24261004404";
@@ -492,10 +517,13 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
       absent1?: boolean;
       absent2?: boolean;
     };
+    // Display-only: always show paper + internal sum (DB unchanged)
     const first =
-      combineTheoryInternal(extra.theory1, extra.internal1) ?? extra.first ?? null;
+      combineTheoryInternal(extra.theory1, extra.internal1) ??
+      (extra.first != null ? Number(extra.first) : null);
     const second =
-      combineTheoryInternal(extra.theory2, extra.internal2) ?? extra.second ?? null;
+      combineTheoryInternal(extra.theory2, extra.internal2) ??
+      (extra.second != null ? Number(extra.second) : null);
     return {
       name: s.name,
       maxMarks: s.maxMarks,
@@ -514,10 +542,23 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
 
   const rows = buildPragatiSubjectRows(inputs, {
     schoolCode,
+    examTerm: activeExamTerm,
   });
   const t1 = sumPragatiColumn(rows, "sem1");
   const t2 = sumPragatiColumn(rows, "sem2");
   const ty = sumPragatiColumn(rows, "annual");
+
+  const sem1Res = activeExamTerm === "sem2" ? "" : pragatiResultLabel(t1.percentage);
+  const sem1Grade = activeExamTerm === "sem2" ? "" : t1.grade;
+  const sem2Res = activeExamTerm === "sem1" ? "" : pragatiResultLabel(t2.percentage);
+  const sem2Grade = activeExamTerm === "sem1" ? "" : t2.grade;
+  const annualRes =
+    activeExamTerm !== "all"
+      ? ""
+      : pragatiResultLabel(ty.percentage) ||
+        (ty.percentage != null ? (rc?.result || "").replace(/\(.*?\)/g, "").trim() : "");
+  const annualGrade =
+    activeExamTerm !== "all" || ty.percentage == null ? "" : ty.grade || t2.grade;
 
   const fullName = studentFullNameGu(st);
   const stdSec = [st.standard, st.section].filter(Boolean).join(" / ");
@@ -594,31 +635,28 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
           {/* 1 — પ્રથમ સત્ર (full, with result date) */}
           <RemarksBlock
             title="પ્રથમ સત્ર"
-            result={pragatiResultLabel(t1.percentage)}
-            grade={t1.grade}
-            attendancePresent={rc?.attendancePresent}
-            attendanceTotal={rc?.attendanceTotal}
+            result={sem1Res}
+            grade={sem1Grade}
+            attendancePresent={sem1Res ? rc?.attendancePresent : null}
+            attendanceTotal={sem1Res ? rc?.attendanceTotal : null}
             showResultDate
           />
           {/* 2 — દ્વિતીય સત્ર (no result date on official form) */}
           <RemarksBlock
             title="દ્વિતીય સત્ર"
-            result={pragatiResultLabel(t2.percentage)}
-            grade={t2.grade}
-            attendancePresent={rc?.attendancePresent}
-            attendanceTotal={rc?.attendanceTotal}
+            result={sem2Res}
+            grade={sem2Grade}
+            attendancePresent={sem2Res ? rc?.attendancePresent : null}
+            attendanceTotal={sem2Res ? rc?.attendanceTotal : null}
             showResultDate={false}
           />
           {/* 3 — વર્ષાન્તે / final block (full, with result date) */}
           <RemarksBlock
             title="વર્ષાન્તે"
-            result={
-              pragatiResultLabel(ty.percentage) ||
-              (rc?.result || "").replace(/\(.*?\)/g, "").trim()
-            }
-            grade={ty.grade || t2.grade}
-            attendancePresent={rc?.attendancePresent}
-            attendanceTotal={rc?.attendanceTotal}
+            result={annualRes}
+            grade={annualGrade}
+            attendancePresent={annualRes ? rc?.attendancePresent : null}
+            attendanceTotal={annualRes ? rc?.attendanceTotal : null}
             showResultDate
           />
         </div>
@@ -654,6 +692,16 @@ export function SongadhPragatiPatrakCard({ data }: { data: PragatiPatrakCardData
 
       <div className="pp-footer">
         <div className="pp-sign">વર્ગ શિક્ષકની સહી</div>
+        {data.verifyToken ? (
+          <ResultVerifyQr
+            token={data.verifyToken}
+            sizeMm={17.5}
+            color="#8b1a1a"
+            caption="પરિણામ ચકાસણી QR"
+            subCaption="Google Lens થી સ્કેન કરો"
+            layout="horizontal"
+          />
+        ) : null}
         <div className="pp-sign">આચાર્યની સહી</div>
       </div>
       <div className="pp-page-rule" aria-hidden />

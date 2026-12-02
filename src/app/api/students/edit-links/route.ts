@@ -9,6 +9,7 @@ import {
   generateEditLinkCode,
   generateEditLinkPassword,
   sealEditLinkPassword,
+  type EditLinkField,
 } from "@/lib/student-edit-link";
 
 const linkInclude = {
@@ -17,6 +18,39 @@ const linkInclude = {
   },
 } as const;
 
+async function createUniqueLinkForClass(params: {
+  schoolId: string;
+  classId: string;
+  fields: EditLinkField[];
+  userId: string;
+}) {
+  const password = generateEditLinkPassword();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateEditLinkCode();
+    try {
+      return await prisma.studentEditLink.create({
+        data: {
+          schoolId: params.schoolId,
+          classId: params.classId,
+          code,
+          passwordEnc: sealEditLinkPassword(password),
+          fieldsJson: params.fields,
+          createdById: params.userId,
+        },
+        include: linkInclude,
+      });
+    } catch (error) {
+      const codeTaken =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: string }).code === "P2002";
+      if (!codeTaken || attempt === 4) throw error;
+    }
+  }
+  return null;
+}
+
 export async function GET() {
   try {
     const session = await requireSchoolAuth(["school_admin"]);
@@ -24,7 +58,7 @@ export async function GET() {
       where: { schoolId: session.schoolId },
       include: linkInclude,
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: 100,
     });
     return NextResponse.json({ links: links.map(formatStoredEditLink) });
   } catch (error) {
@@ -40,88 +74,93 @@ export async function POST(request: NextRequest) {
   try {
     const session = await requireSchoolAuth(["school_admin"]);
     const body = await request.json();
-    const classId = String(body.classId || "").trim();
+    const rawIds: string[] = Array.isArray(body.classIds)
+      ? body.classIds.map((v: unknown) => String(v || "").trim()).filter(Boolean)
+      : [];
+    const singleId = String(body.classId || "").trim();
+    const classIds = Array.from(new Set(rawIds.length ? rawIds : singleId ? [singleId] : []));
+
     const fields = cleanEditLinkFields(body.fields);
-    if (!classId) {
+    if (!classIds.length) {
       return NextResponse.json({ error: "Select a class" }, { status: 400 });
     }
     if (!fields.length) {
       return NextResponse.json({ error: "Select at least one field" }, { status: 400 });
     }
 
-    const schoolClass = await prisma.schoolClass.findFirst({
-      where: { id: classId, schoolId: session.schoolId },
+    const schoolClasses = await prisma.schoolClass.findMany({
+      where: { id: { in: classIds }, schoolId: session.schoolId },
     });
-    if (!schoolClass) {
+    if (!schoolClasses.length) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 });
     }
 
-    const studentCount = await prisma.student.count({
-      where: {
-        schoolId: session.schoolId,
-        classId,
-        status: enrolledStudentStatusFilter(),
-      },
-    });
-    if (!studentCount) {
-      return NextResponse.json({ error: "This class has no students" }, { status: 400 });
-    }
-
-    const password = generateEditLinkPassword();
-    let created = null;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const code = generateEditLinkCode();
-      try {
-        created = await prisma.studentEditLink.create({
-          data: {
-            schoolId: session.schoolId,
-            classId,
-            code,
-            passwordEnc: sealEditLinkPassword(password),
-            fieldsJson: fields,
-            createdById: session.userId,
-          },
-          include: linkInclude,
-        });
-        break;
-      } catch (error) {
-        const codeTaken =
-          typeof error === "object" &&
-          error !== null &&
-          "code" in error &&
-          (error as { code?: string }).code === "P2002";
-        if (!codeTaken || attempt === 4) throw error;
-      }
-    }
-    if (!created) {
-      return NextResponse.json({ error: "Could not create link" }, { status: 500 });
-    }
-
-    const students = sortStudentsBySavedRoll(
-      await prisma.student.findMany({
+    const createdLinks = [];
+    for (const schoolClass of schoolClasses) {
+      const studentCount = await prisma.student.count({
         where: {
           schoolId: session.schoolId,
-          classId,
+          classId: schoolClass.id,
           status: enrolledStudentStatusFilter(),
         },
-        select: {
-          id: true,
-          firstName: true,
-          middleName: true,
-          surname: true,
-          gender: true,
-          grNumber: true,
-          rollNumber: true,
-        },
-      }),
-    );
+      });
+      if (!studentCount) continue;
+      const created = await createUniqueLinkForClass({
+        schoolId: session.schoolId,
+        classId: schoolClass.id,
+        fields,
+        userId: session.userId,
+      });
+      if (created) createdLinks.push(created);
+    }
 
-    return NextResponse.json({ link: formatStoredEditLink(created), students });
+    if (!createdLinks.length) {
+      return NextResponse.json(
+        { error: "Selected classes have no active students" },
+        { status: 400 },
+      );
+    }
+
+    const formatted = createdLinks.map(formatStoredEditLink);
+    const firstClassId = createdLinks[0]!.classId;
+    const students =
+      createdLinks.length === 1
+        ? sortStudentsBySavedRoll(
+            await prisma.student.findMany({
+              where: {
+                schoolId: session.schoolId,
+                classId: firstClassId,
+                status: enrolledStudentStatusFilter(),
+              },
+              select: {
+                id: true,
+                firstName: true,
+                middleName: true,
+                surname: true,
+                firstNameGu: true,
+                middleNameGu: true,
+                surnameGu: true,
+                fatherName: true,
+                fatherNameGu: true,
+                gender: true,
+                grNumber: true,
+                rollNumber: true,
+              },
+            }),
+          )
+        : [];
+
+    return NextResponse.json({
+      link: formatted[0],
+      links: formatted,
+      createdCount: formatted.length,
+      students,
+    });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error("[edit-links POST]", error);
-    return NextResponse.json({ error: "Failed to create link" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to create edit link" }, { status: 500 });
   }
 }

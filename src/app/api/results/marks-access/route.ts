@@ -17,9 +17,13 @@ export async function GET() {
           id: true,
           firstName: true,
           lastName: true,
+          firstNameGu: true,
+          lastNameGu: true,
+          photoPath: true,
+          mobileNumber: true,
           designation: true,
           employeeId: true,
-          user: { select: { role: true, isActive: true } },
+          user: { select: { role: true, isActive: true, email: true } },
           classes: { select: { id: true, name: true } },
         },
       }),
@@ -31,7 +35,17 @@ export async function GET() {
           name: true,
           standard: true,
           section: true,
+          stream: true,
           academicYear: true,
+          classTeacherId: true,
+          classTeacher: {
+            select: {
+              firstName: true,
+              lastName: true,
+              firstNameGu: true,
+              lastNameGu: true,
+            },
+          },
           classSubjects: {
             where: { isActive: true },
             orderBy: { sortOrder: "asc" },
@@ -47,22 +61,44 @@ export async function GET() {
     ]);
 
     return NextResponse.json({
-      staff: staff.map((person) => ({
-        id: person.id,
-        name: `${person.firstName} ${person.lastName}`.trim(),
-        designation: person.designation,
-        employeeId: person.employeeId,
-        hasTeacherLogin: person.user?.role === "teacher" && person.user.isActive,
-        classTeacherOf: person.classes.map((item) => item.name),
-      })),
-      classes: classes.map((item) => ({
-        id: item.id,
-        name: item.name,
-        standard: item.standard,
-        section: item.section,
-        academicYear: item.academicYear,
-        subjects: item.classSubjects,
-      })),
+      staff: staff.map((person) => {
+        const nameEn = `${person.firstName} ${person.lastName}`.trim();
+        const nameGu = [person.firstNameGu, person.lastNameGu].filter(Boolean).join(" ").trim();
+        return {
+          id: person.id,
+          name: nameGu || nameEn,
+          nameEn,
+          nameGu,
+          photoPath: person.photoPath,
+          mobileNumber: person.mobileNumber,
+          designation: person.designation,
+          employeeId: person.employeeId,
+          userRole: person.user?.role ?? null,
+          loginEmail: person.user?.email ?? null,
+          hasTeacherLogin: person.user?.role === "teacher" && person.user.isActive,
+          classTeacherOf: person.classes.map((item) => item.name),
+          classTeacherIds: person.classes.map((item) => item.id),
+        };
+      }),
+      classes: classes.map((item) => {
+        const ctGu = item.classTeacher
+          ? [item.classTeacher.firstNameGu, item.classTeacher.lastNameGu].filter(Boolean).join(" ").trim()
+          : "";
+        const ctEn = item.classTeacher
+          ? `${item.classTeacher.firstName} ${item.classTeacher.lastName}`.trim()
+          : "";
+        return {
+          id: item.id,
+          name: item.name,
+          standard: item.standard,
+          section: item.section,
+          stream: item.stream,
+          academicYear: item.academicYear,
+          classTeacherId: item.classTeacherId,
+          classTeacherName: ctGu || ctEn || null,
+          subjects: item.classSubjects,
+        };
+      }),
       grants,
     });
   } catch (error) {
@@ -145,5 +181,36 @@ export async function PUT(request: NextRequest) {
     }
     console.error("[marks-access PUT]", error);
     return NextResponse.json({ error: "Failed to save marks access" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = await requireSchoolAuth(["school_admin"]);
+    if (session.role === "supervisor") {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
+    const body = await request.json().catch(() => ({}));
+    const staffId = String(body.staffId || "").trim();
+    const classId = String(body.classId || "").trim();
+    if (!staffId) {
+      return NextResponse.json({ error: "Staff ID is required" }, { status: 400 });
+    }
+
+    await prisma.staffMarksGrant.deleteMany({
+      where: {
+        schoolId: session.schoolId,
+        staffId,
+        ...(classId ? { classId } : {}),
+      },
+    });
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error("[marks-access DELETE]", error);
+    return NextResponse.json({ error: "Failed to revoke marks access" }, { status: 500 });
   }
 }

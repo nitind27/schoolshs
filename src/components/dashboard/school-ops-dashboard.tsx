@@ -2,7 +2,7 @@
 
 import { Spinner, PageLoader } from "@/components/ui/loader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Users, FileCheck, CheckCircle, AlertCircle, Upload, Send, BookOpen, Briefcase, CreditCard, Star, CalendarDays, Award, Wallet, FileSpreadsheet, ClipboardCheck, Clock, BarChart3, Receipt } from "lucide-react";
+import { Users, FileCheck, CheckCircle, AlertCircle, Upload, Send, BookOpen, Briefcase, CreditCard, Star, CalendarDays, Award, Wallet, FileSpreadsheet, ClipboardCheck, Clock, BarChart3, Receipt, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useT } from "@/i18n/locale-provider";
 import {
@@ -12,6 +12,18 @@ import {
 } from "@/components/dashboard/dashboard-filters";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { DashboardPrintReport } from "@/components/dashboard/dashboard-print-report";
+import {
+  GovCommandOverviewPanel,
+  GovSchoolIdentityRibbon,
+} from "@/components/dashboard/gov-command-panels";
+import { GovStudentHub } from "@/components/dashboard/gov-student-hub";
+import { GovStaffHub } from "@/components/dashboard/gov-staff-hub";
+import { GovReportsHub } from "@/components/dashboard/gov-reports-hub";
+import {
+  GovInspectionPreviewModal,
+  GovInspectionPrintReport,
+  type GovCommandData,
+} from "@/components/dashboard/gov-inspection-print";
 import { DoughnutChart, VerticalBarChart, type ChartSegment } from "@/components/dashboard/charts";
 import {
   DashboardDrillModal,
@@ -82,36 +94,14 @@ interface Stats {
 
 const STATUS_KEYS = ["draft", "ready", "pending", "submitted", "approved", "rejected"] as const;
 
-type MainTab = "students" | "staff" | "reports";
+type MainTab = "overview" | "students" | "staff" | "reports";
 
-function pulseSparkPoints(seed: number): string {
-  const n = 9;
-  const pts: string[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const t = i / (n - 1);
-    const wave =
-      0.38 +
-      0.26 * Math.sin(seed * 0.13 + i * 0.85) +
-      0.12 * Math.sin(seed * 0.07 + i * 1.65);
-    const x = t * 80;
-    const y = 28 - Math.max(0.14, Math.min(0.9, wave)) * 24;
-    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-  }
-  return pts.join(" ");
-}
-
-function PulseSpark({ seed, color }: { seed: number; color: string }) {
+function PulseProgressBar({ percent, color }: { percent: number; color: string }) {
+  const safePct = Math.max(0, Math.min(100, Math.round(percent)));
   return (
-    <svg className="ops-pulse-spark" viewBox="0 0 80 32" preserveAspectRatio="none" aria-hidden>
-      <polyline
-        points={pulseSparkPoints(Math.max(1, seed))}
-        fill="none"
-        stroke={color}
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <span className="ops-pulse-bar" aria-hidden>
+      <i style={{ width: `${safePct}%`, backgroundColor: color }} />
+    </span>
   );
 }
 
@@ -162,7 +152,7 @@ export default function SchoolOpsDashboard() {
   });
   const [defaultAcademicYear, setDefaultAcademicYear] = useState<string>("");
   const yearBootstrappedRef = useRef(false);
-  const [mainTab, setMainTab] = useState<MainTab>("students");
+  const [mainTab, setMainTab] = useState<MainTab>("overview");
   const [drillTarget, setDrillTarget] = useState<DrillTarget | null>(null);
   const [drillOpen, setDrillOpen] = useState(false);
   const [quickList, setQuickList] = useState<{
@@ -186,6 +176,33 @@ export default function SchoolOpsDashboard() {
   } | null>(null);
   const [hrModal, setHrModal] = useState<HrModalKind | null>(null);
   const [opsOverview, setOpsOverview] = useState<OpsOverview | null>(null);
+  const [govCommand, setGovCommand] = useState<GovCommandData | null>(null);
+  const [govCommandError, setGovCommandError] = useState<string | null>(null);
+  const [govRetryNonce, setGovRetryNonce] = useState(0);
+  const [dashTheme, setDashTheme] = useState<"royal" | "emerald">("royal");
+  const [inspectionPreviewOpen, setInspectionPreviewOpen] = useState(false);
+  const [inspectionPrincipal, setInspectionPrincipal] = useState("");
+  const [inspectionNote, setInspectionNote] = useState("");
+
+  const toggleDashTheme = useCallback(() => {
+    setDashTheme((prev) => (prev === "royal" ? "emerald" : "royal"));
+  }, []);
+
+  const handlePrintInspection = useCallback(() => {
+    if (typeof window === "undefined") return;
+    document.body.classList.add("gov-inspection-printing");
+    const cleanup = () => {
+      document.body.classList.remove("gov-inspection-printing");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        window.print();
+        window.setTimeout(cleanup, 1500);
+      }, 100);
+    });
+  }, []);
 
   const openDrill = useCallback((dimension: DrillDimension, segment: ChartSegment) => {
     const value = segment.id ?? segment.label;
@@ -247,10 +264,28 @@ export default function SchoolOpsDashboard() {
       .catch(() => {
         if (!cancelled) setOpsOverview(null);
       });
+    fetch(`/api/stats/gov-command${q}`, { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (cancelled) return;
+        if (r.ok && d && !d?.error) {
+          setGovCommand(d);
+          setGovCommandError(null);
+        } else {
+          setGovCommand(null);
+          setGovCommandError(d?.error || `HTTP ${r.status}`);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setGovCommand(null);
+          setGovCommandError(err instanceof Error ? err.message : "Network error");
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [filters.academicYear]);
+  }, [filters.academicYear, govRetryNonce]);
 
   useEffect(() => {
     if (!stats && !hrSummary) return;
@@ -493,7 +528,7 @@ export default function SchoolOpsDashboard() {
   }
 
   return (
-    <div className="dashboard-page ops-dash ops-cards-v2 animate-fade-in">
+    <div className={`dashboard-page ops-dash ops-cards-v2 animate-fade-in ${dashTheme === "royal" ? "ops-theme-royal" : ""}`}>
       <DashboardHero
         schoolName={stats?.schoolName}
         logoPath={stats?.logoPath}
@@ -503,10 +538,28 @@ export default function SchoolOpsDashboard() {
           stats?.academicYear ||
           opsOverview?.academicYear
         }
+        theme={dashTheme}
+        onToggleTheme={toggleDashTheme}
+        liveSummary={
+          govCommand
+            ? {
+                presentPercent: govCommand.todayAttendance.presentPercent,
+                udisePercent: govCommand.udiseCompliance.overallReadinessPct,
+                pendingClassesCount: govCommand.todayAttendance.pendingClassesCount,
+              }
+            : null
+        }
       />
 
-      <BirthdayCelebrationCard autoOpen={birthdayAutoOpen} />
-      <DeactivationFeed />
+      <GovSchoolIdentityRibbon
+        data={govCommand}
+        onPrintInspection={() => setInspectionPreviewOpen(true)}
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch empty:hidden [&>*:only-child]:xl:col-span-2">
+        <BirthdayCelebrationCard autoOpen={birthdayAutoOpen} />
+        <DeactivationFeed />
+      </div>
 
       {error && (
         <div className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 shadow-sm">
@@ -521,6 +574,22 @@ export default function SchoolOpsDashboard() {
         aria-label={t("dashboard.mainTabsLabel")}
         role="tablist"
       >
+        <button
+          type="button"
+          role="tab"
+          className={mainTab === "overview" ? "is-active" : undefined}
+          aria-selected={mainTab === "overview"}
+          onClick={() => setMainTab("overview")}
+        >
+          <span className="ops-main-tab-ico is-overview"><Landmark className="h-4 w-4" /></span>
+          <span className="ops-main-tab-copy">
+            <span className="ops-main-tab-label">શાળા કમાન્ડ</span>
+            <small>UDISE+ · હાજરી · બોર્ડ</small>
+          </span>
+          <em className="ops-main-tab-count">
+            {govCommand ? `${govCommand.udiseCompliance.overallReadinessPct}%` : "…"}
+          </em>
+        </button>
         <button
           type="button"
           role="tab"
@@ -568,6 +637,20 @@ export default function SchoolOpsDashboard() {
       </nav>
 
       <div key={mainTab} className="ops-panel-view" data-panel={mainTab}>
+      {mainTab === "overview" && (
+        <GovCommandOverviewPanel
+          data={govCommand}
+          error={govCommandError}
+          onRetry={() => {
+            setGovCommandError(null);
+            setGovRetryNonce((n) => n + 1);
+          }}
+          staffTotal={hrSummary?.totalStaff ?? stats?.totalStaff ?? 0}
+          staffMarked={hrSummary?.attendanceMarked ?? 0}
+          scholarshipReadyPct={stats?.completionRate ?? 0}
+          onPrintInspection={() => setInspectionPreviewOpen(true)}
+        />
+      )}
       {mainTab === "students" && (
       <>
       <div className="ops-desk ops-desk-compact">
@@ -595,20 +678,34 @@ export default function SchoolOpsDashboard() {
                 <strong>{(stats?.total || 0).toLocaleString("en-IN")}</strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintStudents")}</span>
               </span>
-              <PulseSpark seed={stats?.total || 1} color="#2563EB" />
+              <PulseProgressBar
+                percent={stats?.completionRate ?? (stats?.total ? 100 : 0)}
+                color="#2563EB"
+              />
             </button>
             <button
               type="button"
               className="ops-pulse-tile is-emerald"
-              onClick={() => setMainTab("staff")}
+              onClick={() => openQuickList("admission", "pending", t("admissionStatus.pending"))}
             >
-              <span className="ops-pulse-ico"><Briefcase className="h-4 w-4" /></span>
+              <span className="ops-pulse-ico"><ClipboardCheck className="h-4 w-4" /></span>
               <span className="ops-pulse-copy">
-                <span className="ops-pulse-kicker">{t("dashboard.totalStaff")}</span>
-                <strong>{(hrSummary?.totalStaff ?? stats?.totalStaff ?? opsOverview?.staff?.total ?? 0).toLocaleString("en-IN")}</strong>
-                <span className="ops-pulse-hint">{t("dashboard.pulseHintStaff")}</span>
+                <span className="ops-pulse-kicker">વેરિફિકેશન બાકી</span>
+                <strong>{(stats?.admissions?.pending ?? opsOverview?.admissions?.pending ?? 0).toLocaleString("en-IN")}</strong>
+                <span className="ops-pulse-hint">Pending Admissions</span>
               </span>
-              <PulseSpark seed={hrSummary?.totalStaff ?? stats?.totalStaff ?? 2} color="#047857" />
+              <PulseProgressBar
+                percent={
+                  stats?.total
+                    ? Math.round(
+                        (((stats?.admissions?.verified ?? opsOverview?.admissions?.verified ?? 0) /
+                          Math.max(1, stats.total)) *
+                          100),
+                      )
+                    : 0
+                }
+                color="#047857"
+              />
             </button>
             <Link href="/classes" className="ops-pulse-tile is-amber">
               <span className="ops-pulse-ico"><BookOpen className="h-4 w-4" /></span>
@@ -617,7 +714,18 @@ export default function SchoolOpsDashboard() {
                 <strong>{(stats?.totalClasses || opsOverview?.classes?.total || 0).toLocaleString("en-IN")}</strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintClasses")}</span>
               </span>
-              <PulseSpark seed={stats?.totalClasses || 3} color="#D97706" />
+              <PulseProgressBar
+                percent={
+                  govCommand?.todayAttendance.totalClasses
+                    ? Math.round(
+                        (govCommand.todayAttendance.markedClassesCount /
+                          govCommand.todayAttendance.totalClasses) *
+                          100,
+                      )
+                    : (stats?.totalClasses ? 100 : 0)
+                }
+                color="#D97706"
+              />
             </Link>
             <Link href="/subjects" className="ops-pulse-tile is-violet">
               <span className="ops-pulse-ico"><Award className="h-4 w-4" /></span>
@@ -626,7 +734,10 @@ export default function SchoolOpsDashboard() {
                 <strong>{(opsOverview?.subjects?.total || 0).toLocaleString("en-IN")}</strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintSubjects")}</span>
               </span>
-              <PulseSpark seed={opsOverview?.subjects?.total || 4} color="#7C3AED" />
+              <PulseProgressBar
+                percent={opsOverview?.subjects?.total ? 100 : 0}
+                color="#7C3AED"
+              />
             </Link>
             <Link href="/attendance" className="ops-pulse-tile is-slate">
               <span className="ops-pulse-ico"><CalendarDays className="h-4 w-4" /></span>
@@ -637,11 +748,41 @@ export default function SchoolOpsDashboard() {
                 </strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintAttendance")}</span>
               </span>
-              <PulseSpark seed={opsOverview?.attendance?.monthsMarkedThisMonth || 5} color="#0891B2" />
+              <PulseProgressBar
+                percent={
+                  stats?.totalClasses
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          ((opsOverview?.attendance?.monthsMarkedThisMonth || 0) /
+                            stats.totalClasses) *
+                            100,
+                        ),
+                      )
+                    : 0
+                }
+                color="#0891B2"
+              />
             </Link>
           </div>
         </section>
       </div>
+
+      <GovStudentHub
+        total={stats?.total || 0}
+        byStatus={stats?.byStatus || {}}
+        byCategory={stats?.byCategory || []}
+        byClass={stats?.byClass || []}
+        byGender={stats?.byGender || { male: 0, female: 0, other: 0, total: 0 }}
+        withoutPhoto={opsOverview?.students?.withoutPhoto ?? opsOverview?.idCards?.needingPhoto ?? 0}
+        scholarshipHref={scholarshipHref}
+        onOpenClass={(standard, section, label) =>
+          openDrill("class", { id: `${standard}|${section}`, label, value: 0, color: "" })
+        }
+        onOpenCategory={(category) =>
+          openDrill("category", { id: category, label: category, value: 0, color: "" })
+        }
+      />
 
       <section className="ops-insights ops-insights-compact ops-student-manage">
         <div className="ops-flow-more ops-staff-shortcuts">
@@ -726,7 +867,10 @@ export default function SchoolOpsDashboard() {
                 <strong>{(hrSummary?.totalStaff ?? stats?.totalStaff ?? 0).toLocaleString("en-IN")}</strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintStaff")}</span>
               </span>
-              <PulseSpark seed={hrSummary?.totalStaff ?? stats?.totalStaff ?? 1} color="#047857" />
+              <PulseProgressBar
+                percent={(hrSummary?.totalStaff ?? stats?.totalStaff ?? 0) > 0 ? 100 : 0}
+                color="#047857"
+              />
             </button>
             <button type="button" className="ops-pulse-tile is-slate" onClick={() => setHrModal("attendance")}>
               <span className="ops-pulse-ico"><ClipboardCheck className="h-4 w-4" /></span>
@@ -738,7 +882,18 @@ export default function SchoolOpsDashboard() {
                 </strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintAttnMarked")}</span>
               </span>
-              <PulseSpark seed={hrSummary?.attendanceMarked || 2} color="#0891B2" />
+              <PulseProgressBar
+                percent={
+                  (hrSummary?.totalStaff || stats?.totalStaff || 0) > 0
+                    ? Math.round(
+                        ((hrSummary?.attendanceMarked || 0) /
+                          (hrSummary?.totalStaff || stats?.totalStaff || 1)) *
+                          100,
+                      )
+                    : 0
+                }
+                color="#0891B2"
+              />
             </button>
             <button type="button" className="ops-pulse-tile is-amber" onClick={() => setHrModal("attendanceUnmarked")}>
               <span className="ops-pulse-ico"><Clock className="h-4 w-4" /></span>
@@ -755,7 +910,23 @@ export default function SchoolOpsDashboard() {
                 </strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintAttnUnmarked")}</span>
               </span>
-              <PulseSpark seed={hrSummary?.attendanceUnmarked || 3} color="#D97706" />
+              <PulseProgressBar
+                percent={
+                  (hrSummary?.totalStaff || stats?.totalStaff || 0) > 0
+                    ? Math.round(
+                        ((hrSummary?.attendanceUnmarked ??
+                          Math.max(
+                            0,
+                            (hrSummary?.totalStaff || stats?.totalStaff || 0) -
+                              (hrSummary?.attendanceMarked || 0),
+                          )) /
+                          (hrSummary?.totalStaff || stats?.totalStaff || 1)) *
+                          100,
+                      )
+                    : 0
+                }
+                color="#D97706"
+              />
             </button>
             <button type="button" className="ops-pulse-tile is-blue" onClick={() => setHrModal("payrollPaid")}>
               <span className="ops-pulse-ico"><Wallet className="h-4 w-4" /></span>
@@ -764,7 +935,18 @@ export default function SchoolOpsDashboard() {
                 <strong>{(hrSummary?.payrollPaid || 0).toLocaleString("en-IN")}</strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintPaid")}</span>
               </span>
-              <PulseSpark seed={hrSummary?.payrollPaid || 4} color="#2563EB" />
+              <PulseProgressBar
+                percent={
+                  (hrSummary?.payrollPaid || 0) + (hrSummary?.payrollPending || 0) > 0
+                    ? Math.round(
+                        ((hrSummary?.payrollPaid || 0) /
+                          ((hrSummary?.payrollPaid || 0) + (hrSummary?.payrollPending || 0))) *
+                          100,
+                      )
+                    : 0
+                }
+                color="#2563EB"
+              />
             </button>
             <button type="button" className="ops-pulse-tile is-rose" onClick={() => setHrModal("payrollPending")}>
               <span className="ops-pulse-ico"><AlertCircle className="h-4 w-4" /></span>
@@ -773,11 +955,31 @@ export default function SchoolOpsDashboard() {
                 <strong>{(hrSummary?.payrollPending || 0).toLocaleString("en-IN")}</strong>
                 <span className="ops-pulse-hint">{t("dashboard.pulseHintPayPending")}</span>
               </span>
-              <PulseSpark seed={hrSummary?.payrollPending || 5} color="#E11D48" />
+              <PulseProgressBar
+                percent={
+                  (hrSummary?.payrollPaid || 0) + (hrSummary?.payrollPending || 0) > 0
+                    ? Math.round(
+                        ((hrSummary?.payrollPending || 0) /
+                          ((hrSummary?.payrollPaid || 0) + (hrSummary?.payrollPending || 0))) *
+                          100,
+                      )
+                    : 0
+                }
+                color="#E11D48"
+              />
             </button>
           </div>
         </section>
       </div>
+
+      <GovStaffHub
+        hrSummary={hrSummary}
+        staffByDesignation={stats?.staffByDesignation || []}
+        appTeachersActive={govCommand?.schoolIdentity.mobileAppTeachersActive ?? 0}
+        appTeachersTotal={govCommand?.schoolIdentity.totalActiveTeachers ?? (hrSummary?.totalStaff ?? stats?.totalStaff ?? 0)}
+        onOpenDesignation={(designation) => openQuickList("staff", designation, designation)}
+        onOpenPayrollModal={(kind) => setHrModal(kind)}
+      />
 
       <section className="ops-insights ops-insights-staff ops-insights-compact">
         <div className="ops-insights-body">
@@ -885,7 +1087,13 @@ export default function SchoolOpsDashboard() {
       )}
 
       {mainTab === "reports" && (
-        <DashboardReportsPanel
+        <>
+          <GovReportsHub
+            govCommand={govCommand}
+            completionRate={stats?.completionRate ?? 0}
+            onPrintInspection={() => setInspectionPreviewOpen(true)}
+          />
+          <DashboardReportsPanel
           filters={filters}
           filterMeta={filterMeta}
           defaultAcademicYear={defaultAcademicYear}
@@ -925,6 +1133,7 @@ export default function SchoolOpsDashboard() {
           onOpenStaffList={(value, label) => openQuickList("staff", value, label)}
           onOpenHr={setHrModal}
         />
+        </>
       )}
       </div>
 
@@ -936,6 +1145,28 @@ export default function SchoolOpsDashboard() {
       )}
 
       <DashboardPrintReport report={reportData} students={printStudents} options={printOptions} />
+      <GovInspectionPrintReport
+        data={govCommand}
+        staffTotal={hrSummary?.totalStaff ?? stats?.totalStaff ?? 0}
+        staffPresent={hrSummary?.attendanceMarked ?? 0}
+        principalName={inspectionPrincipal || undefined}
+        inspectionNote={inspectionNote}
+      />
+      <GovInspectionPreviewModal
+        open={inspectionPreviewOpen}
+        onClose={() => setInspectionPreviewOpen(false)}
+        onPrint={() => {
+          setInspectionPreviewOpen(false);
+          handlePrintInspection();
+        }}
+        data={govCommand}
+        staffTotal={hrSummary?.totalStaff ?? stats?.totalStaff ?? 0}
+        staffPresent={hrSummary?.attendanceMarked ?? 0}
+        principalName={inspectionPrincipal}
+        onPrincipalNameChange={setInspectionPrincipal}
+        inspectionNote={inspectionNote}
+        onInspectionNoteChange={setInspectionNote}
+      />
 
       <DashboardDrillModal
         key={drillTarget ? `${drillTarget.dimension}:${drillTarget.value}` : "drill"}

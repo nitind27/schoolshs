@@ -11,7 +11,7 @@ import {
   StudentSection,
   StudentEmptyState,
 } from "@/components/student-portal/student-portal-ui";
-import { Award, Printer, TrendingUp, Medal, BookOpen } from "lucide-react";
+import { Award, Printer, TrendingUp, Medal, BookOpen, ShieldCheck } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 
 export default function StudentResultsPage() {
@@ -26,6 +26,7 @@ export default function StudentResultsPage() {
   const examSummary =
     (student.examSummary as Array<{
       examId: string;
+      verifyToken?: string;
       termKey: string;
       termLabelEn?: string;
       termLabelGu?: string;
@@ -119,6 +120,18 @@ export default function StudentResultsPage() {
                       {t("studentPortal.seatNo")}: {item.seatNumber}
                     </p>
                   ) : null}
+                  {item.verifyToken ? (
+                    <div className="mt-3 pt-2.5 border-t border-slate-100">
+                      <Link
+                        href={`/verify/result/${encodeURIComponent(item.verifyToken)}`}
+                        target="_blank"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-900"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Verify Online</span>
+                      </Link>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -191,6 +204,20 @@ export default function StudentResultsPage() {
                       </div>
                     </div>
 
+                    {typeof rc.verifyToken === "string" && rc.verifyToken ? (
+                      <Link
+                        href={`/verify/result/${encodeURIComponent(rc.verifyToken)}`}
+                        target="_blank"
+                      >
+                        <Button
+                          variant="outline"
+                          className="gap-1.5 rounded-xl border-emerald-300 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 text-xs font-bold py-2.5"
+                        >
+                          <ShieldCheck className="h-4 w-4" />
+                          <span>Verify Link</span>
+                        </Button>
+                      </Link>
+                    ) : null}
                     {rc.examId != null && (
                       <Link href={`/student/results/print?examId=${rc.examId as string}`}>
                         <Button className="gap-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-sm text-xs font-bold py-2.5">
