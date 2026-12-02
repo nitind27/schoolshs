@@ -22,6 +22,7 @@ import {
   readTermScore,
   resolveExamPassingMarks,
   resolveExamSubjectMaxMarks,
+  resolveTermAttendanceForStudent,
   secondaryStd10TermMeta,
   secondaryStd9TermMeta,
   type ExamTermDef,
@@ -334,14 +335,16 @@ function resolvePrintSubjectMarks(opts: {
   if (hasFinal) {
     const obtained =
       Number(finalPaper || 0) + Number(finalInternal || 0);
+    const finOutOf = fin ? termOutOf(fin) : 0;
     const max =
       opts.subjectMax === 0
         ? 0
         : customClassMax ||
+          (finOutOf > 0 ? finOutOf : 0) ||
           (customExamSubjectMax && !ctx?.hasExplicitFinalScores
             ? customExamSubjectMax
             : 0) ||
-          (fin ? termOutOf(fin) || configuredMax : configuredMax);
+          configuredMax;
     return {
       marksObtained: obtained,
       maxMarks: max,
@@ -571,6 +574,49 @@ export async function buildExamPrintPayload(opts: {
       const pn = yc.passNumber?.trim();
       if (pn && !fallbackPassByStudent.has(yc.studentId)) {
         fallbackPassByStudent.set(yc.studentId, pn);
+      }
+    }
+  }
+
+  // Dynamic school exam seat numbers from ExamSeatAssignment (e.g. continuous 6-A -> 8-B series)
+  const seatNumberByStudent = new Map<string, string>();
+  if (studentIds.length) {
+    const examSeats = await prisma.examSeatAssignment.findMany({
+      where: { schoolId, studentId: { in: studentIds } },
+      select: { examId: true, studentId: true, termKey: true, seatNumber: true, updatedAt: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    const byStudent = new Map<string, typeof examSeats>();
+    for (const row of examSeats) {
+      const list = byStudent.get(row.studentId) || [];
+      list.push(row);
+      byStudent.set(row.studentId, list);
+    }
+    const preferredTerms = [
+      effectiveTermKey,
+      secondCompTerm?.key,
+      firstCompTerm?.key,
+      finTermForCtx?.key,
+      "final",
+      "mid2",
+      "mid1",
+    ].filter((k): k is string => Boolean(k));
+
+    for (const sid of studentIds) {
+      const rows = byStudent.get(sid);
+      if (!rows?.length) continue;
+      const sameExam = rows.filter((r) => r.examId === exam.id);
+      const pool = sameExam.length ? sameExam : rows;
+      let picked: (typeof rows)[number] | undefined;
+      for (const tk of preferredTerms) {
+        picked = pool.find((r) => r.termKey === tk && r.seatNumber?.trim());
+        if (picked) break;
+      }
+      if (!picked) {
+        picked = pool.find((r) => r.seatNumber?.trim());
+      }
+      if (picked?.seatNumber?.trim()) {
+        seatNumberByStudent.set(sid, picked.seatNumber.trim());
       }
     }
   }
@@ -811,12 +857,25 @@ export async function buildExamPrintPayload(opts: {
           : null;
 
       const attFallback = attendanceFallbackByStudent.get(student.id);
+      const termAttendance = resolveTermAttendanceForStudent(termMeta, student.id, {
+        present: rc?.attendancePresent ?? attFallback?.present ?? null,
+        total: rc?.attendanceTotal ?? attFallback?.total ?? null,
+      });
+      const activeScopeAttendance =
+        normalizedSem === "sem1"
+          ? termAttendance.sem1
+          : normalizedSem === "sem2"
+            ? termAttendance.sem2
+            : effectiveTermKey && termAttendance.byTerm[effectiveTermKey]
+              ? termAttendance.byTerm[effectiveTermKey]
+              : termAttendance.annual;
+      const examSeatNumber = seatNumberByStudent.get(student.id) || null;
       const resolvedPassNumber =
-        rc?.passNumber?.trim() || fallbackPassByStudent.get(student.id) || null;
+        examSeatNumber || rc?.passNumber?.trim() || fallbackPassByStudent.get(student.id) || null;
       const resolvedAttendanceTotal =
-        rc?.attendanceTotal ?? attFallback?.total ?? null;
+        activeScopeAttendance.total ?? rc?.attendanceTotal ?? attFallback?.total ?? null;
       const resolvedAttendancePresent =
-        rc?.attendancePresent ?? attFallback?.present ?? null;
+        activeScopeAttendance.present ?? rc?.attendancePresent ?? attFallback?.present ?? null;
       const resolvedResult = rc?.result?.trim() || computedResult || null;
 
       const verifyToken = await createResultVerifyToken({
@@ -827,19 +886,22 @@ export async function buildExamPrintPayload(opts: {
       });
 
       return {
-        student: { ...student, id: student.id },
+        student: { ...student, id: student.id, examSeatNumber },
         verifyToken,
         reportCard:
           rc ||
           resolvedPassNumber ||
           resolvedAttendanceTotal != null ||
           resolvedAttendancePresent != null ||
+          termAttendance.sem1.total != null ||
+          termAttendance.sem2.total != null ||
           resolvedResult
             ? {
                 ...(rc || {}),
                 passNumber: resolvedPassNumber,
                 attendanceTotal: resolvedAttendanceTotal,
                 attendancePresent: resolvedAttendancePresent,
+                termAttendance,
                 result: resolvedResult,
                 rank: rc?.rank ?? null,
               }
@@ -944,6 +1006,12 @@ export async function buildExamPrintPayload(opts: {
               passNumber: null,
               attendanceTotal: null,
               attendancePresent: null,
+              termAttendance: {
+                byTerm: {},
+                sem1: { present: null, total: null },
+                sem2: { present: null, total: null },
+                annual: { present: null, total: null },
+              },
               result: null,
             }),
             rank: r,

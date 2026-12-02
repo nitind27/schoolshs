@@ -265,6 +265,7 @@ export async function PUT(request: NextRequest) {
         version: 2 as const,
         terms: nextTerms,
         midExamCount: nextTerms.filter((t) => t.role === "component").length,
+        ...(prev.termAttendance ? { termAttendance: prev.termAttendance } : {}),
       };
 
       const sheetCfg = await getClassMarksSheetConfig(

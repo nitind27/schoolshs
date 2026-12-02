@@ -36,6 +36,7 @@ function SongadhSecondaryCard({
 }) {
   const st = data.student;
   const rc = data.reportCard;
+  const seatDisplay = st.examSeatNumber || rc?.passNumber || st.rollNumber;
   const [yStart, yEnd] = formatAcademicYearLabel(data.exam.academicYear).split(
     " - ",
   );
@@ -109,7 +110,7 @@ function SongadhSecondaryCard({
           <span className="ss-ann-field ss-ann-field-grow">
             <span className="ss-ann-lbl">પરીક્ષા ક્રમાંક</span>
             <span className="ss-ann-dot ss-ann-dot-grow">
-              {st.rollNumber ? <strong>{toGuDigits(st.rollNumber)}</strong> : "\u00A0"}
+              {seatDisplay ? <strong>{toGuDigits(seatDisplay)}</strong> : "\u00A0"}
             </span>
           </span>
         </div>

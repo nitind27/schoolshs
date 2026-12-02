@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   FileSpreadsheet,
   Filter,
@@ -189,6 +190,15 @@ export default function ResultsPage() {
       badge: "Access",
       iconGrad: "from-rose-500 to-pink-600",
       cardCls: "border-rose-200/80 bg-gradient-to-br from-rose-50/80 via-white to-white hover:border-rose-300",
+    },
+    {
+      href: "/results/attendance",
+      icon: ClipboardList,
+      title: "પરીક્ષા મુજબ હાજરી",
+      desc: "પ્રથમ / દ્વિતીય સત્ર મુજબ કુલ અને હાજર દિવસ",
+      badge: "Attendance",
+      iconGrad: "from-cyan-500 to-teal-600",
+      cardCls: "border-cyan-200/80 bg-gradient-to-br from-cyan-50/80 via-white to-white hover:border-cyan-300",
     },
   ];
 

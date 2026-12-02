@@ -218,6 +218,12 @@ function AttendanceContent() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">{t("attendance.pageSubtitle")}</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/results/attendance${filters.classId ? `?classId=${encodeURIComponent(filters.classId)}` : ""}`}>
+            <Button variant="outline" size="sm" className="border-cyan-300 bg-cyan-50/70 text-cyan-900 hover:bg-cyan-100">
+              પરીક્ષા મુજબ હાજરી (પરિણામ)
+            </Button>
+          </Link>
         {loaded && rows.length > 0 && (
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={markAllPresent}>
@@ -235,6 +241,7 @@ function AttendanceContent() {
             </Button>
           </div>
         )}
+        </div>
       </div>
 
       <CertificateFilters value={filters} onChange={setFilters} onLoad={load} showMonth />

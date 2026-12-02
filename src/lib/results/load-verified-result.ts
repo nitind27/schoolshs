@@ -11,6 +11,7 @@ import {
   isComputerTerm,
   isValidTermKey,
   parseExamTermMeta,
+  resolveTermAttendanceForStudent,
 } from "@/lib/results/exam-terms";
 import {
   parseResultVerifyToken,
@@ -331,6 +332,11 @@ export async function loadVerifiedResultByToken(
               ? "નાપાસ (FAIL)"
               : "અપૂર્ણ (PENDING)";
 
+        const termAttendance = resolveTermAttendanceForStudent(meta, student.id);
+        const scopedAttendance =
+          termAttendance.byTerm[term.key] ||
+          (term.role === "final" ? termAttendance.sem2 : termAttendance.sem1);
+
         return {
           verificationCode,
           verifiedAtIso,
@@ -364,8 +370,8 @@ export async function loadVerifiedResultByToken(
             rank: rankMap.get(student.id) ?? null,
             resultText: resultLabel,
             passNumber: null,
-            attendancePresent: null,
-            attendanceTotal: null,
+            attendancePresent: scopedAttendance.present ?? null,
+            attendanceTotal: scopedAttendance.total ?? null,
           },
           subjects,
         };
@@ -410,6 +416,7 @@ export async function loadVerifiedResultByToken(
       section: String(card.student.section || payload.exam.section || ""),
       dateOfBirth: card.student.dateOfBirth || "",
       childUid: card.student.childUid || "",
+      seatNumber: card.student.examSeatNumber || rc?.passNumber || "",
     },
     summary: {
       obtained: totals?.totalFinal ?? rc?.totalMarks ?? null,
@@ -419,7 +426,7 @@ export async function loadVerifiedResultByToken(
       grade: (totals && "grade" in totals ? (totals.grade as string | undefined) : null) || rc?.grade || null,
       rank: rc?.rank ?? null,
       resultText: rc?.result || null,
-      passNumber: rc?.passNumber || null,
+      passNumber: rc?.passNumber || card.student.examSeatNumber || null,
       attendancePresent: rc?.attendancePresent ?? null,
       attendanceTotal: rc?.attendanceTotal ?? null,
       achievementTotal: totals?.totalAchievement ?? 0,

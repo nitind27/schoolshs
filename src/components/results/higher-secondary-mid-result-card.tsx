@@ -39,6 +39,7 @@ type HigherSecondaryTermStudent = {
   middleNameGu?: string | null;
   surnameGu?: string | null;
   rollNumber?: string | null;
+  examSeatNumber?: string | null;
   grNumber?: string | null;
   dateOfBirth?: string | null;
   subjectMarks: Array<{

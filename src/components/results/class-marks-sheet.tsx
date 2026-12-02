@@ -62,7 +62,8 @@ export type MarksSheetStudent = {
   rollNumber?: string | null;
   grNumber?: string | null;
   dateOfBirth: string;
-  examNumber: number;
+  examSeatNumber?: string | null;
+  examNumber: number | string;
   passNumber: string;
   attendancePresent: number | null;
   attendanceTotal: number | null;

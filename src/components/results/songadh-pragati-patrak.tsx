@@ -615,7 +615,11 @@ export function SongadhPragatiPatrakCard({
             ધોરણ/વર્ગ :- <ValueOrBlank value={toGuDigits(stdSec)} w={80} />
           </span>
           <span>
-            પરીક્ષા નં :- <ValueOrBlank value={toGuDigits(st.rollNumber)} w={70} />
+            પરીક્ષા નં :-{" "}
+            <ValueOrBlank
+              value={toGuDigits(st.examSeatNumber || rc?.passNumber || st.rollNumber)}
+              w={70}
+            />
           </span>
           <span>
             વર્ગ ક્રમાંક :- <ValueOrBlank value={toGuDigits(st.rollNumber)} w={50} />
@@ -630,36 +634,103 @@ export function SongadhPragatiPatrakCard({
         <div className="pp-marks-wrap">
           <MarksTable rows={rows} splitScheme={false} />
         </div>
-        <div className="pp-remarks" aria-label="શેરો">
-          <div className="pp-remarks-title">શેરો</div>
-          {/* 1 — પ્રથમ સત્ર (full, with result date) */}
-          <RemarksBlock
-            title="પ્રથમ સત્ર"
-            result={sem1Res}
-            grade={sem1Grade}
-            attendancePresent={sem1Res ? rc?.attendancePresent : null}
-            attendanceTotal={sem1Res ? rc?.attendanceTotal : null}
-            showResultDate
-          />
-          {/* 2 — દ્વિતીય સત્ર (no result date on official form) */}
-          <RemarksBlock
-            title="દ્વિતીય સત્ર"
-            result={sem2Res}
-            grade={sem2Grade}
-            attendancePresent={sem2Res ? rc?.attendancePresent : null}
-            attendanceTotal={sem2Res ? rc?.attendanceTotal : null}
-            showResultDate={false}
-          />
-          {/* 3 — વર્ષાન્તે / final block (full, with result date) */}
-          <RemarksBlock
-            title="વર્ષાન્તે"
-            result={annualRes}
-            grade={annualGrade}
-            attendancePresent={annualRes ? rc?.attendancePresent : null}
-            attendanceTotal={annualRes ? rc?.attendanceTotal : null}
-            showResultDate
-          />
-        </div>
+        {(() => {
+          const tAtt = rc?.termAttendance;
+          const sem1Att = tAtt?.sem1;
+          const sem2Att = tAtt?.sem2;
+          const annAtt = tAtt?.annual;
+          const hasSem1TermAtt =
+            sem1Att != null && (sem1Att.total != null || sem1Att.present != null);
+          const hasSem2TermAtt =
+            sem2Att != null && (sem2Att.total != null || sem2Att.present != null);
+          const hasAnnTermAtt =
+            annAtt != null && (annAtt.total != null || annAtt.present != null);
+
+          const sem1Present =
+            activeExamTerm === "sem2"
+              ? null
+              : hasSem1TermAtt
+                ? sem1Att.present ?? null
+                : sem1Res
+                  ? rc?.attendancePresent
+                  : null;
+          const sem1Total =
+            activeExamTerm === "sem2"
+              ? null
+              : hasSem1TermAtt
+                ? sem1Att.total ?? null
+                : sem1Res
+                  ? rc?.attendanceTotal
+                  : null;
+
+          const sem2Present =
+            activeExamTerm === "sem1"
+              ? null
+              : hasSem2TermAtt
+                ? sem2Att.present ?? null
+                : sem2Res
+                  ? rc?.attendancePresent
+                  : null;
+          const sem2Total =
+            activeExamTerm === "sem1"
+              ? null
+              : hasSem2TermAtt
+                ? sem2Att.total ?? null
+                : sem2Res
+                  ? rc?.attendanceTotal
+                  : null;
+
+          const showAnnualAtt =
+            activeExamTerm === "all" &&
+            (Boolean(annualRes) || (hasSem1TermAtt && hasSem2TermAtt));
+          const annualPresent = !showAnnualAtt
+            ? null
+            : hasAnnTermAtt
+              ? annAtt.present ?? null
+              : annualRes
+                ? rc?.attendancePresent
+                : null;
+          const annualTotal = !showAnnualAtt
+            ? null
+            : hasAnnTermAtt
+              ? annAtt.total ?? null
+              : annualRes
+                ? rc?.attendanceTotal
+                : null;
+
+          return (
+            <div className="pp-remarks" aria-label="શેરો">
+              <div className="pp-remarks-title">શેરો</div>
+              {/* 1 — પ્રથમ સત્ર (full, with result date) */}
+              <RemarksBlock
+                title="પ્રથમ સત્ર"
+                result={sem1Res}
+                grade={sem1Grade}
+                attendancePresent={sem1Present}
+                attendanceTotal={sem1Total}
+                showResultDate
+              />
+              {/* 2 — દ્વિતીય સત્ર (no result date on official form) */}
+              <RemarksBlock
+                title="દ્વિતીય સત્ર"
+                result={sem2Res}
+                grade={sem2Grade}
+                attendancePresent={sem2Present}
+                attendanceTotal={sem2Total}
+                showResultDate={false}
+              />
+              {/* 3 — વર્ષાન્તે / final block (full, with result date) */}
+              <RemarksBlock
+                title="વર્ષાન્તે"
+                result={annualRes}
+                grade={annualGrade}
+                attendancePresent={annualPresent}
+                attendanceTotal={annualTotal}
+                showResultDate
+              />
+            </div>
+          );
+        })()}
       </div>
 
       <div className="pp-notice">

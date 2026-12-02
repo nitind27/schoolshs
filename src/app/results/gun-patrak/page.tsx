@@ -162,10 +162,12 @@ function GunPatrakInner() {
           const mark = st.subjectMarks.find((m) => m.subjectCode === subject.code);
           const paper = mark?.termValue ?? null;
           const internal = mark?.internalValue ?? null;
+          const combinedMarks =
+            paper != null || internal != null ? (paper ?? 0) + (internal ?? 0) : null;
           return {
             studentId: st.studentId,
             examNo: gunPatrakExamNo(seats[st.studentId], st.rollNumber, index + 1),
-            marks: mark?.isAbsent ? null : paper != null ? paper : internal,
+            marks: mark?.isAbsent ? null : combinedMarks,
             absent: Boolean(mark?.isAbsent),
           };
         }),

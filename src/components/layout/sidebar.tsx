@@ -253,6 +253,13 @@ const useNavGroups = (
       },
       {
         type: "link",
+        href: "/results/attendance",
+        label: "પરીક્ષા મુજબ હાજરી",
+        icon: ClipboardCheck,
+        featureKey: "results",
+      },
+      {
+        type: "link",
         href: "/attendance",
         label: t("navExt.studentAttendance"),
         icon: ClipboardList,

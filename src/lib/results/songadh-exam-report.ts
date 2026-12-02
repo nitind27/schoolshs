@@ -377,6 +377,7 @@ export function buildSongadhExamReport(params: {
     middleNameGu?: string | null;
     grNumber?: string | null;
     rollNumber?: string | null;
+    examSeatNumber?: string | null;
     fatherName?: string | null;
     fatherNameGu?: string | null;
   };
@@ -411,7 +412,7 @@ export function buildSongadhExamReport(params: {
 
   return {
     srNo: params.srNo ?? student.rollNumber ?? "",
-    examNumber: reportCard?.passNumber?.trim() || "",
+    examNumber: student.examSeatNumber?.trim() || reportCard?.passNumber?.trim() || student.rollNumber?.trim() || "",
     grNumber: student.grNumber?.trim() || "",
     standard: String(params.standard || "").trim(),
     section: String(params.section || "").trim(),

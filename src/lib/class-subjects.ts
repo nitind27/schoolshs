@@ -588,7 +588,11 @@ export async function ensureClassExam(
   if (upperPrimaryResult && isReplaceableUpperPrimaryMeta(parseExamTermMeta(exam.termMeta))) {
     const entered = await prisma.examResult.count({ where: { examId: exam.id } });
     if (entered === 0) {
-      const nextMeta = upperPrimaryResultTermMeta();
+      const currentMeta = parseExamTermMeta(exam.termMeta);
+      const nextMeta = {
+        ...upperPrimaryResultTermMeta(),
+        ...(currentMeta.termAttendance ? { termAttendance: currentMeta.termAttendance } : {}),
+      };
       await syncExamSubjects(
         exam.id,
         sheetConfig.subjects,

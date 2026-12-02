@@ -423,12 +423,19 @@ export default function TermMarksPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {data && (
-            <Link href={`/results/gun-patrak?classId=${data.class.id}&term=${data.term.key}`}>
-              <Button size="lg" variant="outline" className="gap-2">
-                <Printer className="h-4 w-4" />
-                {t("results.gunPatrakTitle")}
-              </Button>
-            </Link>
+            <>
+              <Link href={`/results/attendance?classId=${data.class.id}&term=${data.term.key}`}>
+                <Button size="lg" variant="outline" className="gap-2 border-cyan-300 text-cyan-900 hover:bg-cyan-50">
+                  પરીક્ષા મુજબ હાજરી
+                </Button>
+              </Link>
+              <Link href={`/results/gun-patrak?classId=${data.class.id}&term=${data.term.key}`}>
+                <Button size="lg" variant="outline" className="gap-2">
+                  <Printer className="h-4 w-4" />
+                  {t("results.gunPatrakTitle")}
+                </Button>
+              </Link>
+            </>
           )}
           {data &&
             ((["11", "12"].includes(data.class.standard) &&
@@ -602,23 +609,44 @@ export default function TermMarksPage() {
                         </th>
                         );
                       })}
+                      <th className="p-2 text-center min-w-[92px] text-xs font-semibold text-[#0f294a] bg-slate-100/80">
+                        <div>કુલ ગુણ</div>
+                        <div className="text-[10px] font-normal text-slate-500">Total &amp; %</div>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((st, i) => (
+                    {rows.map((st, i) => {
+                      const stuNumeric = st.subjectMarks.filter((s) => s.subjectType === "numeric");
+                      let stuObt = 0;
+                      let stuMax = 0;
+                      for (const sub of stuNumeric) {
+                        const pMax = sub.paperMax ?? paperOutOf;
+                        const iMax = hasInternal ? (data.term.internalMax ?? 0) : 0;
+                        stuMax += pMax + iMax;
+                        if (!sub.isAbsent) {
+                          stuObt += Number(sub.termValue || 0) + Number(sub.internalValue || 0);
+                        }
+                      }
+                      const stuPct = stuMax > 0 ? Math.round((stuObt / stuMax) * 1000) / 10 : 0;
+                      return (
                       <tr key={st.studentId} className="border-b hover:bg-blue-50/30">
                         <td className="p-2 sticky left-0 bg-white text-slate-400">{i + 1}</td>
                         <td className="p-2 sticky left-12 bg-white font-mono text-xs">{st.rollNumber || "—"}</td>
                         <td className="p-2 sticky left-[104px] bg-white font-medium whitespace-nowrap font-gujarati">
                           {studentFullNameGu(st)}
                         </td>
-                        {st.subjectMarks.filter((s) => s.subjectType === "numeric").map((sub, colIdx) => {
+                        {stuNumeric.map((sub, colIdx) => {
                           const subMax = sub.paperMax ?? paperOutOf;
                           const paperInvalid = isOutOfMax(sub.termValue, subMax);
                           const internalInvalid = isOutOfMax(
                             sub.internalValue ?? null,
                             data.term.internalMax ?? 0,
                           );
+                          const combinedSub =
+                            !sub.isAbsent && (sub.termValue != null || sub.internalValue != null)
+                              ? Number(sub.termValue || 0) + Number(sub.internalValue || 0)
+                              : null;
                           return (
                           <td key={sub.subjectCode} className={cn("p-1 text-center align-top", sub.isAbsent && "bg-amber-50")}>
                             <div className="flex flex-col gap-1 items-center">
@@ -676,6 +704,11 @@ export default function TermMarksPage() {
                                   placeholder={t("examsHub.teacherShort")}
                                 />
                               )}
+                              {hasInternal && combinedSub != null && (
+                                <span className="inline-flex items-center rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 tabular-nums">
+                                  ={combinedSub}/{subMax + (data.term.internalMax ?? 0)}
+                                </span>
+                              )}
                               <label
                                 className={cn(
                                   "inline-flex items-center gap-1 text-[10px] font-bold leading-none select-none",
@@ -698,8 +731,17 @@ export default function TermMarksPage() {
                           </td>
                           );
                         })}
+                        <td className="p-2 text-center bg-slate-50/70 tabular-nums">
+                          <div className="text-xs font-extrabold text-[#0f294a]">
+                            {stuObt}/{stuMax}
+                          </div>
+                          <div className="text-[10px] font-semibold text-slate-500">
+                            {stuPct}%
+                          </div>
+                        </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

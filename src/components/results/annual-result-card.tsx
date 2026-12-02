@@ -20,6 +20,7 @@ export type ResultCardData = {
     middleNameGu?: string | null;
     surnameGu?: string | null;
     rollNumber?: string | null;
+    examSeatNumber?: string | null;
     grNumber?: string | null;
     standard?: string | null;
     section?: string | null;
@@ -44,6 +45,12 @@ export type ResultCardData = {
     passNumber?: string | null;
     attendancePresent?: number | null;
     attendanceTotal?: number | null;
+    termAttendance?: {
+      byTerm?: Record<string, { present: number | null; total: number | null }>;
+      sem1?: { present: number | null; total: number | null };
+      sem2?: { present: number | null; total: number | null };
+      annual?: { present: number | null; total: number | null };
+    } | null;
     percentage?: number | null;
     totalMarks?: number | null;
     reopeningDate?: string | null;
@@ -151,7 +158,11 @@ function ResultFront({ data }: { data: ResultCardData }) {
             વર્ગ : <Dot w={50} val={section} />
           </span>
           <span>
-            પરીક્ષા ક્રમાંક : <Dot w={80} val={toGuDigits(st.rollNumber)} />
+            પરીક્ષા ક્રમાંક :{" "}
+            <Dot
+              w={80}
+              val={toGuDigits(st.examSeatNumber || rc?.passNumber || st.rollNumber)}
+            />
           </span>
         </div>
         <div className="rc-row rc-row-2">

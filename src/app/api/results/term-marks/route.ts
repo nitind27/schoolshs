@@ -168,6 +168,12 @@ export async function GET(request: NextRequest) {
       ),
       allowedCodes,
     );
+    const seatRows = await prisma.examSeatAssignment.findMany({
+      where: { schoolId: session.schoolId, examId: exam.id, termKey: term.key },
+      select: { studentId: true, seatNumber: true },
+    });
+    const seatByStudentId = new Map(seatRows.map((s) => [s.studentId, s.seatNumber]));
+
     const visibleStudents = await Promise.all(
       students.map(async (st) => {
         const summary = summarizeTermMarks(st.subjectMarks, examRules, term.passMarks);
@@ -179,6 +185,7 @@ export async function GET(request: NextRequest) {
         });
         return {
           ...st,
+          examSeatNumber: seatByStudentId.get(st.studentId) || null,
           verifyToken,
           subjectMarks: filterByTeacherSubjects(st.subjectMarks, allowedCodes),
           obtained: summary.obtained,
@@ -277,7 +284,7 @@ export async function POST(request: NextRequest) {
         next.midExamCount = next.terms.filter((t) => t.role === "component").length;
       }
 
-      // Preserve publish state from previous by key
+      // Preserve publish state and termAttendance from previous by key
       next.terms = next.terms.map((term) => {
         const prev = getTerm(meta, term.key);
         if (!prev) return term;
@@ -289,6 +296,9 @@ export async function POST(request: NextRequest) {
           examDate: term.examDate ?? prev.examDate,
         };
       });
+      if (meta.termAttendance) {
+        next.termAttendance = meta.termAttendance;
+      }
 
       await prisma.exam.update({
         where: { id: examId },

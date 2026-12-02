@@ -122,12 +122,24 @@ export function resolveTermPassMarks(
   return requiredMarksForTotal(outOf, rules);
 }
 
+export interface TermAttendanceRecord {
+  /** Total working days in this exam term (હાજરી કુલ) */
+  totalDays: number;
+  /** Present days keyed by studentId (હાજર દિવસ) */
+  students: Record<string, number>;
+  updatedAt?: string | null;
+}
+
+export type ExamTermAttendanceMap = Record<string, TermAttendanceRecord>;
+
 export interface ExamTermMeta {
   version: 2;
   /** Ordered list — components first, final last */
   terms: ExamTermDef[];
   /** Derived for older UI; component count */
   midExamCount: number;
+  /** Optional per-term exam attendance (keyed by term.key or "annual") */
+  termAttendance?: ExamTermAttendanceMap;
 }
 
 const LEGACY_FIELD: Record<string, string> = {
@@ -148,7 +160,7 @@ function slugify(label: string): string {
 }
 
 export function makeTermKey(label: string, existing: string[]): string {
-  let key = slugify(label);
+  const key = slugify(label);
   if (!existing.includes(key) && key !== "final" && key !== "internal")
     return key;
   let i = 2;
@@ -456,6 +468,42 @@ function normalizeFromLegacyRecord(parsed: {
   return base;
 }
 
+export function normalizeTermAttendanceMap(
+  raw: unknown,
+): ExamTermAttendanceMap | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: ExamTermAttendanceMap = {};
+  for (const [termKey, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = String(termKey || "").trim();
+    if (!cleanKey || !entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const rawTotal = Number(obj.totalDays);
+    const totalDays =
+      Number.isFinite(rawTotal) && rawTotal >= 0
+        ? Math.min(366, Math.round(rawTotal))
+        : 0;
+    const students: Record<string, number> = {};
+    if (obj.students && typeof obj.students === "object" && !Array.isArray(obj.students)) {
+      for (const [sid, val] of Object.entries(obj.students as Record<string, unknown>)) {
+        const cleanSid = String(sid || "").trim();
+        if (!cleanSid || val === null || val === undefined || val === "") continue;
+        const n = Number(val);
+        if (!Number.isFinite(n) || n < 0) continue;
+        const clamped = totalDays > 0 ? Math.min(totalDays, Math.round(n)) : Math.round(n);
+        students[cleanSid] = clamped;
+      }
+    }
+    if (totalDays > 0 || Object.keys(students).length > 0) {
+      out[cleanKey] = {
+        totalDays,
+        students,
+        updatedAt: typeof obj.updatedAt === "string" ? obj.updatedAt : null,
+      };
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function parseExamTermMeta(raw?: string | null): ExamTermMeta {
   if (!raw) return defaultExamTermMeta(2);
   try {
@@ -463,7 +511,9 @@ export function parseExamTermMeta(raw?: string | null): ExamTermMeta {
       version?: number;
       midExamCount?: unknown;
       terms?: ExamTermDef[] | Record<string, Partial<ExamTermDef>>;
+      termAttendance?: unknown;
     };
+    const termAttendance = normalizeTermAttendanceMap(parsed.termAttendance);
 
     if (Array.isArray(parsed.terms)) {
       const terms = parsed.terms
@@ -509,7 +559,8 @@ export function parseExamTermMeta(raw?: string | null): ExamTermMeta {
       // Do NOT auto-inject a final — use exactly what was saved
       if (!finals.length && !components.length) {
         // Truly empty — nothing was saved yet
-        return defaultExamTermMeta(2);
+        const base = defaultExamTermMeta(2);
+        return termAttendance ? { ...base, termAttendance } : base;
       }
       const ordered = finals.length
         ? [...components, finals[finals.length - 1]!]
@@ -518,18 +569,21 @@ export function parseExamTermMeta(raw?: string | null): ExamTermMeta {
         version: 2,
         terms: ordered,
         midExamCount: components.length,
+        ...(termAttendance ? { termAttendance } : {}),
       };
     }
 
     // Legacy Record shape
     if (parsed.terms && typeof parsed.terms === "object") {
-      return normalizeFromLegacyRecord({
+      const legacy = normalizeFromLegacyRecord({
         midExamCount: parsed.midExamCount,
         terms: parsed.terms as Record<string, Partial<ExamTermDef>>,
       });
+      return termAttendance ? { ...legacy, termAttendance } : legacy;
     }
 
-    return defaultExamTermMeta(2);
+    const fallback = defaultExamTermMeta(2);
+    return termAttendance ? { ...fallback, termAttendance } : fallback;
   } catch {
     return defaultExamTermMeta(2);
   }
@@ -538,10 +592,12 @@ export function parseExamTermMeta(raw?: string | null): ExamTermMeta {
 export function serializeExamTermMeta(meta: ExamTermMeta): string {
   const components = meta.terms.filter((t) => t.role === "component");
   const final = meta.terms.find((t) => t.role === "final");
+  const termAttendance = normalizeTermAttendanceMap(meta.termAttendance);
   const normalized: ExamTermMeta = {
     version: 2,
     terms: final ? [...components, final] : components,
     midExamCount: components.length,
+    ...(termAttendance ? { termAttendance } : {}),
   };
   return JSON.stringify(normalized);
 }
@@ -1300,10 +1356,12 @@ export function readTermInternalScore(
   if (term.key === "mid1" || term.fieldKey === "first") {
     if (map.first != null) return Number(map.first);
     if (map.mid1 != null) return Number(map.mid1);
+    if (map.sem1 != null) return Number(map.sem1);
   }
   if (term.key === "mid2" || term.fieldKey === "second") {
     if (map.second != null) return Number(map.second);
     if (map.mid2 != null) return Number(map.mid2);
+    if (map.sem2 != null) return Number(map.sem2);
   }
 
   return null;
@@ -1856,7 +1914,129 @@ export function mergeExamTermIntoMeta(
     version: 2,
     terms: final ? [...components, final] : components,
     midExamCount: components.length,
+    ...(prev?.termAttendance ? { termAttendance: prev.termAttendance } : {}),
   };
+}
+
+export type ResolvedTermAttendanceBucket = {
+  present: number | null;
+  total: number | null;
+};
+
+export type ResolvedStudentTermAttendance = {
+  byTerm: Record<string, ResolvedTermAttendanceBucket>;
+  sem1: ResolvedTermAttendanceBucket;
+  sem2: ResolvedTermAttendanceBucket;
+  annual: ResolvedTermAttendanceBucket;
+};
+
+/**
+ * Resolve per-exam and combined annual attendance for one student from `Exam.termMeta.termAttendance`,
+ * mapping first/second exam keys cleanly to `sem1`, `sem2`, and `annual` (sum of saved terms).
+ */
+export function resolveTermAttendanceForStudent(
+  meta: ExamTermMeta,
+  studentId: string,
+  fallbackAnnual?: { present: number | null; total: number | null } | null,
+): ResolvedStudentTermAttendance {
+  const map = meta.termAttendance || {};
+  const byTerm: Record<string, ResolvedTermAttendanceBucket> = {};
+
+  const pickBucket = (key?: string | null): ResolvedTermAttendanceBucket => {
+    if (!key) return { present: null, total: null };
+    const rec = map[key];
+    if (!rec) return { present: null, total: null };
+    const rawPresent = Object.prototype.hasOwnProperty.call(rec.students, studentId)
+      ? rec.students[studentId]
+      : null;
+    const total = rec.totalDays > 0 ? rec.totalDays : rawPresent != null ? rec.totalDays : null;
+    const present = rawPresent != null && Number.isFinite(rawPresent) ? rawPresent : null;
+    return { present, total };
+  };
+
+  for (const key of Object.keys(map)) {
+    byTerm[key] = pickBucket(key);
+  }
+
+  const comps = componentTerms(meta).filter((t) => !isComputerTerm(t));
+  const fin = meta.terms.find((t) => t.role === "final") || null;
+  const firstKey = comps[0]?.key || "mid1";
+  const secondTerm =
+    comps[1] &&
+    ((comps[1].maxMarks || 0) > 0 || (comps[1].internalMax || 0) > 0)
+      ? comps[1]
+      : fin;
+  const secondKey = secondTerm?.key || "mid2";
+
+  const sem1Bucket =
+    byTerm[firstKey]?.total != null || byTerm[firstKey]?.present != null
+      ? byTerm[firstKey]
+      : byTerm.sem1 || byTerm.mid1 || { present: null, total: null };
+  const sem2Bucket =
+    byTerm[secondKey]?.total != null || byTerm[secondKey]?.present != null
+      ? byTerm[secondKey]
+      : byTerm.sem2 || byTerm.mid2 || byTerm.final || { present: null, total: null };
+
+  if (sem1Bucket.total != null || sem1Bucket.present != null) {
+    byTerm.sem1 = sem1Bucket;
+  }
+  if (sem2Bucket.total != null || sem2Bucket.present != null) {
+    byTerm.sem2 = sem2Bucket;
+  }
+
+  let annual: ResolvedTermAttendanceBucket;
+  if (byTerm.annual && (byTerm.annual.total != null || byTerm.annual.present != null)) {
+    annual = byTerm.annual;
+  } else {
+    let totalSum = 0;
+    let hasTotal = false;
+    let presentSum = 0;
+    let hasPresent = false;
+    const seenKeys = new Set<string>();
+    const termOrderKeys = [
+      ...meta.terms.filter((t) => !isComputerTerm(t)).map((t) => t.key),
+      ...Object.keys(map),
+    ];
+    for (const k of termOrderKeys) {
+      if (k === "annual" || k === "sem1" || k === "sem2" || seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      const rec = map[k];
+      if (!rec) continue;
+      const p = Object.prototype.hasOwnProperty.call(rec.students, studentId)
+        ? rec.students[studentId]
+        : null;
+      if (rec.totalDays > 0) {
+        totalSum += rec.totalDays;
+        hasTotal = true;
+      }
+      if (p != null && Number.isFinite(p)) {
+        presentSum += p;
+        hasPresent = true;
+      }
+    }
+    if (hasTotal || hasPresent) {
+      annual = {
+        present: hasPresent ? presentSum : null,
+        total: hasTotal ? totalSum : null,
+      };
+    } else if (
+      fallbackAnnual &&
+      (fallbackAnnual.present != null || fallbackAnnual.total != null)
+    ) {
+      annual = {
+        present: fallbackAnnual.present ?? null,
+        total: fallbackAnnual.total ?? null,
+      };
+    } else {
+      annual = { present: null, total: null };
+    }
+  }
+
+  if (annual.total != null || annual.present != null) {
+    byTerm.annual = annual;
+  }
+
+  return { byTerm, sem1: sem1Bucket, sem2: sem2Bucket, annual };
 }
 
 export { parseTermRemarks, serializeTermRemarks };

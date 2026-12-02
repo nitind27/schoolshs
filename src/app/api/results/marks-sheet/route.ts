@@ -78,8 +78,32 @@ export async function GET(request: NextRequest) {
       where: { examId: exam.id },
     });
 
+    const seatRows = await prisma.examSeatAssignment.findMany({
+      where: { schoolId: session.schoolId, examId: exam.id },
+      select: { studentId: true, termKey: true, seatNumber: true, updatedAt: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    const seatByStudent = new Map<string, string>();
+    const seatTermOrder = ["final", "mid2", "mid1"];
+    for (const st of schoolClass.students) {
+      const list = seatRows.filter((s) => s.studentId === st.id && s.seatNumber?.trim());
+      if (!list.length) continue;
+      let picked = list[0];
+      for (const tk of seatTermOrder) {
+        const hit = list.find((s) => s.termKey === tk);
+        if (hit) {
+          picked = hit;
+          break;
+        }
+      }
+      if (picked?.seatNumber?.trim()) {
+        seatByStudent.set(st.id, picked.seatNumber.trim());
+      }
+    }
+
     const students = schoolClass.students.map((st, idx) => {
       const rc = reportCards.find((r) => r.studentId === st.id);
+      const seatNumber = seatByStudent.get(st.id) || null;
       const subjectInputs: SubjectMarksInput[] = sheetConfig.subjects.map((def) => {
         const examSub = matchSubject(def, examSubjects);
         const result = examSub
@@ -112,8 +136,9 @@ export async function GET(request: NextRequest) {
         rollNumber: st.rollNumber,
         grNumber: st.grNumber,
         dateOfBirth: st.dateOfBirth,
-        examNumber: idx + 1,
-        passNumber: rc?.passNumber || String(idx + 1),
+        examSeatNumber: seatNumber,
+        examNumber: seatNumber || rc?.passNumber || idx + 1,
+        passNumber: seatNumber || rc?.passNumber || String(idx + 1),
         attendancePresent: rc?.attendancePresent ?? null,
         attendanceTotal: rc?.attendanceTotal ?? null,
         subjectInputs,
