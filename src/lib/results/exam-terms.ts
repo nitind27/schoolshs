@@ -617,6 +617,27 @@ export function componentTerms(meta: ExamTermMeta): ExamTermDef[] {
   return meta.terms.filter((t) => t.role === "component");
 }
 
+/** Semester rank by key/fieldKey — stored JSON order may list mid2 before mid1. */
+export function semesterRank(term: ExamTermDef): number {
+  const key = String(term.key || "").toLowerCase();
+  const field = String(term.fieldKey || "").toLowerCase();
+  if (key === "mid1" || field === "first") return 0;
+  if (key === "mid2" || field === "second") return 1;
+  if (key === "mid3" || field === "third") return 2;
+  return 3;
+}
+
+/**
+ * Component terms in semester order (પ્રથમ → દ્વિતીય → …).
+ * Display code must use this — never assume stored order is sem1, sem2.
+ */
+export function orderedComponentTerms(meta: ExamTermMeta): ExamTermDef[] {
+  return componentTerms(meta)
+    .map((term, index) => ({ term, index }))
+    .sort((a, b) => semesterRank(a.term) - semesterRank(b.term) || a.index - b.index)
+    .map(({ term }) => term);
+}
+
 export function finalTerm(meta: ExamTermMeta): ExamTermDef {
   return meta.terms.find((t) => t.role === "final") || createFinalTerm();
 }

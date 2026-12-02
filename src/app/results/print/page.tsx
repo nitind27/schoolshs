@@ -291,8 +291,17 @@ function PrintInner() {
       );
     }),
   );
+  // School 24261004404: પરિણામમાં મૂળભૂત રીતે ફક્ત પ્રથમ સત્ર જ રહે.
+  // દ્વિતીય / બંને જો user જાતે પસંદ કરે તો જ દેખાય.
   const effectivePragatiSem: PragatiExamTermScope =
-    selectedSem || (hasLoadedSem2 ? "all" : hasLoadedSem1 ? "sem1" : "all");
+    selectedSem ||
+    (effectiveSchoolCode === "24261004404"
+      ? "sem1"
+      : hasLoadedSem2
+        ? "all"
+        : hasLoadedSem1
+          ? "sem1"
+          : "all");
 
   const packBrand =
     CERTIFICATE_PACK_BRANDS[effectiveSchoolCode] ||

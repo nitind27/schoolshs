@@ -11,11 +11,11 @@ import { parseTermRemarks, type MarksSheetTermData } from "@/lib/results/marks-s
 import {
   combineStoredTermMarks,
   computerTerms,
-  componentTerms,
   finalTerm,
   hasComputerExams,
   isComputerSubject,
   isComputerTerm,
+  orderedComponentTerms,
   parseExamTermMeta,
   readTermAbsent,
   readTermInternalScore,
@@ -35,6 +35,11 @@ import {
   parseDaysJson,
 } from "@/lib/attendance";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
+import {
+  assignSectionSeatNumbers,
+  isEarlierDivision,
+  sectionCode,
+} from "@/lib/exam-seat-series";
 
 function parseAcademicYearBounds(academicYear: string): {
   startYear: number;
@@ -161,9 +166,11 @@ function splitSemesterMarks(
 ) {
   const useComputer =
     isComputerSubject(subjectCode, subjectName) && hasComputerExams(meta);
+  // Semester order by key (mid1=પ્રથમ, mid2=દ્વિતીય) — stored order may be reversed,
+  // which previously leaked પ્રથમ marks into the દ્વિતીય column.
   const comps = useComputer
     ? computerTerms(meta)
-    : componentTerms(meta).filter((examTerm) => !isComputerTerm(examTerm));
+    : orderedComponentTerms(meta).filter((examTerm) => !isComputerTerm(examTerm));
   const secondComponent = comps[1];
   const second: ExamTermDef | null =
     secondComponent &&
@@ -278,7 +285,7 @@ function resolvePrintSubjectMarks(opts: {
     hasComputerExams(opts.termMeta);
   const comps = useComputer
     ? computerTerms(opts.termMeta)
-    : componentTerms(opts.termMeta).filter((t) => !isComputerTerm(t));
+    : orderedComponentTerms(opts.termMeta).filter((t) => !isComputerTerm(t));
   const fin = useComputer ? null : finalTerm(opts.termMeta);
   const hasExplicitFinal = Boolean(
     !useComputer && opts.termMeta.terms.some((t) => t.role === "final"),
@@ -507,7 +514,7 @@ export async function buildExamPrintPayload(opts: {
   }
 
   const finTermForCtx = termMeta.terms.find((t) => t.role === "final") || null;
-  const compTermsForCtx = componentTerms(termMeta).filter((t) => !isComputerTerm(t));
+  const compTermsForCtx = orderedComponentTerms(termMeta).filter((t) => !isComputerTerm(t));
   const firstCompTerm = compTermsForCtx[0] || null;
   const secondCompTerm =
     compTermsForCtx[1] &&
@@ -617,6 +624,56 @@ export async function buildExamPrintPayload(opts: {
       }
       if (picked?.seatNumber?.trim()) {
         seatNumberByStudent.set(sid, picked.seatNumber.trim());
+      }
+    }
+  }
+
+  // Class-wise exam seat series fallback — same numbers as the Exam Seat
+  // Numbers page (saved assignment wins; otherwise the continuous series
+  // 6-A → 6-B → 7-A … by roll). Never fall back to roll number for પરીક્ષા નં.
+  {
+    const classIdOf = (s: (typeof students)[number]) =>
+      (s as { classId?: string | null }).classId ||
+      (s as { schoolClass?: { id?: string } | null }).schoolClass?.id ||
+      "";
+    const distinctClassIds = [
+      ...new Set(students.map(classIdOf).filter(Boolean)),
+    ];
+    if (distinctClassIds.length) {
+      const yearClasses = await prisma.schoolClass.findMany({
+        where: { schoolId, academicYear: exam.academicYear },
+        select: { id: true, standard: true, section: true, stream: true, name: true },
+      });
+      const classById = new Map(yearClasses.map((c) => [c.id, c]));
+      for (const cid of distinctClassIds) {
+        const schoolClass = classById.get(cid);
+        if (!schoolClass) continue;
+        const earlierIds = yearClasses
+          .filter((c) => c.id !== cid && isEarlierDivision(schoolClass, c))
+          .map((c) => c.id);
+        const offset = earlierIds.length
+          ? await prisma.student.count({
+              where: {
+                schoolId,
+                classId: { in: earlierIds },
+                status: { not: "archived" },
+              },
+            })
+          : 0;
+        const classStudents = await prisma.student.findMany({
+          where: { schoolId, classId: cid, status: { not: "archived" } },
+          select: { id: true, rollNumber: true },
+        });
+        const suggested = assignSectionSeatNumbers(classStudents, {
+          section: sectionCode(schoolClass.section, schoolClass.name),
+          offset,
+        });
+        for (const s of students) {
+          if (classIdOf(s) !== cid) continue;
+          if (seatNumberByStudent.has(s.id)) continue;
+          const seat = suggested[s.id];
+          if (seat) seatNumberByStudent.set(s.id, seat);
+        }
       }
     }
   }

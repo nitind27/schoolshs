@@ -617,7 +617,7 @@ export function SongadhPragatiPatrakCard({
           <span>
             પરીક્ષા નં :-{" "}
             <ValueOrBlank
-              value={toGuDigits(st.examSeatNumber || rc?.passNumber || st.rollNumber)}
+              value={toGuDigits(st.examSeatNumber || rc?.passNumber)}
               w={70}
             />
           </span>
