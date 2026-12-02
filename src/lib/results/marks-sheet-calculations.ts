@@ -596,15 +596,22 @@ export function subjectPassFail(
   return isSubjectPassing(Number(obtained), max) ? "પાસ" : "નાપાસ";
 }
 
-export function assignSheetRanks<T extends { id: string; percentage: number | null; finalTotal: number }>(
+export function assignSheetRanks<
+  T extends { id: string; percentage: number | null; finalTotal: number; result?: string | null },
+>(
   rows: T[],
 ): (T & { rank: number | null })[] {
-  // Rank everyone with any obtained marks (pass or fail) so ક્રમ always shows
-  const eligible = rows.filter(
-    (r) =>
+  // Rank sirf har-subject-pass students ko milega — fail student ko rank nahi
+  // milega aur woh rank counting me bhi nahi gina jayega (same rule everywhere).
+  // `result` na diya ho to purana behaviour (marks wale sab eligible).
+  const eligible = rows.filter((r) => {
+    const hasMarks =
       (r.percentage != null && Number(r.percentage) > 0) ||
-      (Number(r.finalTotal) || 0) > 0,
-  );
+      (Number(r.finalTotal) || 0) > 0;
+    if (!hasMarks) return false;
+    if (r.result != null && r.result !== "") return !/નાપાસ|fail/i.test(r.result);
+    return true;
+  });
   const sorted = [...eligible].sort((a, b) => {
     const ap = a.percentage ?? 0;
     const bp = b.percentage ?? 0;

@@ -595,11 +595,16 @@ export async function loadReleaseDashboardData(
     };
   });
 
-  // Dynamic rank assignment if any student with marks lacks rank
-  const needRank = rawRows.some((r) => r.status !== "pending" && r.rank == null);
+  for (const r of rawRows) {
+    if (r.status !== "pass") r.rank = null;
+  }
+
+  // Rank sirf PASS students ko — fail student ko rank nahi aur counting me bhi nahi
+  // (builder se aaya rank fail ke liye pehle se null hota hai; yahan bhi wahi rule)
+  const needRank = rawRows.some((r) => r.status === "pass" && r.rank == null);
   if (needRank) {
     const rankSorted = [...rawRows]
-      .filter((r) => r.status !== "pending" && r.percentage != null)
+      .filter((r) => r.status === "pass" && r.percentage != null)
       .sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0) || b.obtained - a.obtained);
     const rankById = new Map<string, number>();
     let curRank = 1;

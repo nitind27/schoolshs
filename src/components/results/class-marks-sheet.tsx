@@ -863,6 +863,7 @@ export function ClassMarksSheetView({
         ...s,
         finalTotal: Number(s.computed.summaryCells.final) || 0,
         percentage: s.computed.footer.percentage,
+        result: s.computed.footer.result || "",
       })),
     );
     onStudentsChange(

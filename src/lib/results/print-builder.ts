@@ -977,10 +977,30 @@ export async function buildExamPrintPayload(opts: {
     const rankMap = new Map<string, number>();
     const classKeyOf = (s: { classId?: string | null; standard?: string | null; section?: string | null }) =>
       s.classId || `${s.standard || ""}|${s.section || ""}`;
+    // Rank sirf unhi ko milega jo HAR subject me pass hain — fail student ko
+    // rank nahi milega aur woh rank counting me bhi nahi gina jayega.
+    const isPassCard = (c: (typeof cards)[number]): boolean => {
+      if (!c.hasMarks || !c.totals) return false;
+      const numeric = c.subjects
+        .filter((row) => row.marksObtained != null || row.finalMarks != null || row.isAbsent)
+        .map((row) => ({
+          marksObtained: Number(row.marksObtained || 0),
+          achievementMarks: row.achievementMarks || 0,
+          graceMarks: row.graceMarks || 0,
+          maxMarks: row.maxMarks,
+          passMarks: row.passMarks,
+          isAbsent: row.isAbsent,
+        }));
+      return (
+        computeResultStatus(c.totals.percentage, c.totals.totalGrace, examRules, numeric) !==
+        "નાપાસ થાય છે"
+      );
+    };
     if (!filterStudentId) {
       const groups = new Map<string, { studentId: string; percentage: number; totalFinal: number }[]>();
       for (const c of cards) {
         if (!c.hasMarks || !c.totals) continue;
+        if (!isPassCard(c)) continue;
         const key = classKeyOf(c.student as { classId?: string | null; standard?: string | null; section?: string | null });
         const list = groups.get(key) || [];
         list.push({
@@ -1068,6 +1088,8 @@ export async function buildExamPrintPayload(opts: {
         const activeInputs = resolvedInputs.filter((x) => x.hasData);
         if (!activeInputs.length) continue;
         const t = computeStudentTotals(activeInputs, examRules);
+        // Fail (koi subject me napas) → rank pool me count hi nahi hoga
+        if (computeResultStatus(t.percentage, t.totalGrace, examRules, activeInputs) === "નાપાસ થાય છે") continue;
         rankable.push({
           studentId: sid,
           percentage: t.percentage,
@@ -1079,29 +1101,28 @@ export async function buildExamPrintPayload(opts: {
       }
     }
     for (const c of cards) {
-      if (!c.hasMarks) {
-        // No marks in this scope → no rank (clear any stale saved rank)
-        if (c.reportCard && c.reportCard.rank != null) {
-          c.reportCard = { ...c.reportCard, rank: null };
+      // rankMap me sirf pass students hain — fail / no-marks ko rank null milega
+      // (purana saved rank bhi clear ho jayega)
+      const r = rankMap.get(c.student.id) ?? null;
+      if (c.reportCard) {
+        if (c.reportCard.rank !== r) {
+          c.reportCard = { ...c.reportCard, rank: r };
         }
         continue;
       }
-      const r = rankMap.get(c.student.id) ?? null;
       if (r == null) continue;
-      // Class-wise rank always wins over the saved (possibly exam-wide) rank
+      // Class-wise pass-only rank always wins over the saved (exam-wide) rank
       c.reportCard = {
-        ...(c.reportCard || {
-          passNumber: null,
-          attendanceTotal: null,
-          attendancePresent: null,
-          termAttendance: {
-            byTerm: {},
-            sem1: { present: null, total: null },
-            sem2: { present: null, total: null },
-            annual: { present: null, total: null },
-          },
-          result: null,
-        }),
+        passNumber: null,
+        attendanceTotal: null,
+        attendancePresent: null,
+        termAttendance: {
+          byTerm: {},
+          sem1: { present: null, total: null },
+          sem2: { present: null, total: null },
+          annual: { present: null, total: null },
+        },
+        result: null,
         rank: r,
       };
     }

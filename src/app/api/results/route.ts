@@ -549,15 +549,21 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      // Rank sirf har-subject-pass students ko — fail student rank counting me
+      // bhi nahi aayega, uska stored rank null rahega.
       const rankedByClass = new Map<string, typeof summaryRows>();
       for (const row of summaryRows) {
+        if (row.data.result === "નાપાસ થાય છે") continue;
         const list = rankedByClass.get(row.classKey) || [];
         list.push(row);
         rankedByClass.set(row.classKey, list);
       }
-      const ranked = [...rankedByClass.values()].flatMap((list) => assignRanks(list));
+      const rankByStudent = new Map<string, number>();
+      for (const list of rankedByClass.values()) {
+        for (const r of assignRanks(list)) rankByStudent.set(r.studentId, r.rank);
+      }
 
-      for (const row of ranked) {
+      for (const row of summaryRows) {
         const existing = await prisma.reportCard.findFirst({
           where: { studentId: row.studentId, examId: body.examId },
         });
@@ -567,7 +573,7 @@ export async function POST(request: NextRequest) {
           academicYear: exam.academicYear,
           standard: exam.standard || "",
           section: exam.section,
-          rank: row.rank,
+          rank: rankByStudent.get(row.studentId) ?? null,
           isPublished: true,
           reopeningDate: exam.reopeningDate,
           ...row.data,
@@ -579,7 +585,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return NextResponse.json({ success: true, published: ranked.length });
+      return NextResponse.json({ success: true, published: summaryRows.length });
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });

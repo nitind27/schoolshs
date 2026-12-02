@@ -286,7 +286,8 @@ export async function loadVerifiedResultByToken(
           id: row.studentId,
           sum: summarizeTermMarks(row.subjectMarks, examRules, term.passMarks),
         }))
-        .filter((x) => x.sum.result !== "pending")
+        // Rank sirf har-subject-pass students ko — fail counting me bhi nahi
+        .filter((x) => x.sum.result === "pass")
         .sort((a, b) => b.sum.obtained - a.sum.obtained);
 
       const rankMap = new Map<string, number>();

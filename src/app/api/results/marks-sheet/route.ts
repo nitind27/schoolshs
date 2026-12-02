@@ -148,7 +148,9 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const ranked = assignSheetRanks(students);
+    const ranked = assignSheetRanks(
+      students.map((s) => ({ ...s, result: s.computed.footer.result || "" })),
+    );
     const rows = await Promise.all(
       ranked.map(async (row) => {
         const verifyToken = await createResultVerifyToken({
