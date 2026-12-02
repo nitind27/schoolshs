@@ -149,6 +149,12 @@ const useNavGroups = (
             featureKey: "students",
           },
           {
+            href: "/students/login-slips",
+            label: "વિદ્યાર્થી લોગિન સ્લિપ (PIN)",
+            icon: Hash,
+            featureKey: "students",
+          },
+          {
             href: "/students/scholarship-gaps",
             label: t("paperDesk.title"),
             icon: FileSearch,

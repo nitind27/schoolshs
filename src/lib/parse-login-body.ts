@@ -4,6 +4,7 @@ import { AuthError } from "@/lib/auth";
 export type LoginPayload = {
   email: string;
   password: string;
+  schoolCode?: string;
   captchaToken: string;
   captchaAnswer: string;
   latitude?: number | null;
@@ -13,13 +14,21 @@ export type LoginPayload = {
 
 function pickEmail(source: Record<string, unknown>): string {
   const value =
+    source.identifier ??
+    source.grNumber ??
+    source.gr ??
     source.email ??
     source.username ??
     source.login ??
     source.user ??
     source.mobile ??
     "";
-  return String(value).trim().toLowerCase();
+  return String(value).trim();
+}
+
+function pickSchoolCode(source: Record<string, unknown>): string {
+  const value = source.schoolCode ?? source.school_code ?? "";
+  return String(value).trim().toUpperCase();
 }
 
 function pickPassword(source: Record<string, unknown>): string {
@@ -49,6 +58,7 @@ function fromRecord(source: Record<string, unknown>): LoginPayload {
   return {
     email: pickEmail(source),
     password: pickPassword(source),
+    schoolCode: pickSchoolCode(source) || undefined,
     ...captcha,
     latitude: pickCoord(source, "latitude", "lat"),
     longitude: pickCoord(source, "longitude", "lon", "lng"),

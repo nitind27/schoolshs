@@ -120,6 +120,11 @@ export function ClerkLayout({ children }: { children: React.ReactNode }) {
           icon: Tags,
         },
         {
+          href: "/students/login-slips",
+          label: "વિદ્યાર્થી લોગિન સ્લિપ (PIN)",
+          icon: Hash,
+        },
+        {
           href: "/admissions",
           label: t("navExt.admissions"),
           icon: ClipboardCheck,

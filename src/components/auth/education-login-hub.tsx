@@ -45,10 +45,13 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
   const isCaPortal = searchParams.get("portal") === "ca";
   const sessionRevoked = searchParams.get("reason") === "session_revoked";
 
-  const [email, setEmail] = useState("");
+  const qrSchoolCode = searchParams.get("schoolCode")?.trim().toUpperCase() || "";
+  const qrGrNumber = searchParams.get("gr")?.trim() || "";
+
+  const [email, setEmail] = useState(() => qrGrNumber);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [schoolCode, setSchoolCode] = useState("");
+  const [schoolCode, setSchoolCode] = useState(() => qrSchoolCode);
   const [schoolCodeTouched, setSchoolCodeTouched] = useState(false);
   const [schoolLookupError, setSchoolLookupError] = useState("");
   const [branding, setBranding] = useState<SchoolBranding | null>(null);
@@ -67,6 +70,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
   const [resendLoading, setResendLoading] = useState(false);
   const [resendMsg, setResendMsg] = useState("");
   const [studentSetupRequired, setStudentSetupRequired] = useState(false);
+  const [studentSetupMode, setStudentSetupMode] = useState<"pin_direct" | "demo_otp">("pin_direct");
   const [studentSetupOtp, setStudentSetupOtp] = useState("");
   const [studentNewPassword, setStudentNewPassword] = useState("");
   const [studentConfirmPassword, setStudentConfirmPassword] = useState("");
@@ -86,11 +90,11 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
     if (typeof window === "undefined") return;
     const remember = localStorage.getItem(REMEMBER_KEY) === "1";
     setRememberMe(remember);
-    if (remember) {
+    if (remember && !qrGrNumber) {
       const savedEmail = localStorage.getItem(REMEMBER_EMAIL_KEY);
       if (savedEmail) setEmail(savedEmail);
     }
-  }, []);
+  }, [qrGrNumber]);
 
   useEffect(() => {
     if (isCaPortal) {
@@ -98,7 +102,9 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
       setBranding(null);
       return;
     }
-    const fromUrl = searchParams.get("school")?.trim().toUpperCase();
+    const fromUrl = (searchParams.get("schoolCode") || searchParams.get("school"))
+      ?.trim()
+      .toUpperCase();
     const saved = typeof window !== "undefined" ? localStorage.getItem(SCHOOL_CODE_KEY) : null;
     const code = fromUrl || saved || "";
     if (code) setSchoolCode(code);
@@ -183,8 +189,10 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
   const postLogin = async (sessionAction?: "keep_all" | "logout_others") => {
     const geo = await getBrowserLoginGeo();
+    const rawId = email.trim();
     const payload: Record<string, unknown> = {
-      email: email.trim().toLowerCase(),
+      email: rawId.includes("@") ? rawId.toLowerCase() : rawId,
+      identifier: rawId,
       password,
       captchaToken,
       captchaAnswer,
@@ -252,16 +260,22 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
       if (!res.ok) {
         const errMsg = data.error || t("common.loginFailed");
         if (data.studentSetupRequired) {
+          const mode = data.setupMode === "demo_otp" ? "demo_otp" : "pin_direct";
+          setStudentSetupMode(mode);
           setStudentSetupRequired(true);
           setStudentSetupMsg(
-            data.otpSent
-              ? t("login.studentSetupOtpSent")
-              : t("login.studentSetupOtpAlreadySent"),
+            mode === "pin_direct"
+              ? "6-અંકનો PIN ચકાસાયો છે. તમારો નવો પાસવર્ડ સેટ કરો."
+              : data.otpSent
+                ? t("login.studentSetupOtpSent")
+                : t("login.studentSetupOtpAlreadySent"),
           );
           setError("");
           toast.warning(
             t("login.studentSetupTitle"),
-            t("login.studentSetupRequired"),
+            mode === "pin_direct"
+              ? "તમારો નવો પાસવર્ડ સેટ કરો."
+              : t("login.studentSetupRequired"),
           );
         } else if (data.emailNotVerified) {
           setEmailNotVerified(true);
@@ -393,7 +407,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
   const getStudentNewPasswordError = (value: string) => {
     if (!value) return t("login.studentPasswordRequired");
-    if (value.length < 8) return t("login.studentPasswordTooShort");
+    if (value.length < 6) return "નવો પાસવર્ડ ઓછામાં ઓછા 6 અક્ષરનો હોવો જોઈએ.";
     if (!/[A-Za-z]/.test(value)) return t("login.studentPasswordLetterRequired");
     if (!/\d/.test(value)) return t("login.studentPasswordNumberRequired");
     if (value === "123456") return t("login.studentPasswordCannotBeTemporary");
@@ -416,7 +430,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
   const completeStudentSetup = async () => {
     setStudentNewPasswordTouched(true);
     setStudentConfirmPasswordTouched(true);
-    if (studentSetupOtp.replace(/\D/g, "").length !== 6) {
+    if (studentSetupMode === "demo_otp" && studentSetupOtp.replace(/\D/g, "").length !== 6) {
       setStudentSetupMsg(t("login.otpInvalidLength"));
       return;
     }
@@ -448,9 +462,11 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          identifier: email.trim(),
           email: email.trim().toLowerCase(),
+          schoolCode: schoolCode.trim().toUpperCase(),
           currentPassword: password,
-          otp: studentSetupOtp,
+          otp: studentSetupMode === "demo_otp" ? studentSetupOtp : "",
           newPassword: studentNewPassword,
           confirmPassword: studentConfirmPassword,
         }),
@@ -716,18 +732,18 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
               <div className="auth-portal-field">
                 <label className="auth-portal-label" htmlFor="email">
-                  {t("common.email")}
+                  ઈમેલ અથવા GR નંબર (Email / GR No.)
                 </label>
                 <div className="auth-portal-input-wrap">
                   <Mail className="auth-portal-input-icon" strokeWidth={1.75} />
                   <input
                     id="email"
-                    type="email"
+                    type="text"
                     required
                     autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={t("login.emailPlaceholder")}
+                    placeholder="Email અથવા વિદ્યાર્થી GR નંબર (દા.ત. 23674)"
                     className="auth-portal-input"
                     disabled={isLocked || studentSetupRequired}
                   />
@@ -830,29 +846,37 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
             {studentSetupRequired && (
               <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-3 text-sm text-blue-950">
-                <p className="font-semibold">{t("login.studentSetupTitle")}</p>
-                <p className="mt-1 text-xs leading-relaxed text-blue-800">
-                  {isPlaystoreDemoStudent(email)
-                    ? t("login.studentSetupDemoHint")
-                    : t("login.studentSetupHint", { email: email.trim().toLowerCase() })}
+                <p className="font-semibold">
+                  {studentSetupMode === "pin_direct"
+                    ? "પ્રથમ લોગિન • નવો અંગત પાસવર્ડ સેટ કરો"
+                    : t("login.studentSetupTitle")}
                 </p>
-                {isPlaystoreDemoStudent(email) ? (
+                <p className="mt-1 text-xs leading-relaxed text-blue-800">
+                  {studentSetupMode === "pin_direct"
+                    ? "તમારો 6-અંકનો PIN ચકાસાઈ ગયો છે. ઈમેલ કે OTP ની જરૂર નથી — હવે તમારો પોતાનો પાસવર્ડ બનાવો."
+                    : isPlaystoreDemoStudent(email)
+                      ? t("login.studentSetupDemoHint")
+                      : t("login.studentSetupHint", { email: email.trim().toLowerCase() })}
+                </p>
+                {studentSetupMode === "demo_otp" && isPlaystoreDemoStudent(email) ? (
                   <p className="mt-2 rounded-lg border border-blue-200 bg-white px-3 py-2 font-mono text-sm font-bold tracking-[0.3em] text-blue-900">
                     {t("login.studentSetupDemoOtp", { otp: PLAYSTORE_DEMO_STUDENT_OTP })}
                   </p>
                 ) : null}
 
-                <div className="mt-3">
-                  <label className="mb-2 block text-xs font-semibold">
-                    {t("login.otpLabel")}
-                  </label>
-                  <OtpInput
-                    value={studentSetupOtp}
-                    onChange={setStudentSetupOtp}
-                    disabled={studentSetupLoading}
-                    boxClassName="border-blue-300 focus:border-blue-500 focus:ring-blue-200"
-                  />
-                </div>
+                {studentSetupMode === "demo_otp" && (
+                  <div className="mt-3">
+                    <label className="mb-2 block text-xs font-semibold">
+                      {t("login.otpLabel")}
+                    </label>
+                    <OtpInput
+                      value={studentSetupOtp}
+                      onChange={setStudentSetupOtp}
+                      disabled={studentSetupLoading}
+                      boxClassName="border-blue-300 focus:border-blue-500 focus:ring-blue-200"
+                    />
+                  </div>
+                )}
 
                 <div className="mt-3 grid gap-3">
                   <div>
@@ -982,7 +1006,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                 </div>
 
                 <p id="student-password-rules" className="mt-2 text-[11px] text-blue-700">
-                  {t("login.studentPasswordRules")}
+                  ઓછામાં ઓછા 6 અક્ષર (ઓછામાં ઓછો 1 અંગ્રેજી અક્ષર અને 1 અંક, દા.ત. Raj123)
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
@@ -990,7 +1014,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                     onClick={completeStudentSetup}
                     disabled={
                       studentSetupLoading ||
-                      studentSetupOtp.length !== 6 ||
+                      (studentSetupMode === "demo_otp" && studentSetupOtp.length !== 6) ||
                       !studentNewPassword ||
                       !studentConfirmPassword
                     }
@@ -998,18 +1022,22 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                   >
                     {studentSetupLoading
                       ? t("login.studentSetupSaving")
-                      : t("login.studentVerifyAndChange")}
+                      : studentSetupMode === "pin_direct"
+                        ? "પાસવર્ડ સેટ કરો / Save Password"
+                        : t("login.studentVerifyAndChange")}
                   </button>
-                  <button
-                    type="button"
-                    onClick={resendStudentSetupOtp}
-                    disabled={resendLoading || studentSetupLoading}
-                    className="text-xs font-semibold text-blue-800 underline hover:no-underline disabled:opacity-50"
-                  >
-                    {resendLoading
-                      ? t("login.resending")
-                      : t("login.resendVerification")}
-                  </button>
+                  {studentSetupMode === "demo_otp" && (
+                    <button
+                      type="button"
+                      onClick={resendStudentSetupOtp}
+                      disabled={resendLoading || studentSetupLoading}
+                      className="text-xs font-semibold text-blue-800 underline hover:no-underline disabled:opacity-50"
+                    >
+                      {resendLoading
+                        ? t("login.resending")
+                        : t("login.resendVerification")}
+                    </button>
+                  )}
                 </div>
                 {studentSetupMsg && (
                   <p className="mt-2 text-xs font-medium">{studentSetupMsg}</p>

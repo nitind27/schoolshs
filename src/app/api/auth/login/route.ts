@@ -16,7 +16,8 @@ function parseSessionAction(value: unknown): SessionAction | null {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { email, password, captchaToken, captchaAnswer } = body;
+    const { email, identifier, grNumber, password, captchaToken, captchaAnswer } = body;
+    const loginId = String(identifier || grNumber || email || "").trim();
     const sessionAction = parseSessionAction(body.sessionAction);
     const rememberMe = body.rememberMe === true;
 
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
     const ctx = await buildLoginContext(request, body, "web");
     const schoolCode =
       typeof body.schoolCode === "string" ? body.schoolCode.trim().toUpperCase() : "";
-    const result = await authenticateCredentials(email, password, ctx, {
+    const result = await authenticateCredentials(loginId, password, ctx, {
       sessionAction,
       schoolCode: schoolCode || null,
     });
@@ -46,10 +47,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Verify the OTP sent to your student email and choose a new password.",
+            result.setupMode === "pin_direct"
+              ? "તમારો 6-અંકનો PIN ચકાસાયો છે. આગળ વધવા તમારો નવો અંગત પાસવર્ડ સેટ કરો."
+              : "Verify the OTP sent to your student email and choose a new password.",
           studentSetupRequired: true,
+          setupMode: result.setupMode,
           otpSent: result.otpSent,
-          user: { name: result.name, email: result.email, role: "student" },
+          user: {
+            name: result.name,
+            email: result.email,
+            grNumber: result.grNumber ?? null,
+            schoolCode: result.schoolCode ?? null,
+            role: "student",
+          },
         },
         { status: 403 },
       );

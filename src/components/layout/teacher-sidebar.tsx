@@ -74,6 +74,12 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
       group: t("teacherNav.groupMyWork"),
     },
     {
+      href: "/students/login-slips",
+      label: "વિદ્યાર્થી લોગિન PIN",
+      icon: Hash,
+      group: t("teacherNav.groupMyWork"),
+    },
+    {
       href: "/teacher/roll-numbers",
       label: t("teacherNav.rollNumbers"),
       icon: Hash,

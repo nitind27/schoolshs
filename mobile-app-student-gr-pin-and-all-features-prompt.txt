@@ -1,0 +1,42 @@
+MOBILE APP COMPLETE UPDATE PROMPT — ZERO-EMAIL STUDENT GR-PIN LOGIN, CLASS LOGIN SLIPS & ALL LATEST PORTAL FEATURES
+
+Context:
+Our mobile app connects to the live backend at https://school.codeatinfotech.com. Keep all existing app screens, Gujarati + English labels, Role dashboards, and Staff Chat (/chat) working cleanly, and add/update the complete set of features below so the Mobile App has 100% parity with our updated Web Portal.
+
+1. Student Login Without Email or Phone (School Code + GR Number + 6-Digit Printed PIN):
+Many students do not have an Email ID or Phone number, so update the Login screen & First-Login flow:
+- On the Login Screen, allow Students to enter **School Code** (e.g. 24261004404), **Email or Student GR Number** (change input keyboard/type from strict email to standard text labeled "ઈમેલ અથવા GR નંબર / Email or Student GR No."), **Password / 6-Digit PIN**, and Security Captcha (`GET /api/auth/captcha`).
+- Call `POST https://school.codeatinfotech.com/api/auth/mobile/login` with JSON:
+  `{ schoolCode, identifier, email: identifier, password, captchaToken, captchaAnswer, latitude, longitude, accuracyM }`.
+  (Staff/Teachers can continue signing in with Email + Password; Students sign in with School Code + GR Number + 6-Digit PIN or their custom password.)
+- Also support scanning the Student Login Slip QR Code (`https://school.codeatinfotech.com/login?schoolCode={CODE}&gr={GR}`) if the app offers a QR quick-fill button to pre-fill `schoolCode` and `identifier`.
+- **Direct First-Login Password Setup (`setupMode === "pin_direct"`, ZERO Email OTP):**
+  When `POST /api/auth/mobile/login` returns HTTP `403` with `studentSetupRequired: true`:
+  - Check `data.setupMode`:
+    - If `data.setupMode === "pin_direct"`: Do NOT show any Email OTP box! Show a clean "પ્રથમ લોગિન • નવો અંગત પાસવર્ડ સેટ કરો" modal directly asking for **New Password** and **Confirm Password** (minimum 6 characters including at least 1 English letter and 1 number, not `"123456"` and different from the PIN).
+    - If `data.setupMode === "demo_otp"` (Play Store demo student only): keep showing the 6-digit OTP box alongside New Password + Confirm Password.
+  - On submit, call `POST https://school.codeatinfotech.com/api/auth/student-first-login` with `{ identifier, email: identifier, schoolCode, currentPassword: password, otp, newPassword, confirmPassword }`.
+  - When it returns `{ ok: true }`, prefill the new password (or immediately sign them into `/api/auth/mobile/login`) so the student reaches their Student Portal effortlessly without needing Email or Phone!
+
+2. Teacher / Admin / Clerk App — Student Login Slips & 1-Click PIN Reset Screen ("વિદ્યાર્થી લોગિન સ્લિપ / Student PINs"):
+Add a "વિદ્યાર્થી લોગિન સ્લિપ (PIN)" screen inside the Teacher & Admin/Clerk drawer/menu (matching web https://school.codeatinfotech.com/students/login-slips) using `Authorization: Bearer {token}`:
+- Load Teacher/School classes via `GET https://school.codeatinfotech.com/api/students/login-slips`.
+- After selecting a class, load students & PIN summary via `GET https://school.codeatinfotech.com/api/students/login-slips?classId={classId}`:
+  Response contains `{ school: { name, code }, schoolClass, students: [{ studentId, name, rollNumber, grNumber, hasGrNumber, hasAccount, isActivated, mustChangePassword, pin }], summary: { total, activated, pinReady, needsPin } }`.
+  (Note: `pin` is ONLY visible before first login; once `isActivated === true`, `pin` is `null` so the student's personal password remains completely private!)
+- Provide 3 clean actions via `POST https://school.codeatinfotech.com/api/students/login-slips`:
+  1) **"બાકી PIN તૈયાર કરો (Generate Missing PINs)"**: body `{"action": "generate_missing", "classId": "..."}` — generates unique 6-digit PINs for any pending/new students.
+  2) **"નવો PIN / રીસેટ (Reset 1 Student PIN)"**: body `{"action": "reset_student", "studentId": "..."}` — when a student forgets their password, Class Teacher/Clerk resets it in 1 tap and receives a fresh 6-digit PIN (zero email reset required!).
+  3) **"આખા વર્ગનો PIN રીસેટ"**: body `{"action": "reset_class_all", "classId": "..."}` (with confirm dialog).
+- Let Teachers view/share/print a clean slip card per student showing School Name, School Code, Class, Roll No, Student Name, **GR Number**, **6-digit PIN**, and QR link `https://school.codeatinfotech.com/login?schoolCode={school.code}&gr={grNumber}`.
+
+3. All Recent School Portal Features (Keep Fully Synced in App):
+- **Dedicated School Notices & Startup Popup Modal (`/notices`, `/api/notices`)**:
+  - Separate from Staff Chat (`/chat`). Call `GET /api/notices` on launch/home resume; show `popupNotices[0]` once in Startup Modal and dismiss via `PATCH /api/notices` (`{"id": current.id, "markRead": true, "dismissPopup": true}`).
+  - Dedicated Notices screen with Date-wise filters (`date`, `from`, `to`, quick chips Today/7d/30d, `dateGroups`), Priority/Category/Status/Search filters.
+  - Admin/Supervisor/Clerk Notice Composer supporting `audience: "selected_staff"` + `targetUserIds[]` (from `staffDirectory`) for Particular Staff messaging, plus both `showPopup` and `pinned` toggles defaulted ON (`true`).
+- **Class-wise Student Edit Link Teacher Notifications (`/students/edit-links`, `/api/students/edit-links/notify`)**:
+  - In Notification Center (`GET /api/notifications`), handle `type === "student" && meta.kind === "student_edit_link"` with 1-tap auto-auth into `POST /api/student-edit-link/auth` (`{ code: meta.code, password: meta.password }`) -> `X-Edit-Link-Token` for `GET /api/student-edit-link/students` & `POST /api/student-edit-link/save`.
+  - Admin/Clerk/Supervisor Edit Link creation passes `sendToTeacher: true` on `POST /api/students/edit-links` and has "ટીચરને મોકલો" (`POST /api/students/edit-links/notify` `{"linkIds": [...]}` / `{"allActive": true}`).
+- **Result Share Links & Exam Attendance (`/staff-result/{token}`, `/results/attendance`)**:
+  - Support compact `r_...` result release keys (`X-Release-Unlock-Token` or `Authorization: Bearer {token}`) and browser login continuity; wire semester-wise Exam Attendance (`GET/POST /api/results/exam-attendance`) and Teacher Student Edit (`GET/PUT /api/teacher/students/{studentId}`) & Teacher Profile (`GET /api/teacher/my-profile`).

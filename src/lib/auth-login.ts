@@ -22,6 +22,8 @@ import {
   type SessionAction,
 } from "@/lib/user-sessions";
 import { ensureStudentFirstLoginOtp } from "@/lib/student-first-login";
+import { isPlaystoreDemoStudent } from "@/lib/playstore-demo-student";
+import { STUDENT_TEMPORARY_PASSWORD, syncStudentPortalAccount } from "@/lib/student-account";
 
 type UserWithSchool = NonNullable<
   Awaited<ReturnType<typeof prisma.user.findUnique>> & {
@@ -52,6 +54,9 @@ export type AuthenticateStudentSetup = {
   kind: "student_setup";
   email: string;
   name: string;
+  grNumber?: string | null;
+  schoolCode?: string | null;
+  setupMode: "pin_direct" | "demo_otp";
   otpSent: boolean;
 };
 
@@ -214,23 +219,113 @@ export async function completeSuccessfulLogin(
   return { session, revokedOthers };
 }
 
-async function loadUserForLogin(email: string, ip: string): Promise<UserWithSchool> {
-  if (!email) {
-    throw new AuthError("Email aur password required", 400);
+async function loadUserForLogin(
+  identifier: string,
+  ip: string,
+  schoolCode?: string | null,
+): Promise<{ user: UserWithSchool; grNumber: string | null }> {
+  const clean = String(identifier || "").trim();
+  if (!clean) {
+    throw new AuthError("ઈમેલ અથવા GR નંબર અને પાસવર્ડ જરૂરી છે", 400);
   }
 
-  const normalized = String(email).trim().toLowerCase();
-  checkIpBeforeLogin(ip, normalized);
-  await assertAccountNotLocked(normalized);
+  let user: UserWithSchool | null = null;
+  let grNumber: string | null = null;
 
-  const user = await prisma.user.findUnique({
-    where: { email: normalized },
-    include: { school: true },
-  });
+  if (clean.includes("@")) {
+    const normalized = clean.toLowerCase();
+    checkIpBeforeLogin(ip, normalized);
+    await assertAccountNotLocked(normalized);
 
-  if (!user) {
-    await recordLoginFailure(normalized, ip);
-    throw new AuthError("Invalid email or password", 401);
+    user = (await prisma.user.findUnique({
+      where: { email: normalized },
+      include: { school: true },
+    })) as UserWithSchool | null;
+
+    if (!user) {
+      await recordLoginFailure(normalized, ip);
+      throw new AuthError("Invalid email or password", 401);
+    }
+    if (user.studentId) {
+      const st = await prisma.student.findUnique({
+        where: { id: user.studentId },
+        select: { grNumber: true },
+      });
+      grNumber = st?.grNumber ?? null;
+    }
+  } else {
+    const code = String(schoolCode || "").trim().toUpperCase();
+    if (!code) {
+      throw new AuthError(
+        "GR નંબરથી લોગિન કરવા માટે શાળા કોડ જરૂરી છે / School code is required to sign in with GR Number",
+        400,
+      );
+    }
+
+    const rateKey = `gr:${code}:${clean.toLowerCase()}`;
+    checkIpBeforeLogin(ip, rateKey);
+    await assertAccountNotLocked(rateKey);
+
+    const school = await prisma.school.findFirst({
+      where: { code, isActive: true },
+      select: { id: true },
+    });
+    if (!school) {
+      throw new AuthError("School not found for this code", 404);
+    }
+
+    const matches = await prisma.student.findMany({
+      where: {
+        schoolId: school.id,
+        grNumber: clean,
+        status: { not: "archived" },
+      },
+      take: 2,
+      select: {
+        id: true,
+        schoolId: true,
+        email: true,
+        grNumber: true,
+        firstName: true,
+        middleName: true,
+        surname: true,
+        status: true,
+      },
+    });
+
+    if (matches.length === 0) {
+      await recordLoginFailure(rateKey, ip);
+      throw new AuthError("ખોટો GR નંબર અથવા પાસવર્ડ / Invalid GR number or password", 401);
+    }
+    if (matches.length > 1) {
+      throw new AuthError(
+        "આ GR નંબર એક કરતાં વધુ વિદ્યાર્થીમાં છે. કૃપા કરીને શાળા ઓફિસમાં સુધારાવો.",
+        409,
+      );
+    }
+
+    const matchedStudent = matches[0]!;
+    grNumber = matchedStudent.grNumber ?? clean;
+
+    let linked = await prisma.user.findUnique({
+      where: { studentId: matchedStudent.id },
+      include: { school: true },
+    });
+    if (!linked) {
+      await syncStudentPortalAccount(matchedStudent);
+      linked = await prisma.user.findUnique({
+        where: { studentId: matchedStudent.id },
+        include: { school: true },
+      });
+    }
+    if (!linked) {
+      throw new AuthError(
+        "વિદ્યાર્થી એકાઉન્ટ તૈયાર નથી. તમારા વર્ગ શિક્ષક પાસેથી લોગિન PIN સ્લિપ મેળવો.",
+        403,
+      );
+    }
+    user = linked as UserWithSchool;
+    await assertAccountNotLocked(user.email);
   }
 
   if (!user.isActive) {
@@ -246,7 +341,7 @@ async function loadUserForLogin(email: string, ip: string): Promise<UserWithScho
     );
   }
 
-  return user as UserWithSchool;
+  return { user, grNumber };
 }
 
 /** Web login — school code required; account must belong to that school. */
@@ -304,16 +399,20 @@ async function assertSchoolCodeForWebLogin(
 }
 
 export async function authenticateCredentials(
-  email: string,
+  identifier: string,
   password: string,
   ctx: LoginContext,
   options?: { sessionAction?: SessionAction | null; schoolCode?: string | null },
 ): Promise<AuthenticateResult> {
   if (!password) {
-    throw new AuthError("Email aur password required", 400);
+    throw new AuthError("ઈમેલ / GR નંબર અને પાસવર્ડ જરૂરી છે", 400);
   }
 
-  const user = await loadUserForLogin(email, ctx.ip);
+  const { user, grNumber } = await loadUserForLogin(
+    identifier,
+    ctx.ip,
+    options?.schoolCode,
+  );
   const normalized = user.email;
 
   if (!verifyPassword(password, user.passwordHash)) {
@@ -329,8 +428,8 @@ export async function authenticateCredentials(
     const left = result.attemptsLeft ?? MAX_LOGIN_ATTEMPTS;
     throw new AuthError(
       left > 0
-        ? `Invalid email or password. ${left} attempt(s) remaining.`
-        : "Invalid email or password",
+        ? `Invalid ID or password. ${left} attempt(s) remaining.`
+        : "Invalid ID or password",
       401,
     );
   }
@@ -343,12 +442,34 @@ export async function authenticateCredentials(
   ) {
     await assertUserCanLogin(user);
     await clearLoginFailures(user.email, ctx.ip);
-    const otpResult = await ensureStudentFirstLoginOtp(user);
+    if (isPlaystoreDemoStudent(user.email)) {
+      const otpResult = await ensureStudentFirstLoginOtp(user);
+      return {
+        kind: "student_setup",
+        email: user.email,
+        name: user.name,
+        grNumber,
+        schoolCode: user.school?.code ?? null,
+        setupMode: "demo_otp",
+        otpSent: otpResult.sent,
+      };
+    }
+
+    if (password === STUDENT_TEMPORARY_PASSWORD) {
+      throw new AuthError(
+        "સુરક્ષા માટે સામાન્ય 123456 પાસવર્ડ બંધ છે. તમારા વર્ગ શિક્ષક પાસેથી તમારી 6-અંકની લોગિન PIN સ્લિપ મેળવો / Ask your Class Teacher for your 6-digit Login PIN slip.",
+        403,
+      );
+    }
+
     return {
       kind: "student_setup",
       email: user.email,
       name: user.name,
-      otpSent: otpResult.sent,
+      grNumber,
+      schoolCode: user.school?.code ?? null,
+      setupMode: "pin_direct",
+      otpSent: false,
     };
   }
 

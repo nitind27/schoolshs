@@ -34,30 +34,68 @@ type StudentSetupUser = {
   mustChangePassword: boolean;
   emailVerificationToken: string | null;
   emailVerificationExpires: Date | null;
-  school: { name: string } | null;
+  school: { id: string; code: string; name: string } | null;
+  student: { grNumber: string | null } | null;
 };
 
-async function loadStudentSetupUser(email: string): Promise<StudentSetupUser | null> {
-  return prisma.user.findUnique({
-    where: { email: email.trim().toLowerCase() },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      passwordHash: true,
-      emailVerified: true,
-      mustChangePassword: true,
-      emailVerificationToken: true,
-      emailVerificationExpires: true,
-      school: { select: { name: true } },
+const setupUserSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  passwordHash: true,
+  emailVerified: true,
+  mustChangePassword: true,
+  emailVerificationToken: true,
+  emailVerificationExpires: true,
+  school: { select: { id: true, code: true, name: true } },
+  student: { select: { grNumber: true } },
+} as const;
+
+export async function loadStudentSetupUser(
+  identifier: string,
+  schoolCode?: string | null,
+): Promise<StudentSetupUser | null> {
+  const clean = String(identifier || "").trim();
+  if (!clean) return null;
+
+  if (clean.includes("@")) {
+    return prisma.user.findUnique({
+      where: { email: clean.toLowerCase() },
+      select: setupUserSelect,
+    });
+  }
+
+  const code = String(schoolCode || "").trim().toUpperCase();
+  if (!code) {
+    throw new AuthError("GR નંબર માટે શાળા કોડ દાખલ કરો / School code is required with GR Number", 400);
+  }
+  const school = await prisma.school.findFirst({
+    where: { code, isActive: true },
+    select: { id: true },
+  });
+  if (!school) return null;
+
+  const matches = await prisma.student.findMany({
+    where: {
+      schoolId: school.id,
+      grNumber: clean,
+      status: { not: "archived" },
     },
+    take: 2,
+    select: { id: true },
+  });
+  if (matches.length !== 1) return null;
+
+  return prisma.user.findUnique({
+    where: { studentId: matches[0]!.id },
+    select: setupUserSelect,
   });
 }
 
 function assertStudentSetupAccount(user: StudentSetupUser | null): asserts user is StudentSetupUser {
   if (!user || user.role !== "student") {
-    throw new AuthError("Invalid email or password", 401);
+    throw new AuthError("Invalid student ID or password", 401);
   }
   if (!user.mustChangePassword && user.emailVerified) {
     throw new AuthError("Student account setup is already complete. Sign in normally.", 400);
@@ -133,11 +171,15 @@ export async function ensureStudentFirstLoginOtp(
   return sendStudentFirstLoginOtp(user);
 }
 
-export async function resendStudentFirstLoginOtp(email: string, currentPassword: string) {
-  const user = await loadStudentSetupUser(email);
+export async function resendStudentFirstLoginOtp(
+  identifier: string,
+  currentPassword: string,
+  schoolCode?: string | null,
+) {
+  const user = await loadStudentSetupUser(identifier, schoolCode);
   assertStudentSetupAccount(user);
   if (!verifyPassword(currentPassword, user.passwordHash)) {
-    throw new AuthError("Invalid email or password", 401);
+    throw new AuthError("Invalid student ID or password", 401);
   }
 
   if (!isPlaystoreDemoStudent(user.email)) {
@@ -156,47 +198,60 @@ export async function resendStudentFirstLoginOtp(email: string, currentPassword:
 }
 
 export async function completeStudentFirstLogin(input: {
-  email: string;
+  identifier?: string;
+  email?: string;
+  schoolCode?: string | null;
   currentPassword: string;
-  otp: string;
+  otp?: string;
   newPassword: string;
   confirmPassword: string;
 }) {
-  const user = await loadStudentSetupUser(input.email);
+  const rawIdentifier = String(input.identifier || input.email || "").trim();
+  const user = await loadStudentSetupUser(rawIdentifier, input.schoolCode);
   assertStudentSetupAccount(user);
 
   if (!verifyPassword(input.currentPassword, user.passwordHash)) {
-    throw new AuthError("Invalid email or temporary password", 401);
+    throw new AuthError("ખોટો GR નંબર / ઈમેલ અથવા લોગિન PIN / Invalid ID or PIN", 401);
   }
-  const otp = input.otp.replace(/\D/g, "");
-  if (otp.length !== 6) throw new AuthError("Enter the 6-digit OTP from your email.", 400);
 
   const demoAccount = isPlaystoreDemoStudent(user.email);
-  const demoOtpOk = demoAccount && otp === PLAYSTORE_DEMO_STUDENT_OTP;
-  if (!demoOtpOk) {
-    if (!user.emailVerificationExpires || user.emailVerificationExpires < new Date()) {
-      throw new AuthError("OTP expired. Request a new OTP.", 400);
+  if (demoAccount) {
+    const otp = String(input.otp || "").replace(/\D/g, "");
+    if (otp.length !== 6) throw new AuthError("Enter the 6-digit OTP from your email.", 400);
+    const demoOtpOk = otp === PLAYSTORE_DEMO_STUDENT_OTP;
+    if (!demoOtpOk) {
+      if (!user.emailVerificationExpires || user.emailVerificationExpires < new Date()) {
+        throw new AuthError("OTP expired. Request a new OTP.", 400);
+      }
+      if (!verifyOtpCode(otp, user.emailVerificationToken)) {
+        throw new AuthError("Invalid OTP. Check the email code and try again.", 400);
+      }
     }
-    if (!verifyOtpCode(otp, user.emailVerificationToken)) {
-      throw new AuthError("Invalid OTP. Check the email code and try again.", 400);
+  } else {
+    // Reject legacy shared "123456" password — student must use their unique 6-digit printed PIN
+    if (input.currentPassword === STUDENT_TEMPORARY_PASSWORD) {
+      throw new AuthError(
+        "સુરક્ષા માટે સામાન્ય 123456 પાસવર્ડથી એક્ટિવેશન બંધ છે. વર્ગ શિક્ષક પાસેથી 6-અંકનો વ્યક્તિગત PIN મેળવો.",
+        403,
+      );
     }
   }
 
   const newPassword = input.newPassword;
-  if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+  if (newPassword.length < 6 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
     throw new AuthError(
-      "New password must be at least 8 characters and include a letter and number.",
+      "નવો પાસવર્ડ ઓછામાં ઓછા 6 અક્ષરનો હોવો જોઈએ અને તેમાં 1 અક્ષર અને 1 અંક હોવો જરૂરી છે.",
       400,
     );
   }
   if (newPassword === STUDENT_TEMPORARY_PASSWORD) {
-    throw new AuthError("Choose a new password instead of the temporary password.", 400);
+    throw new AuthError("નવો પાસવર્ડ 123456 ન રાખી શકાય. તમારો અલગ પાસવર્ડ પસંદ કરો.", 400);
   }
   if (newPassword !== input.confirmPassword) {
-    throw new AuthError("New password and confirm password do not match.", 400);
+    throw new AuthError("નવો પાસવર્ડ અને કન્ફર્મ પાસવર્ડ સરખા નથી.", 400);
   }
   if (verifyPassword(newPassword, user.passwordHash)) {
-    throw new AuthError("New password must be different from the current password.", 400);
+    throw new AuthError("નવો પાસવર્ડ તમારા 6-અંકના PIN થી અલગ હોવો જોઈએ.", 400);
   }
 
   await prisma.$transaction([
@@ -223,5 +278,11 @@ export async function completeStudentFirstLogin(input: {
     }),
   ]);
 
-  return { ok: true as const, email: user.email, keepPassword: false as const };
+  return {
+    ok: true as const,
+    email: user.email,
+    grNumber: user.student?.grNumber ?? null,
+    schoolCode: user.school?.code ?? null,
+    keepPassword: false as const,
+  };
 }

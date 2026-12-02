@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const payload = await parseLoginPayload(request);
-    const { email, password, captchaToken, captchaAnswer } = payload;
+    const { email, password, schoolCode, captchaToken, captchaAnswer } = payload;
 
     if (!captchaToken || !captchaAnswer) {
       return mobileJson(
@@ -47,16 +47,26 @@ export async function POST(request: NextRequest) {
     // Mobile skips multi-device web gate
     const result = await authenticateCredentials(email, password, ctx, {
       sessionAction: "keep_all",
+      schoolCode: schoolCode || null,
     });
 
     if (result.kind === "student_setup") {
       return mobileJson(
         {
           error:
-            "Verify the OTP sent to your student email and choose a new password.",
+            result.setupMode === "pin_direct"
+              ? "તમારો 6-અંકનો PIN ચકાસાયો છે. આગળ વધવા તમારો નવો અંગત પાસવર્ડ સેટ કરો."
+              : "Verify the OTP sent to your student email and choose a new password.",
           studentSetupRequired: true,
+          setupMode: result.setupMode,
           otpSent: result.otpSent,
-          user: { name: result.name, email: result.email, role: "student" },
+          user: {
+            name: result.name,
+            email: result.email,
+            grNumber: result.grNumber ?? null,
+            schoolCode: result.schoolCode ?? null,
+            role: "student",
+          },
         },
         { status: 403 },
         origin,

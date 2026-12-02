@@ -397,6 +397,8 @@ export async function middleware(request: NextRequest) {
           pathname.startsWith("/students/board-records") ||
           pathname.startsWith("/students/edit-links") ||
           pathname.startsWith("/api/students/edit-links") ||
+          pathname.startsWith("/students/login-slips") ||
+          pathname.startsWith("/api/students/login-slips") ||
           pathname.startsWith("/api/board-records") ||
           pathname.startsWith("/api/teacher") ||
           pathname.startsWith("/teacher") ||
