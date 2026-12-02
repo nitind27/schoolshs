@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { studentListName, studentFullNameEn, studentFullNameGu } from "@/lib/student-names";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,9 @@ import {
   FileCheck,
   FileText,
   CalendarDays,
+  CalendarCheck2,
+  Calendar,
+  Bell,
   BookOpen,
   Armchair,
   IdCard,
@@ -38,10 +41,70 @@ import {
 } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 
+type DashboardNotice = {
+  id: string;
+  title: string;
+  priority: string;
+  displayDateTime: string;
+};
+
+type DashboardAttendance = {
+  percent: number;
+  present: number;
+  markedDays: number;
+};
+
+type DashboardHoliday = {
+  date: string;
+  name: string;
+  nameGu: string | null;
+};
+
 export default function StudentDashboard() {
   const t = useT();
   const { student, loading, error } = useStudentData();
   const [showIdModal, setShowIdModal] = useState(false);
+  const [unreadNotices, setUnreadNotices] = useState(0);
+  const [latestNotice, setLatestNotice] = useState<DashboardNotice | null>(null);
+  const [attendance, setAttendance] = useState<DashboardAttendance | null>(null);
+  const [nextHoliday, setNextHoliday] = useState<DashboardHoliday | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const id = window.setTimeout(async () => {
+      try {
+        const [noticeRes, attRes, holRes] = await Promise.all([
+          fetch("/api/notices?status=unread&take=3", { cache: "no-store" }),
+          fetch("/api/student-portal/attendance", { cache: "no-store" }),
+          fetch("/api/student-portal/holidays", { cache: "no-store" }),
+        ]);
+        if (cancelled) return;
+        if (noticeRes.ok) {
+          const nj = await noticeRes.json();
+          setUnreadNotices(nj.unreadCount ?? 0);
+          setLatestNotice(nj.notices?.[0] || null);
+        }
+        if (attRes.ok) {
+          const aj = await attRes.json();
+          setAttendance({
+            percent: aj.percent ?? 0,
+            present: aj.present ?? 0,
+            markedDays: aj.markedDays ?? 0,
+          });
+        }
+        if (holRes.ok) {
+          const hj = await holRes.json();
+          setNextHoliday(hj.upcoming?.[0] || null);
+        }
+      } catch {
+        /* ignore background summary errors */
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, []);
 
   if (loading) return <StudentLoading label={t("common.loadingPortal")} />;
   if (error || !student) return <StudentError message={error || t("studentPortal.loadError")} />;
@@ -65,16 +128,40 @@ export default function StudentDashboard() {
       icon: User,
       tone: "teal" as const,
       label: t("studentNav.myProfile"),
-      desc: t("studentPortal.personalInfoDesc") || "Bio-data, Aadhaar, parents & address",
+      desc: "પ્રોફાઈલ, સરનામું, બેંક સુધારો & પાસવર્ડ",
       badge: student.grNumber ? `GR: ${student.grNumber}` : undefined,
     },
     {
-      href: "/student/scholarship",
-      icon: FileCheck,
+      href: "/student/attendance",
+      icon: CalendarCheck2,
       tone: "indigo" as const,
-      label: t("studentNav.scholarshipStatus"),
-      desc: hasScholarship ? schemeName : "Government & Institutional Aid",
-      badge: hasScholarship ? "Active" : undefined,
+      label: "મારી હાજરી / Attendance",
+      desc: "માસિક હાજરી કેલેન્ડર અને પરીક્ષા મુજબ ટકાવારી",
+      badge: attendance ? `${attendance.percent}%` : undefined,
+    },
+    {
+      href: "/student/timetable",
+      icon: CalendarDays,
+      tone: "sky" as const,
+      label: "વર્ગ ટાઈમટેબલ / Timetable",
+      desc: "દૈનિક અને સાપ્તાહિક તાસ સમયપત્રક & શિક્ષકો",
+    },
+    {
+      href: "/student/notices",
+      icon: Bell,
+      tone: "rose" as const,
+      label: "શાળા સૂચનાઓ / Notices",
+      desc: "પરીક્ષા, રજા અને અગત્યની શાળા સૂચનાઓ",
+      badge: unreadNotices > 0 ? `${unreadNotices} નવી` : undefined,
+    },
+    {
+      href: "/student/holidays",
+      icon: Calendar,
+      tone: "amber" as const,
+      label: "શાળા રજાઓ / Holidays",
+      desc: nextHoliday
+        ? `આગામી: ${nextHoliday.nameGu || nextHoliday.name} (${nextHoliday.date})`
+        : "જાહેર રજાઓ અને વેકેશન કેલેન્ડર",
     },
     {
       href: "/student/results",
@@ -99,6 +186,14 @@ export default function StudentDashboard() {
       label: t("studentNav.boardRecords"),
       desc: "GSEB 10th (SSC) & 12th (HSC) Official Records",
       badge: String(student.board10th || "GSEB"),
+    },
+    {
+      href: "/student/scholarship",
+      icon: FileCheck,
+      tone: "indigo" as const,
+      label: t("studentNav.scholarshipStatus"),
+      desc: hasScholarship ? schemeName : "Government & Institutional Aid",
+      badge: hasScholarship ? "Active" : undefined,
     },
     {
       href: "/student/documents",
@@ -206,15 +301,47 @@ export default function StudentDashboard() {
       </section>
 
       {/* =====================================================================
+          1B. Unread Notice Alert Banner (when notices await attention)
+          ===================================================================== */}
+      {unreadNotices > 0 && latestNotice && (
+        <Link
+          href="/student/notices"
+          className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-white to-rose-50/60 px-5 py-3.5 shadow-xs transition hover:border-amber-400 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+              <Bell className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {unreadNotices} નવી સૂચના
+                </span>
+                <span className="text-xs text-slate-500">{latestNotice.displayDateTime}</span>
+              </div>
+              <p className="mt-0.5 text-sm font-bold text-slate-900">{latestNotice.title}</p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-900 shrink-0">
+            બધી સૂચનાઓ વાંચો <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </Link>
+      )}
+
+      {/* =====================================================================
           2. Metrics Overview Row
           ===================================================================== */}
       <div className="student-metrics">
         <StudentMetricCard
-          label={t("studentNav.scholarshipStatus")}
-          value={hasScholarship ? schemeName : (student.status as string) || "General"}
-          sub={hasScholarship ? "Scholarship Active" : "Direct Benefit Scheme"}
-          accent="teal"
-          icon={FileCheck}
+          label="માસિક હાજરી / Attendance"
+          value={attendance ? `${attendance.percent}%` : "—"}
+          sub={
+            attendance
+              ? `${attendance.present} / ${attendance.markedDays} દિવસ હાજર`
+              : "દૈનિક હાજરી"
+          }
+          accent={attendance && attendance.percent >= 75 ? "emerald" : "amber"}
+          icon={CalendarCheck2}
         />
         <StudentMetricCard
           label={t("studentNav.myResults")}
@@ -228,11 +355,11 @@ export default function StudentDashboard() {
           icon={Award}
         />
         <StudentMetricCard
-          label={t("examSeats.myTitle")}
-          value={examSeats.length > 0 ? `${examSeats.length} Active` : "Ready"}
-          sub={examSeats.length > 0 ? "Seat Number Assigned" : "Hall Ticket"}
-          accent="amber"
-          icon={Armchair}
+          label={t("studentNav.scholarshipStatus")}
+          value={hasScholarship ? schemeName : (student.status as string) || "General"}
+          sub={hasScholarship ? "Scholarship Active" : "Direct Benefit Scheme"}
+          accent="teal"
+          icon={FileCheck}
         />
         <StudentMetricCard
           label={t("studentPortal.currentClass")}

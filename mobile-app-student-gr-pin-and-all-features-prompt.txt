@@ -42,3 +42,61 @@ Add a "વિદ્યાર્થી લોગિન સ્લિપ (PIN)" scr
   - Admin/Clerk/Supervisor Edit Link creation passes `sendToTeacher: true` on `POST /api/students/edit-links` and has "ટીચરને મોકલો" (`POST /api/students/edit-links/notify` `{"linkIds": [...]}` / `{"allActive": true}`).
 - **Result Share Links & Exam Attendance (`/staff-result/{token}`, `/results/attendance`)**:
   - Support compact `r_...` result release keys (`X-Release-Unlock-Token` or `Authorization: Bearer {token}`) and browser login continuity; wire semester-wise Exam Attendance (`GET/POST /api/results/exam-attendance`) and Teacher Student Edit (`GET/PUT /api/teacher/students/{studentId}`) & Teacher Profile (`GET /api/teacher/my-profile`).
+
+4. Complete Student Panel UI & Feature Parity (`/student` — Web + Mobile App):
+Upgrade the Student App Panel (`role === "student"`, `Authorization: Bearer {token}`) so students get the exact same complete portal experience (with clean bilingual Gujarati + English UI cards, pull-to-refresh, and zero dead links):
+
+- **A. Student Home Dashboard**:
+  - **Hero Header + Digital ID Card Modal**: Display School Name/Code, Student Photo (`photoPath`), Full Name (English + Gujarati `firstNameGu`/`middleNameGu`/`surnameGu`), Standard-Section, Roll No, GR No, Academic Year, and an instant **"Digital ID Card"** button opening the printable/viewable Student ID modal.
+  - **Unread Notice Alert Banner**: On load, call `GET /api/notices?status=unread&take=3`; if `unreadCount > 0`, show a top alert card (`unreadCount` + latest notice `title` + `displayDateTime`) tapping directly into Notices. Also check `popupNotices[0]` on app launch/resume and allow dismissing via `PATCH /api/notices` (`{"id": popup.id, "markRead": true, "dismissPopup": true}`).
+  - **Live Overview Metrics Row (4 Cards)**:
+    1) **માસિક હાજરી (Monthly Attendance %)** from `GET /api/student-portal/attendance` (`percent%`, `present / markedDays` days)
+    2) **મારા પરિણામ (My Results)** (`reportCards.length` + latest `percentage%`)
+    3) **શિષ્યવૃત્તિ / DBT (Scholarship Status)** (`scholarshipScheme` or `status`)
+    4) **વર્ગ અને રોલ નંબર (Current Class & Roll No)** (`standard-section`, `rollNumber`)
+  - **10 Quick-Access Service Cards (Drawer + Grid)**:
+    1) Profile & Self-Edit (`/student/profile`)
+    2) My Attendance (`/student/attendance`) with live `%` badge
+    3) Class Timetable (`/student/timetable`)
+    4) School Notices (`/student/notices`) with unread count badge
+    5) School Holidays (`/student/holidays`) showing next upcoming holiday
+    6) My Results (`/student/results`)
+    7) Exam Seat Numbers / Admit Cards (`/student/exam-seat-numbers`)
+    8) 10th / 12th Board Records (`/student/board`)
+    9) Scholarship & DBT Timeline (`/student/scholarship`)
+    10) Documents Vault (`/student/documents`)
+  - **Scholarship 4-Stage Timeline Spotlight** + **Latest Report Card Snapshot** + **School Helpdesk Phone (`school.phone`)**.
+
+- **B. My Attendance Screen (દૈનિક અને પરીક્ષા હાજરી)**:
+  - API: `GET https://school.codeatinfotech.com/api/student-portal/attendance?month={1..12}&year={YYYY}`
+  - Month (`<` `>`) + Year switcher.
+  - Top 4 stat chips: `percent%`, `present` (P), `absent` (A), `half` (H), plus `yearlyTotals.percent` and `cumulative`.
+  - **Monthly Day Calendar Grid**: Render Day 1..N using `days[dayIndex]` (`"P"` green હાજર, `"A"` red ગેરહાજર, `"H"` amber અડધો દિવસ, `null` unmarked / Sunday).
+  - **Exam / Term Attendance Cards**: Render `examAttendance[]` (`examName`, `academicYear`, `sem1`, `sem2`, `annual` -> `{ present, total }`) matching official report card attendance.
+  - **Yearly Monthly Summary List**: Render `yearMonths[]` (`month`, `present`, `absent`, `half`, `markedDays`, `percent`); tapping a row switches the calendar to that month.
+
+- **C. Class Timetable Screen (વર્ગનું ટાઈમટેબલ)**:
+  - API: `GET https://school.codeatinfotech.com/api/student-portal/timetable` (optional `?academicYear=...`)
+  - Header pill showing `classInfo.name`, `classInfo.classTeacherName` (+ `classTeacherDesignation`), and `released` badge. If `released === false`, show a clean friendly "ટાઈમટેબલ હજી પ્રકાશિત થયું નથી" empty state.
+  - Toggle between **Day View (દિવસ મુજબ)** (weekday chips Mon–Sat using `days[]`, period number, subject color badge, teacher name, room, 12h time, plus break strips from `day.breaks[]`) and **Weekly Grid View (આખું અઠવાડિયું)**.
+
+- **D. School Notices Screen (શાળાની સૂચનાઓ)**:
+  - API: `GET https://school.codeatinfotech.com/api/notices` (filters: `date`, `from`, `to`, `status=unread|read|all`, `category`, `priority`, `q`) and `PATCH https://school.codeatinfotech.com/api/notices`.
+  - Include date preset chips (`All`, `Today`, `7 Days`, `This Month`, `Custom Date Range`), `dateGroups[]` chips, status/category/priority filters, search box, **Mark Read** per card (`{"id": notice.id, "markRead": true, "dismissPopup": true}`), **Mark All Read** (`{"all": true}`), pinned & urgent badges, and deep-link `actionUrl` / `href`.
+
+- **E. School Holidays Screen (શાળાની રજાઓ)**:
+  - API: `GET https://school.codeatinfotech.com/api/student-portal/holidays?year={YYYY}&type={public|festival|school|vacation}`
+  - Show **Upcoming Holidays (`upcoming[]`)** highlight cards + Type filter pills + Month-grouped list (`date`, Gujarati `nameGu` & English `name`, weekday, `type`, `description`).
+
+- **F. Student Profile Self-Edit & Change Password Screen (પ્રોફાઈલ અને પાસવર્ડ)**:
+  - Read-Only sections (clearly locked as Official School Records): Personal Bio, School & Class, Parents & Guardians, Father/Mother Aadhaar, Annual Income.
+  - **Editable Details Form ("વિગતો સુધારો / Edit Details")** calling `PATCH https://school.codeatinfotech.com/api/student-portal` with only self-editable fields:
+    `mobileNumber` (10 digits), `email`, `bloodGroup`, `birthPlace`, `apaarId`, `currentAddress`, `currentCity`, `currentDistrict`, `currentPincode`, `permanentAddress`, `permanentCity`, `permanentDistrict`, `permanentPincode`, `bankName`, `branchName`, `accountHolderName`, `accountNumber`, `ifscCode` (then refresh `/api/student-portal`!).
+  - **Change Password Card ("પાસવર્ડ બદલો")** calling `PATCH https://school.codeatinfotech.com/api/account/password` with `{ currentPassword, newPassword, confirmPassword }` (minimum 6 characters for `student` role) + show/hide toggle.
+
+- **G. Results, Hall Tickets, Board Records, Scholarship & Documents Vault (Keep & Polish)**:
+  - **My Results**: Show `examSummary[]` & `reportCards[]` from `GET /api/student-portal`, open printable Marksheet (`/student/results/print?examId=...`) and QR Verification link (`verifyToken`), showing Grade, Percentage, Rank, Pass/Fail.
+  - **Exam Seat Numbers**: Render `examSeatAssignments[]` (Exam name, Seat Number, Room, Center, printable Hall Ticket / Admit Card).
+  - **10th / 12th Board Records**: Display `board10th`, `percentage10th`, `year10th`, `board12th`, `percentage12th`, `year12th`, `boardSeatNumber`.
+  - **Scholarship & DBT**: 4-stage lifecycle timeline (`Registration -> School Verification -> Govt/District Sanction -> DBT Transfer`), Scheme details & Bank A/C (masked) + IFSC.
+  - **Documents Vault**: `GET /api/student-portal/documents` & `POST /api/student-portal/documents` (upload/view certificates, marksheets & Aadhaar/identity docs with compression within allowed image/PDF limits).

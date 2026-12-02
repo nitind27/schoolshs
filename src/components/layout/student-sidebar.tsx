@@ -1,7 +1,19 @@
 "use client";
 
 import { PortalSidebar, PortalLayout } from "@/components/layout/portal-sidebar";
-import { LayoutDashboard, Award, FileText, GraduationCap, FileCheck, User, Armchair } from "lucide-react";
+import {
+  LayoutDashboard,
+  Award,
+  FileText,
+  GraduationCap,
+  FileCheck,
+  User,
+  Armchair,
+  CalendarCheck2,
+  CalendarDays,
+  Bell,
+  Calendar,
+} from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 
 export function StudentLayout({ children }: { children: React.ReactNode }) {
@@ -10,11 +22,15 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
   const navItems = [
     { href: "/student", label: t("studentNav.dashboard"), icon: LayoutDashboard, group: t("studentNav.groupPortal") },
     { href: "/student/profile", label: t("studentNav.myProfile"), icon: User, group: t("studentNav.groupPortal") },
-    { href: "/student/scholarship", label: t("studentNav.scholarshipStatus"), icon: FileCheck, group: t("studentNav.groupScholarship") },
-    { href: "/student/documents", label: t("studentNav.documents"), icon: FileText, group: t("studentNav.groupScholarship") },
+    { href: "/student/notices", label: "સૂચનાઓ / Notices", icon: Bell, group: t("studentNav.groupPortal") },
+    { href: "/student/holidays", label: "રજા કેલેન્ડર / Holidays", icon: Calendar, group: t("studentNav.groupPortal") },
+    { href: "/student/attendance", label: "મારી હાજરી / Attendance", icon: CalendarCheck2, group: t("studentNav.groupAcademics") },
+    { href: "/student/timetable", label: "ટાઈમટેબલ / Timetable", icon: CalendarDays, group: t("studentNav.groupAcademics") },
     { href: "/student/results", label: t("studentNav.myResults"), icon: Award, group: t("studentNav.groupAcademics") },
     { href: "/student/exam-seat-numbers", label: t("examSeats.myTitle"), icon: Armchair, group: t("studentNav.groupAcademics") },
     { href: "/student/board", label: t("studentNav.boardRecords"), icon: GraduationCap, group: t("studentNav.groupAcademics") },
+    { href: "/student/scholarship", label: t("studentNav.scholarshipStatus"), icon: FileCheck, group: t("studentNav.groupScholarship") },
+    { href: "/student/documents", label: t("studentNav.documents"), icon: FileText, group: t("studentNav.groupScholarship") },
   ];
 
   return (

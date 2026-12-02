@@ -259,11 +259,12 @@ export async function middleware(request: NextRequest) {
   }
 
   if (session.role === "student" && isSchoolAdminRoute(pathname)) {
-    // Students may view the school holiday calendar and school notices/notifications (read/ack APIs)
+    // Students may view holidays, notices/notifications, and change their own password
     if (
       isHolidayRoute(pathname) ||
       pathMatches(pathname, "/api/notices") ||
-      pathMatches(pathname, "/api/notifications")
+      pathMatches(pathname, "/api/notifications") ||
+      pathname === "/api/account/password"
     ) {
       return NextResponse.next();
     }

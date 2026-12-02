@@ -1,35 +1,44 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import {
   AuthError,
   requireSchoolAuth,
   verifyPassword,
 } from "@/lib/auth";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import { passwordRecord, recordPasswordChange } from "@/lib/user-password";
 
-/** School staff (admin / teacher / clerk / ca) change their own password */
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
+}
+
+/** School staff and students change their own password */
 export async function PATCH(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
-    const session = await requireSchoolAuth(["school_admin", "teacher", "clerk", "ca"]);
+    const session = await requireSchoolAuth(["school_admin", "teacher", "clerk", "ca", "student"]);
     const body = await request.json();
     const currentPassword = String(body.currentPassword || "");
     const newPassword = String(body.newPassword || "");
     const confirmPassword = String(body.confirmPassword || "");
 
     if (!currentPassword || !newPassword) {
-      return NextResponse.json(
+      return mobileJson(
         { error: "Current and new password are required" },
         { status: 400 },
+        origin,
       );
     }
-    if (newPassword.length < 8) {
-      return NextResponse.json(
-        { error: "New password must be at least 8 characters" },
+    const minLen = session.role === "student" ? 6 : 8;
+    if (newPassword.length < minLen) {
+      return mobileJson(
+        { error: `New password must be at least ${minLen} characters` },
         { status: 400 },
+        origin,
       );
     }
     if (confirmPassword && newPassword !== confirmPassword) {
-      return NextResponse.json({ error: "Passwords do not match" }, { status: 400 });
+      return mobileJson({ error: "Passwords do not match" }, { status: 400 }, origin);
     }
 
     const user = await prisma.user.findFirst({
@@ -44,11 +53,11 @@ export async function PATCH(request: NextRequest) {
       },
     });
     if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+      return mobileJson({ error: "User not found" }, { status: 404 }, origin);
     }
 
     if (!verifyPassword(currentPassword, user.passwordHash)) {
-      return NextResponse.json({ error: "Current password is incorrect" }, { status: 400 });
+      return mobileJson({ error: "Current password is incorrect" }, { status: 400 }, origin);
     }
 
     await prisma.user.update({
@@ -73,12 +82,12 @@ export async function PATCH(request: NextRequest) {
       actorName: user.name,
     });
 
-    return NextResponse.json({ success: true });
+    return mobileJson({ success: true }, undefined, origin);
   } catch (e) {
     if (e instanceof AuthError) {
-      return NextResponse.json({ error: e.message }, { status: e.status });
+      return mobileJson({ error: e.message }, { status: e.status }, origin);
     }
-    console.error("[account/password]", e);
-    return NextResponse.json({ error: "Failed to update password" }, { status: 500 });
+    console.error("PATCH /api/account/password failed:", e);
+    return mobileJson({ error: "Failed to update password" }, { status: 500 }, origin);
   }
 }
