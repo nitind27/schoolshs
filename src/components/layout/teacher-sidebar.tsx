@@ -48,6 +48,12 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
       group: t("teacherNav.groupMyWork"),
     },
     {
+      href: "/results/attendance",
+      label: "પરીક્ષા મુજબ હાજરી",
+      icon: CalendarDays,
+      group: t("teacherNav.groupMyWork"),
+    },
+    {
       href: "/teacher/timetable",
       label: t("timetable.myTimetable"),
       icon: CalendarClock,

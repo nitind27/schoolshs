@@ -17,7 +17,11 @@ import {
   UserRound,
   Phone,
   Hash,
+  Pencil,
+  Save,
+  X,
 } from "lucide-react";
+import { toast } from "@/components/ui/toast";
 import { studentListName, studentDisplayFatherName } from "@/lib/student-names";
 import type { ColumnDef } from "@tanstack/react-table";
 import { GlobalDataTable } from "@/components/ui/global-data-table";
@@ -107,7 +111,93 @@ export default function TeacherStudentsPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [exporting, setExporting] = useState<"pdf" | "xlsx" | null>(null);
   const [error, setError] = useState("");
+  const [editStudentId, setEditStudentId] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [editForm, setEditForm] = useState<Record<string, string>>({});
   const now = useMemo(() => new Date(), []);
+
+  const openEditModal = useCallback(async (studentId: string) => {
+    setEditStudentId(studentId);
+    setEditLoading(true);
+    setEditError("");
+    try {
+      const res = await fetch(`/api/teacher/students/${encodeURIComponent(studentId)}`, {
+        cache: "no-store",
+      });
+      const d = await res.json();
+      if (!res.ok || !d.student) {
+        throw new Error(d.error || "વિદ્યાર્થીની વિગત લોડ કરવામાં ભૂલ થઈ");
+      }
+      const st = d.student as Record<string, unknown>;
+      const fields = [
+        "firstName",
+        "middleName",
+        "surname",
+        "firstNameGu",
+        "middleNameGu",
+        "surnameGu",
+        "fatherName",
+        "motherName",
+        "grNumber",
+        "rollNumber",
+        "dateOfBirth",
+        "gender",
+        "category",
+        "caste",
+        "religion",
+        "mobileNumber",
+        "email",
+        "aadhaarNumber",
+        "apaarId",
+        "childUid",
+        "currentAddress",
+        "currentCity",
+        "currentDistrict",
+        "currentPincode",
+        "bankName",
+        "branchName",
+        "accountNumber",
+        "ifscCode",
+      ];
+      const next: Record<string, string> = {};
+      for (const f of fields) {
+        next[f] = st[f] == null ? "" : String(st[f]);
+      }
+      setEditForm(next);
+    } catch (e: unknown) {
+      setEditError(e instanceof Error ? e.message : "Load failed");
+    } finally {
+      setEditLoading(false);
+    }
+  }, []);
+
+  const saveEditModal = async () => {
+    if (!editStudentId) return;
+    setEditSaving(true);
+    setEditError("");
+    try {
+      const res = await fetch(`/api/teacher/students/${encodeURIComponent(editStudentId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        throw new Error(d.error || "સેવ કરવામાં ભૂલ થઈ");
+      }
+      toast.success("વિદ્યાર્થીની વિગત સફળતાપૂર્વક અપડેટ થઈ");
+      setEditStudentId(null);
+      await load();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed to update";
+      setEditError(msg);
+      toast.error(msg);
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -401,18 +491,31 @@ export default function TeacherStudentsPage() {
         header: t("common.actions"),
         enableSorting: false,
         cell: ({ row }) => (
-          <Link
-            href={`/teacher/attendance?classId=${row.original.classId}&month=${now.getMonth() + 1}&year=${now.getFullYear()}`}
-            title={t("teacherNav.attendance")}
-          >
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-              <ClipboardList className={`h-4 w-4 ${tp.icon}`} />
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+              onClick={() => openEditModal(row.original.id)}
+              title="વિદ્યાર્થી વિગત સુધારો"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">સુધારો</span>
             </Button>
-          </Link>
+            <Link
+              href={`/teacher/attendance?classId=${row.original.classId}&month=${now.getMonth() + 1}&year=${now.getFullYear()}`}
+              title={t("teacherNav.attendance")}
+            >
+              <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                <ClipboardList className={`h-4 w-4 ${tp.icon}`} />
+              </Button>
+            </Link>
+          </div>
         ),
       },
     ],
-    [now, t],
+    [now, openEditModal, t],
   );
 
   return (
@@ -625,6 +728,125 @@ export default function TeacherStudentsPage() {
           pageSize={PAGE_SIZE}
           emptyText={t("common.noData")}
         />
+      )}
+
+      {editStudentId && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-[#0f294a] px-5 py-3.5 text-white">
+              <div>
+                <h2 className="text-base font-bold">વિદ્યાર્થીની સંપૂર્ણ વિગત સુધારો</h2>
+                <p className="text-xs text-slate-300">
+                  {editForm.firstName || ""} {editForm.surname || ""} (GR: {editForm.grNumber || "—"})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditStudentId(null)}
+                className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {editError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                  {editError}
+                </div>
+              )}
+
+              {editLoading ? (
+                <div className="flex h-40 items-center justify-center">
+                  <Spinner size="lg" />
+                </div>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                  {(
+                    [
+                      ["firstName", "First Name (EN)"],
+                      ["middleName", "Middle Name (EN)"],
+                      ["surname", "Surname (EN)"],
+                      ["firstNameGu", "નામ (ગુજરાતી)"],
+                      ["middleNameGu", "પિતાનું નામ (ગુજરાતી)"],
+                      ["surnameGu", "અટક (ગુજરાતી)"],
+                      ["fatherName", "Father Name"],
+                      ["motherName", "Mother Name"],
+                      ["grNumber", "G.R. Number"],
+                      ["rollNumber", "Roll Number"],
+                      ["dateOfBirth", "Date of Birth"],
+                      ["gender", "Gender"],
+                      ["category", "Category"],
+                      ["caste", "Caste"],
+                      ["religion", "Religion"],
+                      ["mobileNumber", "Mobile Number"],
+                      ["email", "Email"],
+                      ["aadhaarNumber", "Aadhaar Number"],
+                      ["apaarId", "APAAR ID"],
+                      ["childUid", "Child UID"],
+                      ["currentCity", "City / Village"],
+                      ["currentDistrict", "District"],
+                      ["currentPincode", "Pincode"],
+                      ["bankName", "Bank Name"],
+                      ["branchName", "Branch Name"],
+                      ["accountNumber", "Bank Account No"],
+                      ["ifscCode", "IFSC Code"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="block space-y-1">
+                      <span className="font-semibold text-slate-600">{label}</span>
+                      <input
+                        type="text"
+                        value={editForm[key] ?? ""}
+                        onChange={(e) =>
+                          setEditForm((prev) => ({ ...prev, [key]: e.target.value }))
+                        }
+                        className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-900 focus:border-teal-500 focus:outline-none"
+                      />
+                    </label>
+                  ))}
+                  <label className="block space-y-1 sm:col-span-2 lg:col-span-3">
+                    <span className="font-semibold text-slate-600">Current Address</span>
+                    <input
+                      type="text"
+                      value={editForm.currentAddress ?? ""}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, currentAddress: e.target.value }))
+                      }
+                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-900 focus:border-teal-500 focus:outline-none"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditStudentId(null)}
+              >
+                રદ કરો
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={editLoading || editSaving}
+                onClick={saveEditModal}
+                className="bg-teal-600 text-white hover:bg-teal-700"
+              >
+                {editSaving ? <Spinner size="sm" /> : <Save className="h-3.5 w-3.5" />}
+                વિગત સેવ કરો
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </PageShell>
   );

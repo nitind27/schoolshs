@@ -16,6 +16,8 @@ import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { formatBoardSeatNumber } from "@/lib/exam-seat-series";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
+import { syncGrEntryForStudent } from "@/lib/gr-student-sync";
+import { logStudentEdits, studentAuditLabel } from "@/lib/change-log";
 
 export const dynamic = "force-dynamic";
 
@@ -208,5 +210,121 @@ export async function GET(request: NextRequest) {
       return mobileJson({ error: e.message }, { status: e.status }, origin);
     }
     return mobileJson({ error: "Failed" }, { status: 500 }, origin);
+  }
+}
+
+const STUDENT_SELF_EDITABLE_FIELDS = [
+  "mobileNumber",
+  "email",
+  "bloodGroup",
+  "birthPlace",
+  "apaarId",
+  "currentAddress",
+  "currentCity",
+  "currentDistrict",
+  "currentPincode",
+  "permanentAddress",
+  "permanentCity",
+  "permanentDistrict",
+  "permanentPincode",
+  "bankName",
+  "branchName",
+  "accountNumber",
+  "ifscCode",
+  "accountHolderName",
+] as const;
+
+export async function PATCH(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  try {
+    const session = await requireStudentAuth();
+    const existing = await prisma.student.findFirst({
+      where: { id: session.studentId, schoolId: session.schoolId },
+    });
+    if (!existing) {
+      return mobileJson({ error: "Student not found" }, { status: 404 }, origin);
+    }
+
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const patch: Record<string, string | null> = {};
+    for (const key of STUDENT_SELF_EDITABLE_FIELDS) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+      const raw = body[key];
+      const str = raw == null ? "" : String(raw).trim();
+      if (key === "mobileNumber" && str) {
+        const digits = str.replace(/\D/g, "");
+        if (digits.length !== 10) {
+          return mobileJson(
+            { error: "Mobile number must be 10 digits" },
+            { status: 400 },
+            origin,
+          );
+        }
+        patch[key] = digits;
+        continue;
+      }
+      if (key === "email" && str) {
+        patch[key] = str.toLowerCase();
+        continue;
+      }
+      if (key === "ifscCode" && str) {
+        patch[key] = str.toUpperCase();
+        continue;
+      }
+      if (
+        key === "mobileNumber" ||
+        key === "currentAddress" ||
+        key === "currentCity" ||
+        key === "currentDistrict" ||
+        key === "currentPincode" ||
+        key === "permanentAddress" ||
+        key === "permanentCity" ||
+        key === "permanentDistrict" ||
+        key === "permanentPincode" ||
+        key === "bankName" ||
+        key === "branchName" ||
+        key === "accountNumber" ||
+        key === "ifscCode" ||
+        key === "accountHolderName"
+      ) {
+        patch[key] = str;
+      } else {
+        patch[key] = str || null;
+      }
+    }
+
+    if (!Object.keys(patch).length) {
+      return mobileJson({ error: "No editable fields provided" }, { status: 400 }, origin);
+    }
+
+    const updated = await prisma.student.update({
+      where: { id: existing.id },
+      data: patch,
+    });
+
+    if (session.schoolId && updated.grNumber?.trim() && updated.status !== "draft") {
+      await syncGrEntryForStudent(session.schoolId, updated);
+    }
+
+    await logStudentEdits(
+      {
+        userId: session.userId,
+        name: studentAuditLabel(updated),
+        role: "student",
+        schoolId: session.schoolId,
+      },
+      updated.id,
+      studentAuditLabel(updated),
+      existing,
+      updated,
+    );
+
+    return mobileJson({ success: true, student: updated }, undefined, origin);
+  } catch (e) {
+    if (e instanceof AuthError) {
+      return mobileJson({ error: e.message }, { status: e.status }, origin);
+    }
+    console.error("PATCH /api/student-portal:", e);
+    return mobileJson({ error: "Failed to update details" }, { status: 500 }, origin);
   }
 }

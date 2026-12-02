@@ -464,6 +464,18 @@ export default function TeacherDashboard() {
                           </Button>
                         </Link>
                         )}
+                        {(cls.canMarkAttendance !== false || cls.canEnterMarks !== false) && (
+                        <Link href={`/results/attendance?classId=${cls.id}`}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="w-full border-cyan-200 text-cyan-800 hover:bg-cyan-50"
+                          >
+                            <ClipboardList className="h-3.5 w-3.5" />
+                            પરીક્ષા મુજબ હાજરી
+                          </Button>
+                        </Link>
+                        )}
                         {cls.isHomeroom && ["10", "12"].includes(cls.standard) ? (
                           <Link
                             href={`/teacher/board-records?std=${cls.standard}&view=entry&classId=${cls.id}`}

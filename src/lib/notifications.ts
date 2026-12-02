@@ -21,6 +21,7 @@ export type NotificationItem = {
   title: string;
   body: string | null;
   href: string | null;
+  meta?: Record<string, unknown> | null;
   readAt: string | null;
   createdAt: string;
   source: "notification" | "chat";
@@ -135,16 +136,30 @@ export async function listUserNotifications(
     orderBy: { createdAt: "desc" },
     take,
   });
-  return rows.map((r) => ({
-    id: r.id,
-    type: r.type,
-    title: r.title,
-    body: r.body,
-    href: r.href,
-    readAt: r.readAt?.toISOString() ?? null,
-    createdAt: r.createdAt.toISOString(),
-    source: "notification" as const,
-  }));
+  return rows.map((r) => {
+    let meta: Record<string, unknown> | null = null;
+    if (r.metaJson) {
+      try {
+        const parsed = JSON.parse(r.metaJson);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          meta = parsed as Record<string, unknown>;
+        }
+      } catch {
+        meta = null;
+      }
+    }
+    return {
+      id: r.id,
+      type: r.type,
+      title: r.title,
+      body: r.body,
+      href: r.href,
+      meta,
+      readAt: r.readAt?.toISOString() ?? null,
+      createdAt: r.createdAt.toISOString(),
+      source: "notification" as const,
+    };
+  });
 }
 
 export async function getUnreadNotificationCount(
