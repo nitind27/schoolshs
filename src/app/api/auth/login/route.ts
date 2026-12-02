@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateCredentials } from "@/lib/auth-login";
+import { authenticateCredentials, CaptchaAuthError } from "@/lib/auth-login";
 import { AuthError, setSessionCookie } from "@/lib/auth";
-import { verifyCaptchaAnswer } from "@/lib/captcha";
 import { EmailNotVerifiedError } from "@/lib/email-verification";
 import { getRoleHome } from "@/lib/roles";
 import { AccountLockedError, loginErrorPayload } from "@/lib/login-security";
@@ -20,20 +19,10 @@ export async function POST(request: NextRequest) {
     const loginId = String(identifier || grNumber || email || "").trim();
     const sessionAction = parseSessionAction(body.sessionAction);
     const rememberMe = body.rememberMe === true;
-
-    if (!captchaToken || !captchaAnswer) {
-      return NextResponse.json(
-        { error: "Security code required", captchaRequired: true },
-        { status: 400 },
-      );
-    }
-
-    if (!verifyCaptchaAnswer(captchaToken, captchaAnswer)) {
-      return NextResponse.json(
-        { error: "Incorrect security code. Please try again.", captchaInvalid: true },
-        { status: 400 },
-      );
-    }
+    const studentMode =
+      String(body.portal || "").trim().toLowerCase() === "student" ||
+      body.studentMode === true ||
+      Boolean(grNumber);
 
     const ctx = await buildLoginContext(request, body, "web");
     const schoolCode =
@@ -41,6 +30,9 @@ export async function POST(request: NextRequest) {
     const result = await authenticateCredentials(loginId, password, ctx, {
       sessionAction,
       schoolCode: schoolCode || null,
+      captchaToken: typeof captchaToken === "string" ? captchaToken : undefined,
+      captchaAnswer: typeof captchaAnswer === "string" ? captchaAnswer : undefined,
+      studentMode,
     });
 
     if (result.kind === "student_setup") {
@@ -84,6 +76,16 @@ export async function POST(request: NextRequest) {
     await setSessionCookie(res, result.session, { rememberMe });
     return res;
   } catch (error) {
+    if (error instanceof CaptchaAuthError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          captchaRequired: Boolean(error.captchaRequired),
+          captchaInvalid: Boolean(error.captchaInvalid),
+        },
+        { status: 400 },
+      );
+    }
     if (error instanceof AuthError) {
       if (error instanceof EmailNotVerifiedError) {
         return NextResponse.json(

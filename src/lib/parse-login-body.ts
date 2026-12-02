@@ -5,6 +5,7 @@ export type LoginPayload = {
   email: string;
   password: string;
   schoolCode?: string;
+  studentMode?: boolean;
   captchaToken: string;
   captchaAnswer: string;
   latitude?: number | null;
@@ -55,10 +56,17 @@ function pickCoord(source: Record<string, unknown>, ...keys: string[]): number |
 
 function fromRecord(source: Record<string, unknown>): LoginPayload {
   const captcha = pickCaptcha(source);
+  const portal = String(source.portal || source.loginType || "").trim().toLowerCase();
+  const studentMode =
+    portal === "student" ||
+    source.studentMode === true ||
+    source.isStudentLogin === true ||
+    Boolean(source.grNumber ?? source.gr);
   return {
     email: pickEmail(source),
     password: pickPassword(source),
     schoolCode: pickSchoolCode(source) || undefined,
+    studentMode,
     ...captcha,
     latitude: pickCoord(source, "latitude", "lat"),
     longitude: pickCoord(source, "longitude", "lon", "lng"),

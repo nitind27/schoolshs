@@ -3,12 +3,14 @@ MOBILE APP COMPLETE UPDATE PROMPT — ZERO-EMAIL STUDENT GR-PIN LOGIN, CLASS LOG
 Context:
 Our mobile app connects to the live backend at https://school.codeatinfotech.com. Keep all existing app screens, Gujarati + English labels, Role dashboards, and Staff Chat (/chat) working cleanly, and add/update the complete set of features below so the Mobile App has 100% parity with our updated Web Portal.
 
-1. Student Login Without Email or Phone (School Code + GR Number + 6-Digit Printed PIN):
+1. Student Login Without Email, Phone or Security Captcha (School Code + GR Number + 6-Digit Printed PIN):
 Many students do not have an Email ID or Phone number, so update the Login screen & First-Login flow:
-- On the Login Screen, allow Students to enter **School Code** (e.g. 24261004404), **Email or Student GR Number** (change input keyboard/type from strict email to standard text labeled "ઈમેલ અથવા GR નંબર / Email or Student GR No."), **Password / 6-Digit PIN**, and Security Captcha (`GET /api/auth/captcha`).
-- Call `POST https://school.codeatinfotech.com/api/auth/mobile/login` with JSON:
-  `{ schoolCode, identifier, email: identifier, password, captchaToken, captchaAnswer, latitude, longitude, accuracyM }`.
-  (Staff/Teachers can continue signing in with Email + Password; Students sign in with School Code + GR Number + 6-Digit PIN or their custom password.)
+- Keep the default Staff / Teacher Login form strictly using **Email + Password + Security Captcha** (do NOT show "GR Number" on the Staff/Teacher login tab!).
+- Add a clean dedicated **Student Login** toggle/tab ("વિદ્યાર્થી લોગિન / Student Login") at the bottom of the Login screen (matching web `/login?portal=student`). On the Student Login view:
+  - Do **NOT** show or require the Security Code Captcha (`સુરક્ષા કોડ`)!
+  - Fields: **School Code** (e.g. `24261004404`), **વિદ્યાર્થી GR નંબર (અથવા ઈમેલ)** (`text` keyboard), and **6-અંકનો લોગિન PIN અથવા પાસવર્ડ**.
+  - Call `POST https://school.codeatinfotech.com/api/auth/mobile/login` with JSON:
+    `{ schoolCode, identifier, email: identifier, password, portal: "student", studentMode: true, latitude, longitude, accuracyM }` (no `captchaToken` / `captchaAnswer` needed for Student logins; Teacher/Staff logins still send Captcha!).
 - Also support scanning the Student Login Slip QR Code (`https://school.codeatinfotech.com/login?schoolCode={CODE}&gr={GR}`) if the app offers a QR quick-fill button to pre-fill `schoolCode` and `identifier`.
 - **Direct First-Login Password Setup (`setupMode === "pin_direct"`, ZERO Email OTP):**
   When `POST /api/auth/mobile/login` returns HTTP `403` with `studentSetupRequired: true`:

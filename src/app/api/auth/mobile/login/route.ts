@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
-import { authenticateCredentials } from "@/lib/auth-login";
+import { authenticateCredentials, CaptchaAuthError } from "@/lib/auth-login";
 import { AuthError, createAuthToken } from "@/lib/auth";
-import { verifyCaptchaAnswer } from "@/lib/captcha";
 import { parseLoginPayload } from "@/lib/parse-login-body";
 import { isMobileRole, mobileJson, mobileOptions } from "@/lib/mobile-api";
 import { AccountLockedError, loginErrorPayload } from "@/lib/login-security";
@@ -16,23 +15,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const payload = await parseLoginPayload(request);
-    const { email, password, schoolCode, captchaToken, captchaAnswer } = payload;
-
-    if (!captchaToken || !captchaAnswer) {
-      return mobileJson(
-        { error: "Security code required", captchaRequired: true },
-        { status: 400 },
-        origin,
-      );
-    }
-
-    if (!verifyCaptchaAnswer(captchaToken, captchaAnswer)) {
-      return mobileJson(
-        { error: "Incorrect security code", captchaInvalid: true },
-        { status: 400 },
-        origin,
-      );
-    }
+    const { email, password, schoolCode, studentMode, captchaToken, captchaAnswer } = payload;
 
     const ctx = await buildLoginContext(
       request,
@@ -44,10 +27,13 @@ export async function POST(request: NextRequest) {
       "mobile",
     );
 
-    // Mobile skips multi-device web gate
+    // Mobile skips multi-device web gate; captcha bypassed cleanly for verified student login only
     const result = await authenticateCredentials(email, password, ctx, {
       sessionAction: "keep_all",
       schoolCode: schoolCode || null,
+      captchaToken: captchaToken || undefined,
+      captchaAnswer: captchaAnswer || undefined,
+      studentMode,
     });
 
     if (result.kind === "student_setup") {
@@ -97,6 +83,17 @@ export async function POST(request: NextRequest) {
       origin,
     );
   } catch (error) {
+    if (error instanceof CaptchaAuthError) {
+      return mobileJson(
+        {
+          error: error.message,
+          captchaRequired: Boolean(error.captchaRequired),
+          captchaInvalid: Boolean(error.captchaInvalid),
+        },
+        { status: 400 },
+        origin,
+      );
+    }
     if (error instanceof AuthError) {
       const errPayload = loginErrorPayload(error);
       const status = error instanceof AccountLockedError ? 423 : error.status;

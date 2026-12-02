@@ -206,8 +206,10 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
       email: rawId.includes("@") ? rawId.toLowerCase() : rawId,
       identifier: rawId,
       password,
-      captchaToken,
-      captchaAnswer,
+      portal: isStudentPortal ? "student" : isCaPortal ? "ca" : "school",
+      studentMode: isStudentPortal,
+      captchaToken: isStudentPortal ? "" : captchaToken,
+      captchaAnswer: isStudentPortal ? "" : captchaAnswer,
       rememberMe,
       latitude: geo.latitude ?? null,
       longitude: geo.longitude ?? null,
@@ -756,9 +758,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                 <label className="auth-portal-label" htmlFor="email">
                   {isStudentPortal
                     ? "વિદ્યાર્થી GR નંબર (અથવા ઈમેલ)"
-                    : isCaPortal
-                      ? t("common.email")
-                      : "ઈમેલ અથવા GR નંબર (Email / GR No.)"}
+                    : t("common.email")}
                 </label>
                 <div className="auth-portal-input-wrap">
                   {isStudentPortal ? (
@@ -768,7 +768,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                   )}
                   <input
                     id="email"
-                    type={isCaPortal ? "email" : "text"}
+                    type={isStudentPortal ? "text" : "email"}
                     required
                     autoComplete="username"
                     value={email}
@@ -776,9 +776,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                     placeholder={
                       isStudentPortal
                         ? "તમારો GR નંબર લખો (દા.ત. 23674)"
-                        : isCaPortal
-                          ? t("login.emailPlaceholder")
-                          : "Email અથવા વિદ્યાર્થી GR નંબર (દા.ત. 23674)"
+                        : t("login.emailPlaceholder")
                     }
                     className="auth-portal-input"
                     disabled={isLocked || studentSetupRequired}
@@ -837,14 +835,16 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
                 </span>
               </label>
 
-              <LoginCaptcha
-                answer={captchaAnswer}
-                onAnswerChange={setCaptchaAnswer}
-                onTokenChange={setCaptchaToken}
-                disabled={isLocked || studentSetupRequired}
-                invalid={captchaInvalid}
-                refreshKey={captchaRefreshKey}
-              />
+              {!isStudentPortal && (
+                <LoginCaptcha
+                  answer={captchaAnswer}
+                  onAnswerChange={setCaptchaAnswer}
+                  onTokenChange={setCaptchaToken}
+                  disabled={isLocked || studentSetupRequired}
+                  invalid={captchaInvalid}
+                  refreshKey={captchaRefreshKey}
+                />
+              )}
 
             {error && <div className="auth-portal-error">{error}</div>}
 

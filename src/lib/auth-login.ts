@@ -22,8 +22,22 @@ import {
   type SessionAction,
 } from "@/lib/user-sessions";
 import { ensureStudentFirstLoginOtp } from "@/lib/student-first-login";
+import { verifyCaptchaAnswer } from "@/lib/captcha";
 import { isPlaystoreDemoStudent } from "@/lib/playstore-demo-student";
 import { STUDENT_TEMPORARY_PASSWORD, syncStudentPortalAccount } from "@/lib/student-account";
+
+export class CaptchaAuthError extends AuthError {
+  captchaRequired?: boolean;
+  captchaInvalid?: boolean;
+  constructor(
+    message: string,
+    opts: { captchaRequired?: boolean; captchaInvalid?: boolean },
+  ) {
+    super(message, 400);
+    this.captchaRequired = opts.captchaRequired;
+    this.captchaInvalid = opts.captchaInvalid;
+  }
+}
 
 type UserWithSchool = NonNullable<
   Awaited<ReturnType<typeof prisma.user.findUnique>> & {
@@ -402,10 +416,29 @@ export async function authenticateCredentials(
   identifier: string,
   password: string,
   ctx: LoginContext,
-  options?: { sessionAction?: SessionAction | null; schoolCode?: string | null },
+  options?: {
+    sessionAction?: SessionAction | null;
+    schoolCode?: string | null;
+    captchaToken?: string;
+    captchaAnswer?: string;
+    studentMode?: boolean;
+  },
 ): Promise<AuthenticateResult> {
   if (!password) {
     throw new AuthError("ઈમેલ / GR નંબર અને પાસવર્ડ જરૂરી છે", 400);
+  }
+
+  const hasCaptcha = Boolean(options?.captchaToken && options?.captchaAnswer);
+  if (hasCaptcha) {
+    if (!verifyCaptchaAnswer(options!.captchaToken!, options!.captchaAnswer!)) {
+      throw new CaptchaAuthError("Incorrect security code. Please try again.", {
+        captchaInvalid: true,
+      });
+    }
+  } else if (!options?.studentMode && String(identifier || "").includes("@")) {
+    throw new CaptchaAuthError("Security code required", {
+      captchaRequired: true,
+    });
   }
 
   const { user, grNumber } = await loadUserForLogin(
@@ -413,6 +446,11 @@ export async function authenticateCredentials(
     ctx.ip,
     options?.schoolCode,
   );
+  if (!hasCaptcha && user.role !== "student") {
+    throw new CaptchaAuthError("Security code required", {
+      captchaRequired: true,
+    });
+  }
   const normalized = user.email;
 
   if (!verifyPassword(password, user.passwordHash)) {
