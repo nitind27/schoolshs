@@ -134,6 +134,20 @@ function resolveSessionToken(request: NextRequest): string | null {
   return extractBearerToken(request.headers.get("authorization"));
 }
 
+function safeNextPath(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed === "/" ||
+    trimmed.startsWith("/login")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const origin = request.headers.get("origin");
@@ -152,8 +166,9 @@ export async function middleware(request: NextRequest) {
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))
   ) {
     if (session && pathname === "/login") {
+      const nextTarget = safeNextPath(request.nextUrl.searchParams.get("next"));
       return NextResponse.redirect(
-        new URL(getRoleHome(session.role), request.url),
+        new URL(nextTarget || getRoleHome(session.role), request.url),
       );
     }
     return NextResponse.next();
@@ -195,7 +210,7 @@ export async function middleware(request: NextRequest) {
       return res;
     }
     const login = new URL("/login", request.url);
-    login.searchParams.set("next", pathname);
+    login.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
     if (pathname === "/ca" || pathname.startsWith("/ca/")) {
       login.searchParams.set("portal", "ca");
     }

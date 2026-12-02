@@ -20,27 +20,54 @@ type ReleaseAudience = "app_teachers" | "all_teachers" | "all_staff";
 
 const LIVE_PUBLIC_APP_URL = "https://school.codeatinfotech.com";
 
-function resolveBaseUrl(request: NextRequest): string {
-  const configured = (
-    process.env.APP_URL ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    ""
-  )
-    .trim()
-    .replace(/\/+$/, "");
-  if (configured && !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(configured)) {
-    return configured;
+function normalizePublicOrigin(raw: string | undefined | null): string | null {
+  const clean = (raw || "").trim().replace(/\/+$/, "");
+  if (!clean || /localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(clean)) {
+    return null;
   }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.hostname.toLowerCase() === "school.codeatinfotech.com") {
+      return LIVE_PUBLIC_APP_URL;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function resolveBaseUrl(request: NextRequest): string {
   const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   const host = forwardedHost || request.headers.get("host")?.trim();
   const proto =
     request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
     request.nextUrl.protocol.replace(/:$/, "") ||
     "https";
-  if (host && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|$)/i.test(host)) {
-    return `${proto}://${host}`;
+
+  return (
+    normalizePublicOrigin(process.env.APP_URL) ||
+    normalizePublicOrigin(process.env.NEXT_PUBLIC_APP_URL) ||
+    normalizePublicOrigin(host ? `${proto}://${host}` : null) ||
+    LIVE_PUBLIC_APP_URL
+  );
+}
+
+function normalizeReleaseUrl(url: string, baseOrigin: string): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/")) return `${baseOrigin}${trimmed}`;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.hostname.toLowerCase() === "school.codeatinfotech.com" ||
+      /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(parsed.hostname)
+    ) {
+      return `${baseOrigin}${parsed.pathname}${parsed.search}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
   }
-  return LIVE_PUBLIC_APP_URL;
 }
 
 export async function GET(request: NextRequest) {
@@ -92,6 +119,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    const baseOrigin = resolveBaseUrl(request);
     const seenKeys = new Set<string>();
     const recentReleases: Array<{
       id: string;
@@ -107,23 +135,32 @@ export async function GET(request: NextRequest) {
           const meta = JSON.parse(row.metaJson) as {
             kind?: string;
             generalUrl?: string;
+            url?: string;
+            path?: string;
+            shortKey?: string;
             examId?: string;
             termKey?: string;
           };
           if (meta.kind === "result_release_link") {
-            url = meta.generalUrl || url;
+            url =
+              meta.generalUrl ||
+              meta.url ||
+              meta.path ||
+              (meta.shortKey ? staffResultPath(meta.shortKey) : "") ||
+              url;
             key = `${meta.examId || ""}:${meta.termKey || ""}:${row.createdAt.toISOString().slice(0, 16)}`;
           }
         } catch {
           /* ignore */
         }
       }
-      if (!url || seenKeys.has(key)) continue;
+      const normalizedUrl = normalizeReleaseUrl(url, baseOrigin);
+      if (!normalizedUrl || seenKeys.has(key)) continue;
       seenKeys.add(key);
       recentReleases.push({
         id: row.id,
         title: row.title,
-        url,
+        url: normalizedUrl,
         createdAt: row.createdAt.toISOString(),
       });
       if (recentReleases.length >= 6) break;

@@ -68,13 +68,13 @@ export async function createAuthToken(user: SessionUser): Promise<string> {
 export async function setSessionCookie(
   response: NextResponse,
   user: SessionUser,
-  options?: { rememberMe?: boolean },
+  options?: { rememberMe?: boolean; secure?: boolean },
 ) {
   const maxAge = options?.rememberMe ? SESSION_MAX_AGE_REMEMBER : SESSION_MAX_AGE_DEFAULT;
   const token = await createSessionToken(user, { maxAgeSec: maxAge });
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: options?.secure ?? process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge,

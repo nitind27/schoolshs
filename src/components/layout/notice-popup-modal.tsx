@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink, Megaphone, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Megaphone, Pin, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -12,10 +12,31 @@ type PopupNotice = {
   title: string;
   message: string;
   priority: "normal" | "important" | "urgent";
+  category?: string;
+  pinned?: boolean;
+  audience?: string;
   senderName: string;
   actionUrl: string | null;
+  displayDateTime?: string;
   createdAt: string;
 };
+
+function categoryLabel(category?: string) {
+  switch (category) {
+    case "meeting":
+      return "મીટિંગ";
+    case "exam":
+      return "પરીક્ષા";
+    case "holiday":
+      return "રજા";
+    case "urgent_alert":
+      return "અર્જન્ટ એલર્ટ";
+    case "administrative":
+      return "વહીવટી";
+    default:
+      return "શાળા નોટિસ";
+  }
+}
 
 export function NoticePopupModal() {
   const [queue, setQueue] = useState<PopupNotice[]>([]);
@@ -96,16 +117,33 @@ export function NoticePopupModal() {
               <Megaphone className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wide",
-                  priorityUi.badgeCls,
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wide",
+                    priorityUi.badgeCls,
+                  )}
+                >
+                  {priorityUi.label}
+                  {queue.length > 1 ? ` · 1/${queue.length}` : ""}
+                </span>
+                <span className="inline-flex items-center rounded-full border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white">
+                  {categoryLabel(current.category)}
+                </span>
+                {current.audience === "selected_staff" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/30 border border-emerald-200/40 px-2 py-0.5 text-[10px] font-bold text-white">
+                    <UserCheck className="h-3 w-3" />
+                    ખાસ મેસેજ
+                  </span>
                 )}
-              >
-                {priorityUi.label}
-                {queue.length > 1 ? ` · 1/${queue.length}` : ""}
-              </span>
-              <h2 className="text-base sm:text-lg font-extrabold mt-1 leading-snug">
+                {current.pinned && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold">
+                    <Pin className="h-2.5 w-2.5" />
+                    Pinned
+                  </span>
+                )}
+              </div>
+              <h2 className="text-base sm:text-lg font-extrabold mt-1.5 leading-snug">
                 {current.title}
               </h2>
             </div>
@@ -122,7 +160,7 @@ export function NoticePopupModal() {
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
             {current.message}
           </div>
 
@@ -130,28 +168,37 @@ export function NoticePopupModal() {
             <span>
               મોકલનાર: <strong className="text-slate-700">{current.senderName}</strong>
             </span>
-            <span>{new Date(current.createdAt).toLocaleString("en-IN")}</span>
+            <span>
+              {current.displayDateTime || new Date(current.createdAt).toLocaleString("en-IN")}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
-            {current.actionUrl && (
-              <Link href={current.actionUrl} onClick={dismissCurrent}>
-                <Button type="button" variant="outline" size="sm">
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  લિંક ખોલો
-                </Button>
-              </Link>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              disabled={closing}
-              onClick={dismissCurrent}
-              className="bg-[#0f294a] text-white hover:bg-[#163a66] font-bold"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              વાંચી લીધું / બંધ કરો
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <Link href="/notices" onClick={dismissCurrent}>
+              <Button type="button" variant="ghost" size="sm" className="text-xs text-[#0f294a]">
+                બધી નોટિસ જુઓ
+              </Button>
+            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {current.actionUrl && (
+                <Link href={current.actionUrl} onClick={dismissCurrent}>
+                  <Button type="button" variant="outline" size="sm">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    લિંક ખોલો
+                  </Button>
+                </Link>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                disabled={closing}
+                onClick={dismissCurrent}
+                className="bg-[#0f294a] text-white hover:bg-[#163a66] font-bold"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                વાંચી લીધું / બંધ કરો
+              </Button>
+            </div>
           </div>
         </div>
       </div>

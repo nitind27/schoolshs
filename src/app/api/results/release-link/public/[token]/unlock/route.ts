@@ -1,9 +1,12 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { verifyPassword } from "@/lib/auth";
+import { AuthError, setSessionCookie, verifyPassword } from "@/lib/auth";
+import { completeSuccessfulLogin } from "@/lib/auth-login";
+import { getClientIp } from "@/lib/login-security";
 import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
   createReleaseUnlockToken,
+  isSecureRequest,
   releaseCookieOptions,
   STAFF_RESULT_UNLOCK_COOKIE,
 } from "@/lib/results/release-token";
@@ -43,53 +46,23 @@ export async function POST(
       );
     }
 
-    let user = null as {
-      id: string;
-      name: string;
-      email: string;
-      role: string;
-      passwordHash: string;
-    } | null;
-
-    if (emailInput) {
-      user = await prisma.user.findFirst({
-        where: {
-          email: emailInput,
-          schoolId: parsed.schoolId,
-          isActive: true,
-          role: { in: ["teacher", "supervisor", "school_admin", "clerk"] },
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          passwordHash: true,
-        },
-      });
-    } else if (parsed.targetUserId) {
-      user = await prisma.user.findFirst({
-        where: {
-          id: parsed.targetUserId,
-          schoolId: parsed.schoolId,
-          isActive: true,
-          role: { in: ["teacher", "supervisor", "school_admin", "clerk"] },
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          passwordHash: true,
-        },
-      });
-    } else {
+    if (!emailInput && !parsed.targetUserId) {
       return mobileJson(
         { error: "તમારું એપ ઈમેલ અને પાસવર્ડ દાખલ કરો / Please enter your app email & password" },
         { status: 400 },
         origin,
       );
     }
+
+    const user = await prisma.user.findFirst({
+      where: {
+        ...(emailInput ? { email: emailInput } : { id: parsed.targetUserId! }),
+        schoolId: parsed.schoolId,
+        isActive: true,
+        role: { in: ["teacher", "supervisor", "clerk", "school_admin"] },
+      },
+      include: { school: true },
+    });
 
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return mobileJson(
@@ -99,6 +72,19 @@ export async function POST(
       );
     }
 
+    const { session: sessionUser } = await completeSuccessfulLogin(user, {
+      ip: getClientIp(request),
+      latitude: null,
+      longitude: null,
+      accuracyM: null,
+      userAgent: request.headers.get("user-agent")?.slice(0, 500) || null,
+      source: "web",
+      geoSource: "unknown",
+      city: null,
+      region: null,
+      country: null,
+    });
+
     const cookieToken = await createReleaseUnlockToken({
       schoolId: parsed.schoolId,
       examId: parsed.examId,
@@ -106,18 +92,31 @@ export async function POST(
       role: user.role,
     });
 
+    const secureCookie = isSecureRequest(request);
     const response = mobileJson(
       {
         success: true,
+        loggedIn: true,
         unlockToken: cookieToken,
         viewer: { id: user.id, name: user.name, role: user.role },
       },
       undefined,
       origin,
     );
-    response.cookies.set(STAFF_RESULT_UNLOCK_COOKIE, cookieToken, releaseCookieOptions());
+    await setSessionCookie(response, sessionUser, {
+      rememberMe: true,
+      secure: secureCookie,
+    });
+    response.cookies.set(
+      STAFF_RESULT_UNLOCK_COOKIE,
+      cookieToken,
+      releaseCookieOptions(undefined, secureCookie),
+    );
     return response;
   } catch (e) {
+    if (e instanceof AuthError) {
+      return mobileJson({ error: e.message }, { status: e.status }, origin);
+    }
     console.error("[release-link public unlock POST]", e);
     return mobileJson({ error: "Verification failed" }, { status: 500 }, origin);
   }
@@ -127,7 +126,7 @@ export async function DELETE(request: NextRequest) {
   const origin = request.headers.get("origin");
   const response = mobileJson({ success: true }, undefined, origin);
   response.cookies.set(STAFF_RESULT_UNLOCK_COOKIE, "", {
-    ...releaseCookieOptions(0),
+    ...releaseCookieOptions(0, isSecureRequest(request)),
     maxAge: 0,
   });
   return response;

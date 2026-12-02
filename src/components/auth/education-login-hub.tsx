@@ -155,7 +155,15 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
       // Keep school code convenience only when remember is on
     }
 
-    const redirectTo = data.redirect || next;
+    const safeNext =
+      next &&
+      next.startsWith("/") &&
+      !next.startsWith("//") &&
+      next !== "/" &&
+      !next.startsWith("/login")
+        ? next
+        : "";
+    const redirectTo = safeNext || data.redirect || "/";
     const userName = String(data.user?.name || email.split("@")[0] || "User");
     const userRole = String(data.user?.role || "");
     const roleLabel = isUserRole(userRole) ? t(`roles.${userRole}`) : userRole;
@@ -169,7 +177,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
 
     notifyAuthChanged({ role: userRole || null, userId: data.user?.id ?? null });
     setDeviceSessions(null);
-    router.push(redirectTo);
+    router.replace(redirectTo);
     router.refresh();
   };
 

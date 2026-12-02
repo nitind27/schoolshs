@@ -2,21 +2,38 @@ import "server-only";
 
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/db";
+import {
+  formatSchoolDate,
+  formatSchoolDateTime,
+  schoolDateKey,
+} from "@/lib/school-timezone";
 
 export type NoticePriority = "normal" | "important" | "urgent";
 export type NoticeAudience =
+  | "selected_staff"
   | "app_teachers"
   | "all_teachers"
   | "all_staff"
   | "students"
   | "all";
+export type NoticeCategory =
+  | "general"
+  | "meeting"
+  | "exam"
+  | "holiday"
+  | "urgent_alert"
+  | "administrative";
 
 export type NoticeMetaPayload = {
   kind: "admin_notice";
   noticeId: string;
   priority: NoticePriority;
+  category?: NoticeCategory;
+  pinned?: boolean;
   showPopup: boolean;
   audience: NoticeAudience;
+  targetUserIds?: string[];
+  targetNames?: string[];
   senderId: string;
   senderName: string;
   senderRole: string;
@@ -31,6 +48,8 @@ export type UserNoticeItem = {
   title: string;
   message: string;
   priority: NoticePriority;
+  category: NoticeCategory;
+  pinned: boolean;
   showPopup: boolean;
   popupDismissed: boolean;
   isRead: boolean;
@@ -38,9 +57,13 @@ export type UserNoticeItem = {
   senderName: string;
   senderRole: string;
   audience: NoticeAudience;
+  targetNames: string[];
   expiresAt: string | null;
   actionUrl: string | null;
   href: string | null;
+  dateKey: string;
+  displayDate: string;
+  displayDateTime: string;
   createdAt: string;
 };
 
@@ -49,16 +72,89 @@ export type SentNoticeSummary = {
   title: string;
   message: string;
   priority: NoticePriority;
+  category: NoticeCategory;
+  pinned: boolean;
   showPopup: boolean;
   audience: NoticeAudience;
+  targetNames: string[];
   senderName: string;
   expiresAt: string | null;
   actionUrl: string | null;
+  dateKey: string;
+  displayDate: string;
+  displayDateTime: string;
   createdAt: string;
   totalRecipients: number;
   readCount: number;
   acknowledgedCount: number;
 };
+
+export type NoticeStaffDirectoryItem = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  designation: string | null;
+  hasMobileApp: boolean;
+};
+
+export type NoticeDateGroup = {
+  dateKey: string;
+  displayDate: string;
+  count: number;
+  unreadCount: number;
+};
+
+export type NoticeFilterOptions = {
+  date?: string;
+  from?: string;
+  to?: string;
+  priority?: NoticePriority | "all";
+  category?: NoticeCategory | "all";
+  status?: "unread" | "read" | "all";
+  q?: string;
+  includeExpired?: boolean;
+  take?: number;
+};
+
+const VALID_AUDIENCES = new Set<NoticeAudience>([
+  "selected_staff",
+  "app_teachers",
+  "all_teachers",
+  "all_staff",
+  "students",
+  "all",
+]);
+
+const VALID_CATEGORIES = new Set<NoticeCategory>([
+  "general",
+  "meeting",
+  "exam",
+  "holiday",
+  "urgent_alert",
+  "administrative",
+]);
+
+export function normalizeNoticePriority(raw: unknown): NoticePriority {
+  const s = String(raw || "").toLowerCase();
+  if (s === "urgent" || s === "important") return s;
+  return "normal";
+}
+
+export function normalizeNoticeAudience(raw: unknown): NoticeAudience {
+  const s = String(raw || "").toLowerCase() as NoticeAudience;
+  return VALID_AUDIENCES.has(s) ? s : "all_staff";
+}
+
+export function normalizeNoticeCategory(raw: unknown): NoticeCategory {
+  const s = String(raw || "").toLowerCase() as NoticeCategory;
+  return VALID_CATEGORIES.has(s) ? s : "general";
+}
+
+export function normalizeDateParam(raw: unknown): string | undefined {
+  const s = String(raw || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
+}
 
 function parseNoticeMeta(raw?: string | null): NoticeMetaPayload | null {
   if (!raw) return null;
@@ -68,17 +164,17 @@ function parseNoticeMeta(raw?: string | null): NoticeMetaPayload | null {
     return {
       kind: "admin_notice",
       noticeId: String(p.noticeId),
-      priority:
-        p.priority === "urgent" || p.priority === "important" ? p.priority : "normal",
+      priority: normalizeNoticePriority(p.priority),
+      category: normalizeNoticeCategory(p.category),
+      pinned: Boolean(p.pinned),
       showPopup: Boolean(p.showPopup),
-      audience:
-        p.audience === "app_teachers" ||
-        p.audience === "all_teachers" ||
-        p.audience === "all_staff" ||
-        p.audience === "students" ||
-        p.audience === "all"
-          ? p.audience
-          : "all_staff",
+      audience: normalizeNoticeAudience(p.audience),
+      targetUserIds: Array.isArray(p.targetUserIds)
+        ? p.targetUserIds.map((v) => String(v))
+        : undefined,
+      targetNames: Array.isArray(p.targetNames)
+        ? p.targetNames.map((v) => String(v))
+        : undefined,
       senderId: String(p.senderId || ""),
       senderName: String(p.senderName || "School Admin"),
       senderRole: String(p.senderRole || "school_admin"),
@@ -103,7 +199,29 @@ function priorityRank(p: NoticePriority): number {
   return 1;
 }
 
-export async function listUserNotices(userId: string, schoolId?: string | null) {
+function matchesDateRange(dateKey: string, filters?: NoticeFilterOptions): boolean {
+  if (!filters) return true;
+  if (filters.date && dateKey !== filters.date) return false;
+  if (filters.from && dateKey < filters.from) return false;
+  if (filters.to && dateKey > filters.to) return false;
+  return true;
+}
+
+function matchesQuery(
+  fields: Array<string | null | undefined>,
+  q?: string,
+): boolean {
+  const needle = q?.trim().toLowerCase();
+  if (!needle) return true;
+  return fields.some((f) => (f || "").toLowerCase().includes(needle));
+}
+
+export async function listUserNotices(
+  userId: string,
+  schoolId?: string | null,
+  filters?: NoticeFilterOptions,
+) {
+  const take = Math.min(300, Math.max(20, filters?.take ?? 150));
   const rows = await prisma.notification.findMany({
     where: {
       userId,
@@ -111,20 +229,25 @@ export async function listUserNotices(userId: string, schoolId?: string | null) 
       ...(schoolId ? { OR: [{ schoolId }, { schoolId: null }] } : {}),
     },
     orderBy: { createdAt: "desc" },
-    take: 60,
+    take,
   });
 
-  const notices: UserNoticeItem[] = [];
+  const activeItems: UserNoticeItem[] = [];
   for (const row of rows) {
     const meta = parseNoticeMeta(row.metaJson);
     if (!meta) continue;
-    if (isExpired(meta.expiresAt)) continue;
-    notices.push({
+    const expired = isExpired(meta.expiresAt);
+    if (expired && !filters?.includeExpired) continue;
+
+    const dateKey = schoolDateKey(row.createdAt);
+    activeItems.push({
       id: row.id,
       noticeId: meta.noticeId,
       title: row.title,
       message: row.body || "",
       priority: meta.priority,
+      category: meta.category || "general",
+      pinned: Boolean(meta.pinned),
       showPopup: meta.showPopup,
       popupDismissed: Boolean(meta.dismissedPopupAt),
       isRead: Boolean(row.readAt),
@@ -132,35 +255,83 @@ export async function listUserNotices(userId: string, schoolId?: string | null) 
       senderName: meta.senderName,
       senderRole: meta.senderRole,
       audience: meta.audience,
+      targetNames: meta.targetNames || [],
       expiresAt: meta.expiresAt,
       actionUrl: meta.actionUrl,
       href: row.href || meta.actionUrl || "/notices",
+      dateKey,
+      displayDate: formatSchoolDate(row.createdAt),
+      displayDateTime: formatSchoolDateTime(row.createdAt),
       createdAt: row.createdAt.toISOString(),
     });
   }
 
-  const popupNotices = notices
-    .filter((n) => n.showPopup && !n.popupDismissed)
+  // Startup popup notices are always computed from active non-expired un-dismissed rows
+  const popupNotices = activeItems
+    .filter((n) => !isExpired(n.expiresAt) && n.showPopup && !n.popupDismissed)
     .sort((a, b) => {
       const diff = priorityRank(b.priority) - priorityRank(a.priority);
       if (diff !== 0) return diff;
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+  const dateGroupMap = new Map<string, NoticeDateGroup>();
+  for (const item of activeItems) {
+    const existing = dateGroupMap.get(item.dateKey);
+    if (!existing) {
+      dateGroupMap.set(item.dateKey, {
+        dateKey: item.dateKey,
+        displayDate: item.displayDate,
+        count: 1,
+        unreadCount: item.isRead ? 0 : 1,
+      });
+    } else {
+      existing.count += 1;
+      if (!item.isRead) existing.unreadCount += 1;
+    }
+  }
+
+  const filteredNotices = activeItems
+    .filter((item) => {
+      if (!matchesDateRange(item.dateKey, filters)) return false;
+      if (filters?.priority && filters.priority !== "all" && item.priority !== filters.priority) {
+        return false;
+      }
+      if (filters?.category && filters.category !== "all" && item.category !== filters.category) {
+        return false;
+      }
+      if (filters?.status === "unread" && item.isRead) return false;
+      if (filters?.status === "read" && !item.isRead) return false;
+      if (!matchesQuery([item.title, item.message, item.senderName, ...item.targetNames], filters?.q)) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
 
   return {
-    notices,
+    notices: filteredNotices,
     popupNotices,
-    unreadCount: notices.filter((n) => !n.isRead).length,
+    unreadCount: activeItems.filter((n) => !n.isRead).length,
+    totalActiveCount: activeItems.length,
+    dateGroups: Array.from(dateGroupMap.values()).sort((a, b) =>
+      b.dateKey.localeCompare(a.dateKey),
+    ),
   };
 }
 
 export async function listSchoolSentNotices(
   schoolId: string,
+  filters?: NoticeFilterOptions,
 ): Promise<SentNoticeSummary[]> {
   const rows = await prisma.notification.findMany({
     where: { schoolId, type: "notice" },
     orderBy: { createdAt: "desc" },
-    take: 500,
+    take: 600,
     select: {
       id: true,
       title: true,
@@ -168,6 +339,7 @@ export async function listSchoolSentNotices(
       metaJson: true,
       readAt: true,
       createdAt: true,
+      user: { select: { name: true } },
     },
   });
 
@@ -177,16 +349,27 @@ export async function listSchoolSentNotices(
     if (!meta) continue;
     const existing = byNoticeId.get(meta.noticeId);
     if (!existing) {
+      const dateKey = schoolDateKey(row.createdAt);
       byNoticeId.set(meta.noticeId, {
         noticeId: meta.noticeId,
         title: row.title,
         message: row.body || "",
         priority: meta.priority,
+        category: meta.category || "general",
+        pinned: Boolean(meta.pinned),
         showPopup: meta.showPopup,
         audience: meta.audience,
+        targetNames: meta.targetNames?.length
+          ? [...meta.targetNames]
+          : row.user?.name
+            ? [row.user.name]
+            : [],
         senderName: meta.senderName,
         expiresAt: meta.expiresAt,
         actionUrl: meta.actionUrl,
+        dateKey,
+        displayDate: formatSchoolDate(row.createdAt),
+        displayDateTime: formatSchoolDateTime(row.createdAt),
         createdAt: row.createdAt.toISOString(),
         totalRecipients: 1,
         readCount: row.readAt ? 1 : 0,
@@ -196,10 +379,61 @@ export async function listSchoolSentNotices(
       existing.totalRecipients += 1;
       if (row.readAt) existing.readCount += 1;
       if (meta.dismissedPopupAt) existing.acknowledgedCount += 1;
+      if (!meta.targetNames?.length && row.user?.name && existing.targetNames.length < 10) {
+        existing.targetNames.push(row.user.name);
+      }
     }
   }
 
-  return Array.from(byNoticeId.values()).slice(0, 40);
+  return Array.from(byNoticeId.values())
+    .filter((item) => {
+      if (!matchesDateRange(item.dateKey, filters)) return false;
+      if (filters?.priority && filters.priority !== "all" && item.priority !== filters.priority) {
+        return false;
+      }
+      if (filters?.category && filters.category !== "all" && item.category !== filters.category) {
+        return false;
+      }
+      if (!matchesQuery([item.title, item.message, item.senderName, ...item.targetNames], filters?.q)) {
+        return false;
+      }
+      return true;
+    })
+    .slice(0, 60);
+}
+
+export async function listNoticeStaffDirectory(
+  schoolId: string,
+): Promise<NoticeStaffDirectoryItem[]> {
+  const users = await prisma.user.findMany({
+    where: {
+      schoolId,
+      isActive: true,
+      role: { in: ["teacher", "supervisor", "clerk", "school_admin"] },
+    },
+    orderBy: [{ role: "asc" }, { name: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      staff: { select: { designation: true } },
+      sessions: {
+        where: { channel: "mobile" },
+        take: 1,
+        select: { id: true },
+      },
+    },
+  });
+
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    designation: u.staff?.designation ?? null,
+    hasMobileApp: u.sessions.length > 0,
+  }));
 }
 
 export async function createBroadcastNotice(opts: {
@@ -210,17 +444,24 @@ export async function createBroadcastNotice(opts: {
   title: string;
   message: string;
   priority: NoticePriority;
+  category?: NoticeCategory;
+  pinned?: boolean;
   showPopup: boolean;
   audience: NoticeAudience;
+  targetUserIds?: string[];
   expiresAt?: string | null;
   actionUrl?: string | null;
 }) {
+  const cleanTargetIds = Array.from(
+    new Set((opts.targetUserIds || []).map((id) => id.trim()).filter(Boolean)),
+  );
+
   const roleFilter =
     opts.audience === "students"
       ? ["student"]
       : opts.audience === "all"
         ? ["teacher", "supervisor", "clerk", "school_admin", "student"]
-        : opts.audience === "all_staff"
+        : opts.audience === "all_staff" || opts.audience === "selected_staff"
           ? ["teacher", "supervisor", "clerk", "school_admin"]
           : ["teacher"];
 
@@ -229,9 +470,13 @@ export async function createBroadcastNotice(opts: {
       schoolId: opts.schoolId,
       isActive: true,
       role: { in: roleFilter },
+      ...(opts.audience === "selected_staff"
+        ? { id: { in: cleanTargetIds.length ? cleanTargetIds : ["__none__"] } }
+        : {}),
     },
     select: {
       id: true,
+      name: true,
       role: true,
       sessions: {
         where: { channel: "mobile" },
@@ -239,6 +484,7 @@ export async function createBroadcastNotice(opts: {
         select: { id: true },
       },
     },
+    orderBy: { name: "asc" },
   });
 
   const mobileTeachers = candidates.filter(
@@ -252,24 +498,41 @@ export async function createBroadcastNotice(opts: {
         : candidates
       : candidates;
 
-  // Exclude sender only when there are other recipients so a solo admin testing sees it too
-  const withoutSender = recipients.filter((u) => u.id !== opts.senderId);
-  if (withoutSender.length > 0) {
-    recipients = withoutSender;
+  // Exclude sender on broadcasts when there are other recipients; allow explicit self-selection for testing
+  if (opts.audience !== "selected_staff") {
+    const withoutSender = recipients.filter((u) => u.id !== opts.senderId);
+    if (withoutSender.length > 0) {
+      recipients = withoutSender;
+    }
   }
 
   if (recipients.length === 0) {
-    return { noticeId: null, sentCount: 0, mobileAppTeacherCount: mobileTeachers.length };
+    return {
+      noticeId: null,
+      sentCount: 0,
+      mobileAppTeacherCount: mobileTeachers.length,
+      targetNames: [] as string[],
+    };
   }
 
   const noticeId = randomUUID();
   const cleanUrl = opts.actionUrl?.trim() || null;
+  const targetNames =
+    opts.audience === "selected_staff"
+      ? recipients.map((u) => u.name).slice(0, 25)
+      : undefined;
+
   const meta: NoticeMetaPayload = {
     kind: "admin_notice",
     noticeId,
     priority: opts.priority,
+    category: opts.category || "general",
+    pinned: Boolean(opts.pinned),
     showPopup: opts.showPopup,
     audience: opts.audience,
+    targetUserIds:
+      opts.audience === "selected_staff" ? recipients.map((u) => u.id) : undefined,
+    targetNames,
     senderId: opts.senderId,
     senderName: opts.senderName,
     senderRole: opts.senderRole,
@@ -286,7 +549,7 @@ export async function createBroadcastNotice(opts: {
       type: "notice",
       title: opts.title,
       body: opts.message,
-      href: cleanUrl || "/notices",
+      href: (cleanUrl || "/notices").slice(0, 191),
       metaJson,
     })),
   });
@@ -295,6 +558,7 @@ export async function createBroadcastNotice(opts: {
     noticeId,
     sentCount: recipients.length,
     mobileAppTeacherCount: mobileTeachers.length,
+    targetNames: targetNames || [],
   };
 }
 

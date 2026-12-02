@@ -1,0 +1,38 @@
+MOBILE APP UPDATE PROMPT — DEDICATED SCHOOL NOTICE SYSTEM, STARTUP POPUP MODAL, DATE-WISE NOTICES PAGE & PARTICULAR STAFF TARGETING
+
+Context & Important Rule (Chat Separation):
+Our mobile app is already built and connected to https://school.codeatinfotech.com (using Authorization: Bearer {token}). Keep the existing Staff Chat feature (/chat and chat notifications) completely separate and untouched for 1-to-1 / room messaging. Implement a brand-new, dedicated "શાળા નોટિસ / Notices" system powered by our Notice APIs (https://school.codeatinfotech.com/api/notices and https://school.codeatinfotech.com/api/notifications) so Admins/Supervisors/Clerks can broadcast official notices either to all staff or to specific/particular selected staff members, showing immediately on app open in a Startup Popup Modal, inside Notification Center, and on a dedicated Notices screen with date-wise filtering.
+
+1. Direct Startup Popup Modal on App Launch (Reads Once & Never Repeats):
+Right after login and whenever the authenticated Home/Dashboard screen mounts or resumes from background (for every role: teacher, supervisor, clerk, school_admin, student), call GET https://school.codeatinfotech.com/api/notices with Authorization: Bearer {token}.
+Read the response field `popupNotices` (which the backend always computes from active, non-expired, un-dismissed popup notices sorted Urgent -> Important -> Normal -> Pinned -> Newest, even if filters are applied elsewhere).
+Whenever `popupNotices.length > 0`, automatically open a sleek blocking Startup Notice Modal displaying the first item (`current = popupNotices[0]`):
+- Header gradient by priority: Urgent (`priority === "urgent"`) in crimson/orange with badge "અર્જન્ટ નોટિસ • URGENT", Important (`priority === "important"`) in amber/orange with "મહત્વપૂર્ણ સૂચના • IMPORTANT", Normal in Royal Navy with "શાળા નોટિસ • NOTICE".
+- Show category pill (`current.category`: general, meeting, exam, holiday, administrative, urgent_alert), "ખાસ મેસેજ / Personal Notice" badge when `current.audience === "selected_staff"`, Pinned icon if `current.pinned === true`, queue badge (`1/{popupNotices.length}`) when multiple un-read popups exist, `current.title`, full scrollable `current.message`, `current.senderName`, and `current.displayDateTime`.
+- Action buttons: optional "લિંક ખોલો / Open Link" if `current.actionUrl` is non-empty, "બધી નોટિસ જુઓ" link to the Notices screen, and primary button "વાંચી લીધું / બંધ કરો (Acknowledge)".
+- CRITICAL ONE-TIME BEHAVIOR: As soon as the user taps "વાંચી લીધું / બંધ કરો", the close (X) icon, or opens the action link, call PATCH https://school.codeatinfotech.com/api/notices with body `{"id": current.id, "markRead": true, "dismissPopup": true}`. Remove it from the modal queue (advancing to the next queued popup if any). Once acknowledged, the backend sets `dismissedPopupAt` and `readAt` so this notice will NOT pop up again on future app opens, while staying permanently visible in the Notices history page.
+
+2. Notification Center Integration (Separate from Chat):
+In the existing Notification Center (`GET https://school.codeatinfotech.com/api/notifications?take=20` and `POST https://school.codeatinfotech.com/api/notifications` with `{"ids": [...]}` or `{"all": true}`), every official notice created by Admin also arrives automatically with `type === "notice"` (`meta.kind === "admin_notice"`). Render notice notifications with a Megaphone badge and priority indicator cleanly separated from `type === "chat"` items. Tapping a `type === "notice"` notification should navigate straight to the dedicated "શાળા નોટિસ / Notices" screen (and optionally open `meta.actionUrl` if tapped explicitly). Keep Staff Chat notifications routing to `/chat`.
+
+3. Dedicated Mobile "શાળા નોટિસ / Notices" Page with Date-Wise Filters & Timeline:
+Add a first-class "શાળા નોટિસ / Notices" screen accessible from the Home quick card, Drawer/Menu, and Notification Bell (matching web URL https://school.codeatinfotech.com/notices).
+Call GET https://school.codeatinfotech.com/api/notices supporting query parameters for instant server-side + smooth local filtering:
+- Date-wise quick filter chips at the top: "બધી તારીખ (All)" (no date param), "આજે (Today)" (`from=YYYY-MM-DD&to=YYYY-MM-DD`), "છેલ્લા 7 દિવસ (Last 7 Days)", "છેલ્લા 30 દિવસ (Last 30 Days)", plus horizontal quick-jump date chips built from response `dateGroups` (`[{ dateKey, displayDate, count, unreadCount }]`), and a custom Date Picker / Date Range (`from=YYYY-MM-DD&to=YYYY-MM-DD` or single `date=YYYY-MM-DD`) + "ફિલ્ટર સાફ કરો (Reset)" button.
+- Additional filter controls: Priority (`all|urgent|important|normal`), Category (`all|general|meeting|exam|holiday|administrative|urgent_alert`), Status tabs (`all|unread|read`), and Search bar (`q=...`).
+- Display `notices` grouped visually under clean sticky Date Headers using `displayDate` (`dateKey`), showing Pinned badge (`pinned`), Priority badge, Category pill, "ખાસ મેસેજ" badge if `audience === "selected_staff"`, unread NEW pill (`!isRead`), `senderName`, `displayDateTime`, `actionUrl` button if present, individual "વાંચી લીધું" button calling `PATCH /api/notices` (`{"id": notice.id}`), and a top "બધી વાંચેલી માર્ક કરો" button calling `PATCH /api/notices` (`{"all": true}`).
+- Always also keep `unreadCount` badge synced on the Notices tab/menu icon.
+
+4. Admin / Supervisor / Clerk Mobile Notice Composer (All Staff OR Particular Staff):
+When `canSend === true` in GET https://school.codeatinfotech.com/api/notices (true for `school_admin`, `supervisor`, `clerk`), provide a clean "નવી નોટિસ મોકલો / Send Notice" tab or sheet inside the Notices screen plus a "મોકલેલી નોટિસો / Sent History" tab:
+- Composer fields: `title`, `message`, `priority` (`normal|important|urgent`), `category` (`general|meeting|exam|holiday|administrative|urgent_alert`), `audience` picker showing live counts from `audienceStats`:
+  - `all_staff`: બધો સ્ટાફ (`audienceStats.allStaff`)
+  - `selected_staff`: ખાસ પસંદ કરેલ સ્ટાફ (Particular Staff)
+  - `app_teachers`: એપ વાપરતા શિક્ષકો (`audienceStats.mobileAppTeachers`)
+  - `all_teachers`: બધા શિક્ષકો (`audienceStats.allTeachers`)
+  - `students`: બધા વિદ્યાર્થીઓ (`audienceStats.students`)
+  - `all`: સ્ટાફ + વિદ્યાર્થીઓ (`audienceStats.totalUsers`)
+- PARTICULAR STAFF PICKER: When the user selects `audience === "selected_staff"`, show a searchable multi-select checkbox list populated from `staffDirectory` returned by `GET /api/notices` (`[{ id, name, email, role, designation, hasMobileApp }]`), showing each staff member's name, designation/role, and green "App Active" badge if `hasMobileApp === true`, plus Select All / Clear buttons. Pass the selected IDs in `targetUserIds: string[]`.
+- Additional options: `showPopup` switch (ON by default — "એપ ખુલતા જ પોપ-અપ મોડલ બતાવો"), `pinned` switch ("ઉપર પિન કરો"), optional `expiresAt` (`YYYY-MM-DD`), and optional `actionUrl` (e.g. `/results/attendance`, `/results`).
+- Submit via POST https://school.codeatinfotech.com/api/notices with JSON `{ title, message, priority, category, audience, targetUserIds, showPopup, pinned, expiresAt, actionUrl }`. Show confirmation toast with `sentCount`.
+- In Sent History (`sentNotices` from GET /api/notices), display each sent notice's date (`displayDate`), category, priority, target audience or `targetNames` preview for `selected_staff`, Read receipt count (`readCount / totalRecipients`), Startup Modal acknowledged count (`acknowledgedCount / totalRecipients`), and a Delete button calling DELETE https://school.codeatinfotech.com/api/notices?noticeId={noticeId}.

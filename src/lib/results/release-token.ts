@@ -247,10 +247,32 @@ export async function parseReleaseUnlockToken(
   }
 }
 
-export function releaseCookieOptions(maxAgeSec = 6 * 60 * 60) {
+export function isSecureRequest(
+  req?: { headers?: { get(name: string): string | null }; nextUrl?: { protocol?: string } },
+): boolean {
+  if (!req) return process.env.NODE_ENV === "production";
+  const host = (
+    req.headers?.get("x-forwarded-host") ||
+    req.headers?.get("host") ||
+    ""
+  )
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (host && /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|$)/.test(host)) {
+    return false;
+  }
+  const proto = req.headers?.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (proto === "https") return true;
+  if (proto === "http") return false;
+  if (req.nextUrl?.protocol === "https:") return true;
+  return process.env.NODE_ENV === "production";
+}
+
+export function releaseCookieOptions(maxAgeSec = 6 * 60 * 60, secureOverride?: boolean) {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureOverride ?? process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
     path: "/",
     maxAge: maxAgeSec,

@@ -148,12 +148,25 @@ export async function listUserNotifications(
         meta = null;
       }
     }
+    let normalizedHref = r.href;
+    if (meta?.kind === "result_release_link") {
+      if (typeof meta.path === "string" && meta.path.startsWith("/staff-result/")) {
+        normalizedHref = meta.path;
+      } else if (typeof meta.shortKey === "string" && meta.shortKey) {
+        normalizedHref = `/staff-result/${meta.shortKey}`;
+      } else if (
+        typeof meta.fullPath === "string" &&
+        meta.fullPath.startsWith("/staff-result/")
+      ) {
+        normalizedHref = meta.fullPath;
+      }
+    }
     return {
       id: r.id,
       type: r.type,
       title: r.title,
       body: r.body,
-      href: r.href,
+      href: normalizedHref,
       meta,
       readAt: r.readAt?.toISOString() ?? null,
       createdAt: r.createdAt.toISOString(),

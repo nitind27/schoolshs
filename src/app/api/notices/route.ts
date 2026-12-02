@@ -10,9 +10,15 @@ import {
   acknowledgeUserNotices,
   createBroadcastNotice,
   deleteBroadcastNotice,
+  listNoticeStaffDirectory,
   listSchoolSentNotices,
   listUserNotices,
-  type NoticeAudience,
+  normalizeDateParam,
+  normalizeNoticeAudience,
+  normalizeNoticeCategory,
+  normalizeNoticePriority,
+  type NoticeCategory,
+  type NoticeFilterOptions,
   type NoticePriority,
 } from "@/lib/admin-notices";
 
@@ -54,11 +60,41 @@ async function resolveAnyAppUser() {
   }
 }
 
+function parseNoticeFilters(request: NextRequest): NoticeFilterOptions {
+  const sp = request.nextUrl.searchParams;
+  const priorityRaw = sp.get("priority");
+  const priority: NoticePriority | "all" =
+    priorityRaw && priorityRaw !== "all"
+      ? normalizeNoticePriority(priorityRaw)
+      : "all";
+  const categoryRaw = sp.get("category");
+  const category: NoticeCategory | "all" =
+    categoryRaw && categoryRaw !== "all"
+      ? normalizeNoticeCategory(categoryRaw)
+      : "all";
+  const statusRaw = (sp.get("status") || "all").toLowerCase();
+  const status: "unread" | "read" | "all" =
+    statusRaw === "unread" || statusRaw === "read" ? statusRaw : "all";
+
+  return {
+    date: normalizeDateParam(sp.get("date")),
+    from: normalizeDateParam(sp.get("from")),
+    to: normalizeDateParam(sp.get("to")),
+    priority,
+    category,
+    status,
+    q: sp.get("q")?.trim() || undefined,
+    includeExpired: sp.get("includeExpired") === "true",
+    take: Number(sp.get("take") || 0) || undefined,
+  };
+}
+
 export async function GET(request: NextRequest) {
   const origin = request.headers.get("origin");
   try {
     const user = await resolveAnyAppUser();
-    const inbox = await listUserNotices(user.userId, user.schoolId);
+    const filters = parseNoticeFilters(request);
+    const inbox = await listUserNotices(user.userId, user.schoolId, filters);
 
     if (!user.canSend || !user.schoolId) {
       return mobileJson(
@@ -71,8 +107,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const [sentNotices, counts] = await Promise.all([
-      listSchoolSentNotices(user.schoolId),
+    const [sentNotices, counts, staffDirectory] = await Promise.all([
+      listSchoolSentNotices(user.schoolId, filters),
       prisma.user.findMany({
         where: {
           schoolId: user.schoolId,
@@ -84,6 +120,7 @@ export async function GET(request: NextRequest) {
           sessions: { where: { channel: "mobile" }, take: 1, select: { id: true } },
         },
       }),
+      listNoticeStaffDirectory(user.schoolId),
     ]);
 
     return mobileJson(
@@ -91,6 +128,7 @@ export async function GET(request: NextRequest) {
         ...inbox,
         canSend: true,
         sentNotices,
+        staffDirectory,
         audienceStats: {
           mobileAppTeachers: counts.filter((u) => u.role === "teacher" && u.sessions.length > 0)
             .length,
@@ -128,21 +166,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const priorityRaw = String(body.priority || "normal").toLowerCase();
-    const priority: NoticePriority =
-      priorityRaw === "urgent" || priorityRaw === "important" ? priorityRaw : "normal";
+    const priority = normalizeNoticePriority(body.priority);
+    const category = normalizeNoticeCategory(body.category);
+    const audience = normalizeNoticeAudience(body.audience);
+    const targetUserIds = Array.isArray(body.targetUserIds)
+      ? body.targetUserIds.map((v) => String(v || "").trim()).filter(Boolean)
+      : undefined;
 
-    const audienceRaw = String(body.audience || "all_staff").toLowerCase();
-    const audience: NoticeAudience =
-      audienceRaw === "app_teachers" ||
-      audienceRaw === "all_teachers" ||
-      audienceRaw === "all_staff" ||
-      audienceRaw === "students" ||
-      audienceRaw === "all"
-        ? audienceRaw
-        : "all_staff";
+    if (audience === "selected_staff" && (!targetUserIds || targetUserIds.length === 0)) {
+      return mobileJson(
+        { error: "કૃપા કરીને ઓછામાં ઓછો એક સ્ટાફ સભ્ય પસંદ કરો / Please select at least one staff member" },
+        { status: 400 },
+        origin,
+      );
+    }
 
     const showPopup = body.showPopup !== false;
+    const pinned = body.pinned === true;
     const expiresAtRaw = String(body.expiresAt || "").trim();
     let expiresAt: string | null = null;
     if (expiresAtRaw) {
@@ -163,8 +203,11 @@ export async function POST(request: NextRequest) {
       title,
       message,
       priority,
+      category,
+      pinned,
       showPopup,
       audience,
+      targetUserIds,
       expiresAt,
       actionUrl,
     });

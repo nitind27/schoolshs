@@ -38,12 +38,17 @@ export async function GET(
     }
 
     const viewer = await resolveReleaseViewer(request, parsed);
+    const cleanToken = encodeURIComponent(token.trim());
+    const canonicalPath = `/staff-result/${cleanToken}`;
 
     return mobileJson(
       {
         unlocked: Boolean(viewer),
+        requiresLogin: !viewer,
         viewer,
         header,
+        canonicalPath,
+        loginPath: `/login?next=${encodeURIComponent(canonicalPath)}`,
       },
       undefined,
       origin,
