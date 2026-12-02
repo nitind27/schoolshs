@@ -401,7 +401,8 @@ export function NavbarGrSearch({
         <Search className="tn-gr-search__icon h-3.5 w-3.5" aria-hidden />
         <input
           ref={inputRef}
-          type="search"
+          type="text"
+          inputMode="search"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
@@ -471,32 +472,34 @@ export function NavbarGrSearch({
                   key={s.id}
                   role="option"
                   aria-selected="false"
-                  className="tn-gr-search__hit-row flex items-center gap-1.5 border-b border-slate-100 pr-2 hover:bg-teal-50/70 transition-colors"
+                  className="tn-gr-search__hit-row flex w-full min-w-0 items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 hover:bg-teal-50/70 transition-colors"
                 >
                   <button
                     type="button"
-                    className="tn-gr-search__hit flex-1 border-b-0 hover:bg-transparent"
+                    className="tn-gr-search__hit flex min-w-0 flex-1 items-center gap-2.5 border-b-0 p-0 text-left hover:bg-transparent"
                     onClick={() => openStudent(s)}
                   >
                     <span className="tn-gr-search__hit-avatar">
                       <UserRound className="h-3.5 w-3.5" />
                     </span>
-                    <span className="tn-gr-search__hit-body">
+                    <span className="tn-gr-search__hit-body min-w-0 flex-1">
                       <span className="tn-gr-search__hit-name">
                         {displayName(s)}
                       </span>
-                      <span className="tn-gr-search__hit-meta">
-                        {s.grNumber ? `GR ${s.grNumber}` : t("navSearch.noGr")}
-                        {s.rollNumber ? ` · ${t("navSearch.roll", { roll: s.rollNumber })}` : ""}
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="tn-gr-search__hit-meta">
+                          {s.grNumber ? `GR ${s.grNumber}` : t("navSearch.noGr")}
+                          {s.rollNumber ? ` · ${t("navSearch.roll", { roll: s.rollNumber })}` : ""}
+                        </span>
+                        {classText ? (
+                          <span className="tn-gr-search__hit-class">{classText}</span>
+                        ) : null}
                       </span>
                     </span>
-                    {classText ? (
-                      <span className="tn-gr-search__hit-class">{classText}</span>
-                    ) : null}
                   </button>
 
                   {scope === "school" && (
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <Link
                         href={`/students/${s.id}`}
                         onClick={() => {
@@ -504,10 +507,10 @@ export function NavbarGrSearch({
                           setQ("");
                           setHits([]);
                         }}
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 shadow-2xs hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900"
                         title="પ્રોફાઈલ જુઓ"
                       >
-                        <Eye className="h-3 w-3" />
+                        <Eye className="h-3.5 w-3.5 shrink-0" />
                         <span className="hidden sm:inline">પ્રોફાઈલ</span>
                       </Link>
                       <Link
@@ -517,11 +520,11 @@ export function NavbarGrSearch({
                           setQ("");
                           setHits([]);
                         }}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-teal-200 bg-teal-50/70 text-teal-800 shadow-2xs hover:border-teal-400 hover:bg-teal-100"
                         title="વિગત સુધારો"
                         aria-label="Edit student"
                       >
-                        <Edit className="h-3 w-3" />
+                        <Edit className="h-3.5 w-3.5" />
                       </Link>
                     </div>
                   )}

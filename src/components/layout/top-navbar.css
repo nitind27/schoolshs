@@ -997,8 +997,9 @@ html.locale-gu .tn-lang {
   position: absolute;
   top: calc(100% + 0.4rem);
   left: 0;
-  right: 0;
   z-index: 60;
+  width: max(100%, min(27rem, calc(100vw - 1.5rem)));
+  max-width: calc(100vw - 1.5rem);
   max-height: min(22rem, calc(100dvh - 6.85rem));
   overflow-x: hidden;
   overflow-y: auto;
@@ -1022,12 +1023,11 @@ html.locale-gu .tn-lang {
 
 .tn-gr-search__hit {
   display: flex;
-  width: 100%;
+  min-width: 0;
+  flex: 1 1 0%;
   align-items: center;
   gap: 0.65rem;
-  padding: 0.55rem 0.75rem;
   border: 0;
-  border-bottom: 1px solid #f1f5f9;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -1080,14 +1080,14 @@ html.locale-gu .tn-lang {
 
 .tn-gr-search__hit-class {
   flex-shrink: 0;
-  max-width: 42%;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: 999px;
   border: 1px solid #99f6e4;
   background: #f0fdfa;
-  padding: 0.18rem 0.5rem;
+  padding: 0.12rem 0.45rem;
   font-size: 0.62rem;
   font-weight: 750;
   letter-spacing: 0.01em;
@@ -1390,6 +1390,10 @@ html.locale-gu .tn-lang {
   }
 
   .tn-gr-search__menu {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
     z-index: 55;
     max-height: min(18rem, calc(100dvh - 8.5rem));
   }
