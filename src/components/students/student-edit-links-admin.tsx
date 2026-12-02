@@ -19,10 +19,13 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
+  Smartphone,
   Sparkles,
   Square,
   Trash2,
   Unlock,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -64,6 +67,35 @@ type PreviewStudent = {
   grNumber?: string | null;
 };
 
+type ClassTeacherMeta = {
+  staffId: string;
+  userId: string | null;
+  name: string;
+  email: string | null;
+  hasUserAccount: boolean;
+  hasMobileApp: boolean;
+};
+
+type DispatchSummary = {
+  notifiedCount: number;
+  sentTo: Array<{
+    linkId: string;
+    code: string;
+    classId: string;
+    className: string;
+    teacherStaffId: string;
+    teacherUserId: string;
+    teacherName: string;
+  }>;
+  skipped: Array<{
+    linkId: string;
+    code: string;
+    classId: string;
+    className: string;
+    reason: string;
+  }>;
+};
+
 type LinkRow = {
   id: string;
   code: string;
@@ -73,6 +105,7 @@ type LinkRow = {
   isActive: boolean;
   createdAt: string;
   lastUsedAt?: string | null;
+  classTeacher?: ClassTeacherMeta | null;
   class: {
     id: string;
     name: string;
@@ -219,8 +252,12 @@ export function StudentEditLinksAdmin() {
     "birthPlace",
   ]);
   const [links, setLinks] = useState<LinkRow[]>([]);
+  const [classTeachers, setClassTeachers] = useState<Record<string, ClassTeacherMeta | null>>({});
   const [linksLoading, setLinksLoading] = useState(true);
   const [createdBatch, setCreatedBatch] = useState<LinkRow[]>([]);
+  const [dispatchSummary, setDispatchSummary] = useState<DispatchSummary | null>(null);
+  const [sendToTeacher, setSendToTeacher] = useState(true);
+  const [notifyBusyId, setNotifyBusyId] = useState("");
   const [editing, setEditing] = useState<LinkRow | null>(null);
   const [inspectLinkId, setInspectLinkId] = useState<string | null>(null);
 
@@ -239,7 +276,10 @@ export function StudentEditLinksAdmin() {
     try {
       const res = await fetch("/api/students/edit-links", { cache: "no-store" });
       const json = await res.json();
-      if (res.ok) setLinks(json.links || []);
+      if (res.ok) {
+        setLinks(json.links || []);
+        if (json.classTeachers) setClassTeachers(json.classTeachers);
+      }
     } catch {
       setError(t("editLink.loadFailed"));
     } finally {
@@ -260,7 +300,10 @@ export function StudentEditLinksAdmin() {
     fetch("/api/students/edit-links", { cache: "no-store" })
       .then((res) => res.json().then((d) => ({ ok: res.ok, d })))
       .then(({ ok, d }) => {
-        if (!cancelled && ok) setLinks(d.links || []);
+        if (!cancelled && ok) {
+          setLinks(d.links || []);
+          if (d.classTeachers) setClassTeachers(d.classTeachers);
+        }
       })
       .catch(() => {
         if (!cancelled) setError(t("editLink.loadFailed"));
@@ -377,7 +420,9 @@ export function StudentEditLinksAdmin() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          bulkMode ? { classIds: targetIds, fields } : { classId: targetIds[0], fields },
+          bulkMode
+            ? { classIds: targetIds, fields, sendToTeacher }
+            : { classId: targetIds[0], fields, sendToTeacher },
         ),
       });
       const json = await res.json();
@@ -387,19 +432,53 @@ export function StudentEditLinksAdmin() {
         : json.link
           ? [json.link]
           : [];
+      const summary = (json.dispatchSummary || null) as DispatchSummary | null;
       setCreatedBatch(batch);
+      setDispatchSummary(summary);
       setEditing(null);
       if (bulkMode) setBulkClassIds(new Set());
-      toast.success(
-        batch.length > 1
-          ? `${batch.length} વર્ગો માટે એડિટ લિંક બની ગઈ!`
-          : "નવી એડિટ લિંક તૈયાર છે!",
-      );
+      if (summary && summary.notifiedCount > 0) {
+        toast.success(
+          `${batch.length} લિંક બની અને ${summary.notifiedCount} વર્ગ શિક્ષક એકાઉન્ટમાં મોકલાઈ!`,
+        );
+      } else {
+        toast.success(
+          batch.length > 1
+            ? `${batch.length} વર્ગો માટે એડિટ લિંક બની ગઈ!`
+            : "નવી એડિટ લિંક તૈયાર છે!",
+        );
+      }
       await loadLinks();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("editLink.createFailed"));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const notifyClassTeachers = async (linkIds?: string[], allActive = false) => {
+    const busyKey = allActive ? "__all__" : linkIds?.[0] || "__batch__";
+    setNotifyBusyId(busyKey);
+    try {
+      const res = await fetch("/api/students/edit-links/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(allActive ? { allActive: true } : { linkIds }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to send");
+      const count = Number(json.notifiedCount || 0);
+      const skipped = Array.isArray(json.skipped) ? json.skipped : [];
+      if (count > 0) {
+        toast.success(`${count} વર્ગ શિક્ષકના App Notification માં લિંક મોકલાઈ!`);
+      } else if (skipped.length > 0) {
+        toast.warning(skipped[0].reason || "આ વર્ગ માટે શિક્ષકનું App એકાઉન્ટ મળ્યું નથી");
+      }
+      setDispatchSummary(json as DispatchSummary);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "નોટિફિકેશન મોકલવામાં ભૂલ થઈ");
+    } finally {
+      setNotifyBusyId("");
     }
   };
 
@@ -719,7 +798,10 @@ export function StudentEditLinksAdmin() {
                 )}
                 <button
                   type="button"
-                  onClick={() => setCreatedBatch([])}
+                  onClick={() => {
+                    setCreatedBatch([]);
+                    setDispatchSummary(null);
+                  }}
                   className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
                   aria-label="Close"
                 >
@@ -728,6 +810,23 @@ export function StudentEditLinksAdmin() {
               </div>
             </div>
 
+            {dispatchSummary && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-950 space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <UserCheck className="h-4 w-4 text-indigo-700" />
+                  ક્લાસ ટીચર App Notification: {dispatchSummary.notifiedCount} વર્ગ ટીચર એકાઉન્ટમાં સીધી મોકલાઈ
+                </div>
+                {dispatchSummary.skipped.length > 0 && (
+                  <div className="text-[11px] text-amber-800">
+                    બાકી વર્ગ:{" "}
+                    {dispatchSummary.skipped
+                      .map((s) => `${s.className} (${s.reason})`)
+                      .join(", ")}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-3">
               {createdBatch.map((item) => (
                 <div
@@ -735,10 +834,23 @@ export function StudentEditLinksAdmin() {
                   className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-black text-slate-900">
-                      {item.class.name} ({item.class.academicYear})
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-black text-slate-900">
+                        {item.class.name} ({item.class.academicYear})
+                      </span>
+                      <TeacherStatusBadge teacher={item.classTeacher || classTeachers[item.class.id]} />
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={notifyBusyId === item.id}
+                        onClick={() => void notifyClassTeachers([item.id])}
+                      >
+                        <Send className="h-3 w-3 text-indigo-600" />
+                        ટીચરને મોકલો
+                      </Button>
                       <a
                         href={item.path}
                         target="_blank"
@@ -857,6 +969,12 @@ export function StudentEditLinksAdmin() {
                     disabled={Boolean(editing)}
                     onChange={(event) => setClassId(event.target.value)}
                   />
+                  {classId && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs">
+                      <span className="font-bold text-slate-600">વર્ગ શિક્ષક એકાઉન્ટ:</span>
+                      <TeacherStatusBadge teacher={classTeachers[classId]} />
+                    </div>
+                  )}
                   {editing ? (
                     <p className="text-xs text-slate-500">{t("editLink.editClassLocked")}</p>
                   ) : null}
@@ -1004,6 +1122,20 @@ export function StudentEditLinksAdmin() {
                             </span>
                             <span className="block text-[10px] font-semibold text-slate-500">
                               {count} વિદ્યાર્થી
+                            </span>
+                            <span
+                              className={cn(
+                                "block truncate text-[10px] font-semibold mt-0.5",
+                                classTeachers[c.id]?.userId
+                                  ? "text-emerald-700"
+                                  : "text-amber-700",
+                              )}
+                            >
+                              {classTeachers[c.id]?.userId
+                                ? `👩‍🏫 ${classTeachers[c.id]!.name}`
+                                : classTeachers[c.id]
+                                  ? "લોગિન એકાઉન્ટ બાકી"
+                                  : "ટીચર નિયુક્ત નથી"}
                             </span>
                           </div>
                           {on ? (
@@ -1154,6 +1286,25 @@ export function StudentEditLinksAdmin() {
                 </div>
               ) : null}
 
+              {!editing && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sendToTeacher}
+                    onChange={(e) => setSendToTeacher(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f294a]"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-[#0f294a]">
+                      લિંક બનતા જ સીધી વર્ગ શિક્ષકના App Notification માં મોકલો
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      દરેક પસંદ કરેલ વર્ગની એડિટ લિંક, ID અને પાસવર્ડ આપોઆપ તે વર્ગના શિક્ષકની Staff App ID પર મોકલાશે (Notification + Shared Edit Links બંનેમાં દેખાશે).
+                    </div>
+                  </div>
+                </label>
+              )}
+
               <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
                 {editing ? (
                   <>
@@ -1213,7 +1364,24 @@ export function StudentEditLinksAdmin() {
                   className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-teal-600"
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeCount > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={notifyBusyId === "__all__"}
+                    onClick={() => void notifyClassTeachers(undefined, true)}
+                    className="border-indigo-200 bg-indigo-50/60 text-indigo-900 hover:bg-indigo-100"
+                  >
+                    {notifyBusyId === "__all__" ? (
+                      <Spinner size="sm" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5 text-indigo-700" />
+                    )}
+                    બધી ચાલુ લિંક ટીચરોને મોકલો
+                  </Button>
+                )}
                 {(
                   [
                     { id: "all" as const, label: `બધા (${links.length})` },
@@ -1282,6 +1450,9 @@ export function StudentEditLinksAdmin() {
                             <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
                               {link.fields.length} કોલમ
                             </span>
+                            <TeacherStatusBadge
+                              teacher={link.classTeacher || classTeachers[link.class.id]}
+                            />
                           </div>
                           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-500">
                             <span>સત્ર: {link.class.academicYear}</span>
@@ -1295,6 +1466,24 @@ export function StudentEditLinksAdmin() {
                         </div>
 
                         <div className="flex flex-wrap gap-1.5">
+                          {link.isActive && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={notifyBusyId === link.id}
+                              onClick={() => void notifyClassTeachers([link.id])}
+                              className="border-indigo-200 text-indigo-900 hover:bg-indigo-50"
+                              title="વર્ગ શિક્ષકને Notification મોકલો"
+                            >
+                              {notifyBusyId === link.id ? (
+                                <Spinner size="sm" />
+                              ) : (
+                                <Send className="h-3.5 w-3.5 text-indigo-600" />
+                              )}
+                              ટીચરને મોકલો
+                            </Button>
+                          )}
                           <a
                             href={link.path}
                             target="_blank"
@@ -1524,6 +1713,34 @@ export function StudentEditLinksAdmin() {
         )}
       </InfoModal>
     </PageShell>
+  );
+}
+
+function TeacherStatusBadge({
+  teacher,
+}: {
+  teacher?: ClassTeacherMeta | null;
+}) {
+  if (!teacher) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+        વર્ગ શિક્ષક નિયુક્ત નથી
+      </span>
+    );
+  }
+  if (!teacher.userId) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+        {teacher.name} (એપ લોગિન બાકી)
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+      <UserCheck className="h-3 w-3" />
+      <span>{teacher.name}</span>
+      {teacher.hasMobileApp && <Smartphone className="h-2.5 w-2.5 text-emerald-700" />}
+    </span>
   );
 }
 

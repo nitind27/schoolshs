@@ -4,7 +4,12 @@ import { AuthError, requireSchoolAuth } from "@/lib/auth";
 import { enrolledStudentStatusFilter } from "@/lib/student-list-filters";
 import { sortStudentsBySavedRoll } from "@/lib/roll-order";
 import { mobileJson, mobileOptions } from "@/lib/mobile-api";
-import { getTeacherScope } from "@/lib/teacher-scope";
+import {
+  dispatchEditLinksToClassTeachers,
+  findTeacherEditLinkClassIds,
+  resolveClassTeacherUserMap,
+  resolveEditLinkPublicOrigin,
+} from "@/lib/edit-link-notifications";
 import {
   cleanEditLinkFields,
   formatStoredEditLink,
@@ -18,18 +23,6 @@ export const dynamic = "force-dynamic";
 
 export async function OPTIONS(request: NextRequest) {
   return mobileOptions(request.headers.get("origin"));
-}
-
-async function teacherAllowedClassIds(session: Awaited<ReturnType<typeof requireSchoolAuth>>) {
-  if (session.role !== "teacher") return null;
-  const scope = await getTeacherScope(session);
-  return Array.from(
-    new Set([
-      ...scope.homeroomClassIds,
-      ...scope.attendanceClassIds,
-      ...scope.marksClassIds,
-    ]),
-  );
 }
 
 const linkInclude = {
@@ -75,17 +68,32 @@ export async function GET(request: NextRequest) {
   const origin = request.headers.get("origin");
   try {
     const session = await requireSchoolAuth(["school_admin", "supervisor", "clerk", "teacher"]);
-    const scopedClassIds = await teacherAllowedClassIds(session);
-    const links = await prisma.studentEditLink.findMany({
-      where: {
-        schoolId: session.schoolId,
-        ...(scopedClassIds ? { classId: { in: scopedClassIds.length ? scopedClassIds : ["__none__"] } } : {}),
+    const scopedClassIds = await findTeacherEditLinkClassIds(session);
+    const [links, teacherMap] = await Promise.all([
+      prisma.studentEditLink.findMany({
+        where: {
+          schoolId: session.schoolId,
+          ...(scopedClassIds
+            ? { classId: { in: scopedClassIds.length ? scopedClassIds : ["__none__"] } }
+            : {}),
+        },
+        include: linkInclude,
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      resolveClassTeacherUserMap(session.schoolId, scopedClassIds ?? undefined),
+    ]);
+    return mobileJson(
+      {
+        links: links.map((l) => ({
+          ...formatStoredEditLink(l),
+          classTeacher: teacherMap.get(l.classId) ?? null,
+        })),
+        classTeachers: Object.fromEntries(teacherMap.entries()),
       },
-      include: linkInclude,
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
-    return mobileJson({ links: links.map(formatStoredEditLink) }, undefined, origin);
+      undefined,
+      origin,
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return mobileJson({ error: error.message }, { status: error.status }, origin);
@@ -99,13 +107,14 @@ export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   try {
     const session = await requireSchoolAuth(["school_admin", "supervisor", "clerk", "teacher"]);
-    const scopedClassIds = await teacherAllowedClassIds(session);
+    const scopedClassIds = await findTeacherEditLinkClassIds(session);
     const body = await request.json();
     const rawIds: string[] = Array.isArray(body.classIds)
       ? body.classIds.map((v: unknown) => String(v || "").trim()).filter(Boolean)
       : [];
     const singleId = String(body.classId || "").trim();
     const classIds = Array.from(new Set(rawIds.length ? rawIds : singleId ? [singleId] : []));
+    const sendToTeacher = body.sendToTeacher !== false;
 
     const fields = cleanEditLinkFields(body.fields);
     if (!classIds.length) {
@@ -160,7 +169,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const formatted = createdLinks.map(formatStoredEditLink);
+    const createdClassIds = Array.from(new Set(createdLinks.map((l) => l.classId)));
+    const [teacherMap, dispatchSummary] = await Promise.all([
+      resolveClassTeacherUserMap(session.schoolId, createdClassIds),
+      sendToTeacher
+        ? dispatchEditLinksToClassTeachers({
+            schoolId: session.schoolId,
+            links: createdLinks,
+            originUrl: resolveEditLinkPublicOrigin(request),
+            sentByName: session.name || "School Admin",
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const formatted = createdLinks.map((l) => ({
+      ...formatStoredEditLink(l),
+      classTeacher: teacherMap.get(l.classId) ?? null,
+    }));
     const firstClassId = createdLinks[0]!.classId;
     const students =
       createdLinks.length === 1
@@ -195,6 +220,7 @@ export async function POST(request: NextRequest) {
         links: formatted,
         createdCount: formatted.length,
         students,
+        dispatchSummary,
       },
       undefined,
       origin,

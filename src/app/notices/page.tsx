@@ -198,7 +198,8 @@ export default function NoticesPage() {
   const [audience, setAudience] = useState<NoticeAudience>("all_staff");
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
   const [staffSearch, setStaffSearch] = useState("");
-  const [pinned, setPinned] = useState(false);
+  const [staffRoleFilter, setStaffRoleFilter] = useState<"all" | "app" | "teacher" | "admin_clerk">("all");
+  const [pinned, setPinned] = useState(true);
   const [showPopup, setShowPopup] = useState(true);
   const [expiresAt, setExpiresAt] = useState("");
   const [actionUrl, setActionUrl] = useState("");
@@ -282,14 +283,23 @@ export default function NoticesPage() {
 
   const filteredStaff = useMemo(() => {
     const q = staffSearch.trim().toLowerCase();
-    if (!q) return staffDirectory;
-    return staffDirectory.filter(
-      (s) =>
+    return staffDirectory.filter((s) => {
+      if (staffRoleFilter === "app" && !s.hasMobileApp) return false;
+      if (staffRoleFilter === "teacher" && s.role !== "teacher") return false;
+      if (
+        staffRoleFilter === "admin_clerk" &&
+        !["school_admin", "supervisor", "clerk"].includes(s.role)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q) ||
-        (s.designation || "").toLowerCase().includes(q),
-    );
-  }, [staffDirectory, staffSearch]);
+        (s.designation || "").toLowerCase().includes(q)
+      );
+    });
+  }, [staffDirectory, staffSearch, staffRoleFilter]);
 
   const toggleStaff = (id: string) => {
     setSelectedStaffIds((prev) =>
@@ -332,7 +342,8 @@ export default function NoticesPage() {
       setMessage("");
       setExpiresAt("");
       setActionUrl("");
-      setPinned(false);
+      setShowPopup(true);
+      setPinned(true);
       if (audience === "selected_staff") {
         setSelectedStaffIds([]);
       }
@@ -468,39 +479,79 @@ export default function NoticesPage() {
                       />
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <Select
-                        label="કોને મોકલવું? (Target)"
-                        value={audience}
-                        onChange={(e) => setAudience(e.target.value as NoticeAudience)}
-                        options={[
-                          {
-                            value: "all_staff",
-                            label: `બધો સ્ટાફ (${stats?.allStaff ?? 0})`,
-                          },
-                          {
-                            value: "selected_staff",
-                            label: `ખાસ પસંદ કરેલ સ્ટાફ (${selectedStaffIds.length})`,
-                          },
-                          {
-                            value: "app_teachers",
-                            label: `એપ વાપરતા શિક્ષકો (${stats?.mobileAppTeachers ?? 0})`,
-                          },
-                          {
-                            value: "all_teachers",
-                            label: `બધા શિક્ષકો (${stats?.allTeachers ?? 0})`,
-                          },
-                          {
-                            value: "students",
-                            label: `બધા વિદ્યાર્થીઓ (${stats?.students ?? 0})`,
-                          },
-                          {
-                            value: "all",
-                            label: `સ્ટાફ + વિદ્યાર્થીઓ (${stats?.totalUsers ?? 0})`,
-                          },
-                        ]}
-                        hideEmptyOption
-                      />
+                    {/* Visual Target Selector */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        કોને મોકલવું? (Target Audience) *
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {(
+                          [
+                            {
+                              value: "all_staff" as const,
+                              label: "બધો સ્ટાફ",
+                              count: stats?.allStaff ?? 0,
+                            },
+                            {
+                              value: "selected_staff" as const,
+                              label: "ખાસ સ્ટાફ પસંદ",
+                              count: selectedStaffIds.length || staffDirectory.length,
+                            },
+                            {
+                              value: "app_teachers" as const,
+                              label: "એપ શિક્ષકો",
+                              count: stats?.mobileAppTeachers ?? 0,
+                            },
+                            {
+                              value: "all_teachers" as const,
+                              label: "બધા શિક્ષકો",
+                              count: stats?.allTeachers ?? 0,
+                            },
+                            {
+                              value: "students" as const,
+                              label: "વિદ્યાર્થીઓ",
+                              count: stats?.students ?? 0,
+                            },
+                            {
+                              value: "all" as const,
+                              label: "સ્ટાફ + વિદ્યાર્થી",
+                              count: stats?.totalUsers ?? 0,
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const active = audience === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setAudience(opt.value)}
+                              className={cn(
+                                "flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all",
+                                active
+                                  ? "border-[#0f294a] bg-[#0f294a] text-white shadow-xs"
+                                  : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-white",
+                              )}
+                            >
+                              <span className="truncate">{opt.label}</span>
+                              <span
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums shrink-0",
+                                  active
+                                    ? "bg-white/20 text-white"
+                                    : "bg-slate-200/80 text-slate-700",
+                                )}
+                              >
+                                {opt.value === "selected_staff"
+                                  ? `${selectedStaffIds.length}/${staffDirectory.length}`
+                                  : opt.count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <Select
                         label="મહત્વ (Priority)"
                         value={priority}
@@ -540,7 +591,9 @@ export default function NoticesPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                setSelectedStaffIds(staffDirectory.map((s) => s.id))
+                                setSelectedStaffIds((prev) =>
+                                  Array.from(new Set([...prev, ...filteredStaff.map((s) => s.id)])),
+                                )
                               }
                               className="text-[11px] font-semibold text-indigo-700 hover:underline"
                             >
@@ -557,6 +610,31 @@ export default function NoticesPage() {
                           </div>
                         </div>
 
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              { id: "all" as const, label: "બધા" },
+                              { id: "app" as const, label: "Mobile App યુઝર" },
+                              { id: "teacher" as const, label: "શિક્ષકો" },
+                              { id: "admin_clerk" as const, label: "સુપરવાઇઝર / ક્લાર્ક" },
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setStaffRoleFilter(tab.id)}
+                              className={cn(
+                                "rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-colors",
+                                staffRoleFilter === tab.id
+                                  ? "border-indigo-700 bg-indigo-700 text-white"
+                                  : "border-indigo-200 bg-white text-indigo-900 hover:bg-indigo-50",
+                              )}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+
                         <div className="relative">
                           <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
@@ -568,7 +646,25 @@ export default function NoticesPage() {
                           />
                         </div>
 
-                        <div className="max-h-48 overflow-y-auto grid gap-1.5 sm:grid-cols-2 pr-1">
+                        {selectedStaffIds.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {staffDirectory
+                              .filter((s) => selectedStaffIds.includes(s.id))
+                              .map((s) => (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => toggleStaff(s.id)}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#0f294a] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#163a66]"
+                                >
+                                  <span>{s.name}</span>
+                                  <span aria-hidden="true">×</span>
+                                </button>
+                              ))}
+                          </div>
+                        )}
+
+                        <div className="max-h-52 overflow-y-auto grid gap-1.5 sm:grid-cols-2 pr-1">
                           {filteredStaff.length === 0 ? (
                             <p className="text-xs text-slate-500 py-3 col-span-2 text-center">
                               કોઈ સ્ટાફ સભ્ય મળ્યો નથી.
@@ -635,7 +731,14 @@ export default function NoticesPage() {
                     </div>
 
                     <div className="grid gap-2.5 sm:grid-cols-2">
-                      <label className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 cursor-pointer">
+                      <label
+                        className={cn(
+                          "flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors",
+                          showPopup
+                            ? "border-amber-300 bg-amber-50/80"
+                            : "border-slate-200 bg-slate-50",
+                        )}
+                      >
                         <input
                           type="checkbox"
                           checked={showPopup}
@@ -652,7 +755,14 @@ export default function NoticesPage() {
                         </div>
                       </label>
 
-                      <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 cursor-pointer">
+                      <label
+                        className={cn(
+                          "flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors",
+                          pinned
+                            ? "border-indigo-300 bg-indigo-50/70"
+                            : "border-slate-200 bg-slate-50",
+                        )}
+                      >
                         <input
                           type="checkbox"
                           checked={pinned}

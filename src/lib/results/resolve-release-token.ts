@@ -45,100 +45,130 @@ export async function resolveResultReleaseToken(
   if (!clean || clean.length < 8) return null;
 
   const prefix = clean.slice(0, 64);
-  const rows = await prisma.notification.findMany({
+
+  type ReleaseMeta = {
+    kind?: string;
+    shortKey?: string;
+    general?: boolean;
+    personalToken?: string;
+    examId?: string;
+    classId?: string | null;
+    termKey?: string | null;
+    sem?: ReleaseSemScope | null;
+    url?: string;
+    path?: string;
+    schoolId?: string;
+  };
+  type ReleaseRow = {
+    userId: string;
+    schoolId: string | null;
+    href: string | null;
+    metaJson: string | null;
+    createdAt: Date;
+  };
+
+  const fromMeta = (row: ReleaseRow, meta: ReleaseMeta): ParsedResultReleaseToken | null => {
+    const schoolId = row.schoolId || meta.schoolId || "";
+    if (!meta.examId || !schoolId) return null;
+    return {
+      schoolId,
+      examId: meta.examId,
+      classId: meta.classId || undefined,
+      termKey: meta.termKey || undefined,
+      sem:
+        meta.sem === "sem1" || meta.sem === "sem2" || meta.sem === "all"
+          ? meta.sem
+          : undefined,
+      // Shared/general links are not tied to a single teacher account
+      targetUserId: meta.general ? undefined : row.userId || undefined,
+      issuedAt: Math.floor(row.createdAt.getTime() / 1000),
+    };
+  };
+
+  const matchRow = async (row: ReleaseRow): Promise<ParsedResultReleaseToken | null> => {
+    if (!row.metaJson) return null;
+    let meta: ReleaseMeta;
+    try {
+      meta = JSON.parse(row.metaJson) as ReleaseMeta;
+    } catch {
+      return null;
+    }
+    if (meta.kind !== "result_release_link") return null;
+
+    // Exact shortKey match (personal + general release links)
+    if (meta.shortKey && meta.shortKey === clean) {
+      const parsed = fromMeta(row, meta);
+      if (parsed) return parsed;
+    }
+
+    // Recover full token stored inside metaJson (e.g. if Notification.href was truncated at 191 chars)
+    for (const stored of [meta.personalToken, meta.path, meta.url]) {
+      if (!stored) continue;
+      const cleanedStored = cleanTokenInput(stored);
+      if (
+        cleanedStored === clean ||
+        cleanedStored.startsWith(clean) ||
+        clean.startsWith(cleanedStored.slice(0, 60))
+      ) {
+        const parsedStored = await parseResultReleaseToken(stored);
+        if (parsedStored) return parsedStored;
+      }
+    }
+
+    // Fallback directly from metaJson fields if row.href matched the truncated prefix
+    if (
+      meta.examId &&
+      row.href &&
+      (cleanTokenInput(row.href) === clean ||
+        cleanTokenInput(row.href).startsWith(prefix))
+    ) {
+      const parsed = fromMeta(row, meta);
+      if (parsed) return parsed;
+    }
+    return null;
+  };
+
+  const select = {
+    userId: true,
+    schoolId: true,
+    href: true,
+    metaJson: true,
+    createdAt: true,
+  } as const;
+
+  // NOTE: Never use Prisma `contains` (LIKE) on Notification.href/metaJson here —
+  // MariaDB throws "Illegal mix of collations ... for operation 'like'" (error 1267)
+  // which made every app result link fail with "Invalid or expired link".
+  // 1) Exact href match (fast path for `r_...` short keys)
+  const exactRows = await prisma.notification.findMany({
     where: {
       type: "result",
-      OR: [
-        { href: { contains: prefix } },
-        { metaJson: { contains: clean.slice(0, 32) } },
-      ],
+      href: { in: [`/staff-result/${clean}`, clean, `staff-result/${clean}`] },
     },
     orderBy: { createdAt: "desc" },
-    take: 15,
-    select: {
-      id: true,
-      userId: true,
-      schoolId: true,
-      href: true,
-      metaJson: true,
-      createdAt: true,
-    },
+    take: 5,
+    select,
   });
+  for (const row of exactRows) {
+    const parsed = await matchRow(row);
+    if (parsed) return parsed;
+  }
 
-  for (const row of rows) {
-    if (!row.metaJson) continue;
-    try {
-      const meta = JSON.parse(row.metaJson) as {
-        kind?: string;
-        shortKey?: string;
-        personalToken?: string;
-        examId?: string;
-        classId?: string | null;
-        termKey?: string | null;
-        sem?: ReleaseSemScope | null;
-        url?: string;
-        path?: string;
-        schoolId?: string;
-      };
-      if (meta.kind !== "result_release_link") continue;
-
-      // Exact shortKey match
-      if (meta.shortKey && meta.shortKey === clean && meta.examId) {
-        const schoolId = row.schoolId || meta.schoolId || "";
-        if (!schoolId) continue;
-        return {
-          schoolId,
-          examId: meta.examId,
-          classId: meta.classId || undefined,
-          termKey: meta.termKey || undefined,
-          sem:
-            meta.sem === "sem1" || meta.sem === "sem2" || meta.sem === "all"
-              ? meta.sem
-              : undefined,
-          targetUserId: row.userId || undefined,
-          issuedAt: Math.floor(row.createdAt.getTime() / 1000),
-        };
-      }
-
-      // Recover full token stored inside metaJson (e.g. if Notification.href was truncated at 191 chars)
-      for (const stored of [meta.personalToken, meta.path, meta.url]) {
-        if (!stored) continue;
-        const cleanedStored = cleanTokenInput(stored);
-        if (
-          cleanedStored === clean ||
-          cleanedStored.startsWith(clean) ||
-          clean.startsWith(cleanedStored.slice(0, 60))
-        ) {
-          const parsedStored = await parseResultReleaseToken(stored);
-          if (parsedStored) return parsedStored;
-        }
-      }
-
-      // Fallback directly from metaJson fields if row.href matched the truncated prefix
-      if (
-        meta.examId &&
-        row.href &&
-        (cleanTokenInput(row.href) === clean ||
-          cleanTokenInput(row.href).startsWith(prefix))
-      ) {
-        const schoolId = row.schoolId || meta.schoolId || "";
-        if (!schoolId) continue;
-        return {
-          schoolId,
-          examId: meta.examId,
-          classId: meta.classId || undefined,
-          termKey: meta.termKey || undefined,
-          sem:
-            meta.sem === "sem1" || meta.sem === "sem2" || meta.sem === "all"
-              ? meta.sem
-              : undefined,
-          targetUserId: row.userId || undefined,
-          issuedAt: Math.floor(row.createdAt.getTime() / 1000),
-        };
-      }
-    } catch {
-      /* ignore malformed metaJson */
-    }
+  // 2) Bounded recent scan matched in JS (legacy truncated links / meta-only keys)
+  const recentRows = await prisma.notification.findMany({
+    where: { type: "result" },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select,
+  });
+  for (const row of recentRows) {
+    const hrefClean = row.href ? cleanTokenInput(row.href) : "";
+    const metaHit =
+      (row.metaJson?.includes(clean.slice(0, 32)) ?? false) ||
+      (row.metaJson?.includes(prefix) ?? false);
+    if (!metaHit && hrefClean !== clean && !hrefClean.startsWith(prefix)) continue;
+    const parsed = await matchRow(row);
+    if (parsed) return parsed;
   }
 
   return null;

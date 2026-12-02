@@ -2,7 +2,12 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { AuthError, requireSchoolAuth } from "@/lib/auth";
 import { mobileJson, mobileOptions } from "@/lib/mobile-api";
-import { getTeacherScope } from "@/lib/teacher-scope";
+import {
+  dispatchEditLinksToClassTeachers,
+  findTeacherEditLinkClassIds,
+  resolveClassTeacherUserMap,
+  resolveEditLinkPublicOrigin,
+} from "@/lib/edit-link-notifications";
 import {
   cleanEditLinkFields,
   formatStoredEditLink,
@@ -28,16 +33,21 @@ async function assertTeacherOwnsLinkClass(
   session: Awaited<ReturnType<typeof requireSchoolAuth>>,
   classId: string,
 ) {
-  if (session.role !== "teacher") return;
-  const scope = await getTeacherScope(session);
-  const allowed = new Set([
-    ...scope.homeroomClassIds,
-    ...scope.attendanceClassIds,
-    ...scope.marksClassIds,
-  ]);
-  if (!allowed.has(classId)) {
+  const allowed = await findTeacherEditLinkClassIds(session);
+  if (allowed && !allowed.includes(classId)) {
     throw new AuthError("You can only manage edit links for your own classes", 403);
   }
+}
+
+async function enrichLinkWithTeacher(
+  schoolId: string,
+  row: Parameters<typeof formatStoredEditLink>[0] & { classId: string },
+) {
+  const map = await resolveClassTeacherUserMap(schoolId, [row.classId]);
+  return {
+    ...formatStoredEditLink(row),
+    classTeacher: map.get(row.classId) ?? null,
+  };
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
@@ -67,7 +77,24 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         data: { passwordEnc: sealEditLinkPassword(nextPassword) },
         include: linkInclude,
       });
-      return mobileJson({ success: true, link: formatStoredEditLink(updated) }, undefined, origin);
+      const dispatchSummary =
+        body.notifyTeacher === true && updated.isActive
+          ? await dispatchEditLinksToClassTeachers({
+              schoolId: session.schoolId,
+              links: [updated],
+              originUrl: resolveEditLinkPublicOrigin(request),
+              sentByName: session.name || "School Admin",
+            })
+          : null;
+      return mobileJson(
+        {
+          success: true,
+          link: await enrichLinkWithTeacher(session.schoolId, updated),
+          dispatchSummary,
+        },
+        undefined,
+        origin,
+      );
     }
 
     if (typeof body.isActive === "boolean") {
@@ -76,7 +103,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         data: { isActive: body.isActive },
         include: linkInclude,
       });
-      return mobileJson({ success: true, link: formatStoredEditLink(updated) }, undefined, origin);
+      return mobileJson(
+        { success: true, link: await enrichLinkWithTeacher(session.schoolId, updated) },
+        undefined,
+        origin,
+      );
     }
 
     if (Array.isArray(body.fields)) {
@@ -89,7 +120,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         data: { fieldsJson: fields },
         include: linkInclude,
       });
-      return mobileJson({ success: true, link: formatStoredEditLink(updated) }, undefined, origin);
+      return mobileJson(
+        { success: true, link: await enrichLinkWithTeacher(session.schoolId, updated) },
+        undefined,
+        origin,
+      );
     }
 
     const updated = await prisma.studentEditLink.update({
@@ -97,7 +132,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       data: { isActive: false },
       include: linkInclude,
     });
-    return mobileJson({ success: true, link: formatStoredEditLink(updated) }, undefined, origin);
+    return mobileJson(
+      { success: true, link: await enrichLinkWithTeacher(session.schoolId, updated) },
+      undefined,
+      origin,
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return mobileJson({ error: error.message }, { status: error.status }, origin);

@@ -1,0 +1,29 @@
+MOBILE APP UPDATE PROMPT — CLASS-WISE TEACHER EDIT LINK NOTIFICATIONS, SHARED EDIT LINKS SYNC & NOTICE UPDATES
+
+Context:
+Our mobile app is already connected to the live backend at https://school.codeatinfotech.com using Authorization: Bearer {token}. Keep all existing screens, navigation, Gujarati + English labels, and Staff Chat (/chat) separate and intact. Implement the class-wise Shared Student Edit Links notification dispatch + one-tap auto-unlock flow and the updated Notice defaults below.
+
+1. Notification Center -> Student Edit Link Auto-Open (NEW — Class Teacher Direct Dispatch):
+When Admin / Supervisor / Clerk creates or sends a class edit link on Web (https://school.codeatinfotech.com/students/edit-links) or in the App, the backend now automatically sends a targeted Notification directly to that class's Class Teacher Staff App account (`type === "student"` with `meta.kind === "student_edit_link"`).
+Inside the mobile app Notification Center (`GET https://school.codeatinfotech.com/api/notifications?take=20`):
+- Detect items where `item.type === "student" && item.meta?.kind === "student_edit_link"`.
+- Show a distinct badge "📋 વર્ગ એડિટ લિંક • Edit Link", `item.meta.className`, field count, `item.meta.code`, `item.title`, and `item.body`.
+- Action on Tap ("વિગત અપડેટ કરો / Open Edit Link"):
+  1) Extract `code = item.meta.code` and `password = item.meta.password`.
+  2) Immediately open the app's **Shared Edit Link Editor** screen and auto-authenticate via `POST https://school.codeatinfotech.com/api/student-edit-link/auth` with body `{"code": code, "password": password}` (so the teacher does NOT have to manually type code & password!).
+  3) Store the returned `{ token: linkToken }` (NOT in the global user Bearer header — pass it strictly in `X-Edit-Link-Token: {linkToken}`), then load students with `GET https://school.codeatinfotech.com/api/student-edit-link/students` (`X-Edit-Link-Token: {linkToken}`) and save updates with `POST https://school.codeatinfotech.com/api/student-edit-link/save` (`X-Edit-Link-Token: {linkToken}`, body `{"students": [{"studentId": "...", "values": {...}}]}`).
+  4) Mark the notification read via `POST https://school.codeatinfotech.com/api/notifications` (`{"ids": [item.id]}`).
+
+2. Shared Edit Links Screen — Teacher Class Sync & Send to Class Teacher Action:
+In the Shared Edit Links screen (`GET https://school.codeatinfotech.com/api/students/edit-links` with `Authorization: Bearer {token}`):
+- Teachers automatically see every edit link belonging to their classes (homeroom, timetable, marks, OR any link sent to them via notification) without any 403 error. Each link object includes `{ id, code, password, path, fields, isActive, class, classTeacher: { staffId, userId, name, hasUserAccount, hasMobileApp } | null }`.
+- For Teachers: tapping any active link card in Shared Edit Links can also auto-open & edit directly using `item.code` + `item.password` via `POST /api/student-edit-link/auth` + `X-Edit-Link-Token`.
+- For School Admin / Supervisor / Clerk creating or managing edit links in the app:
+  1) When calling `POST https://school.codeatinfotech.com/api/students/edit-links`, include `"sendToTeacher": true` (default checked ON in the UI: "બનાવતા જ સીધી વર્ગ શિક્ષકના App Notification માં મોકલો"). The response returns `{ link, links, createdCount, dispatchSummary: { notifiedCount, sentTo, skipped } }` — display how many class teachers were notified and highlight any skipped class where `classTeacher` is unassigned or missing a login account.
+  2) Add a "ટીચરને મોકલો / Notify Class Teacher" button on each active link card AND a "બધી ચાલુ લિંક ટીચરોને મોકલો / Send All to Teachers" button at the top, calling `POST https://school.codeatinfotech.com/api/students/edit-links/notify` with `{"linkIds": [link.id]}` or `{"allActive": true}` (returning `{ success, notifiedCount, sentTo, skipped }`).
+  3) When resetting a link password (`PATCH https://school.codeatinfotech.com/api/students/edit-links/{id}` with `{"action": "reset_password", "notifyTeacher": true}`), also re-notify the class teacher automatically with the new password.
+
+3. Notices Screen & Startup Modal Sync (https://school.codeatinfotech.com/notices):
+- Keep Staff Chat (`/chat`) completely separate from Notices (`/notices`, `/api/notices`).
+- On app open / Home resume, call `GET https://school.codeatinfotech.com/api/notices` and display `popupNotices[0]` in the Startup Modal; tapping "વાંચી લીધું / બંધ કરો" calls `PATCH https://school.codeatinfotech.com/api/notices` (`{"id": current.id, "markRead": true, "dismissPopup": true}`) so that notice never repeats on future opens while remaining visible in the Date-wise Notices screen (`date`, `from`, `to`, `priority`, `category`, `status`, `q`, `dateGroups`).
+- In the Admin/Clerk/Supervisor Notice Composer inside the app, keep BOTH `showPopup` ("એપ ખુલતા જ Startup પોપ-અપ મોડલ બતાવો") and `pinned` ("મહત્વની નોટિસ તરીકે ઉપર પિન કરો") toggles ON (`true`) by default, and support selecting `"selected_staff"` with `targetUserIds[]` from `staffDirectory` (with role filters & search) to message specific/particular staff members directly.

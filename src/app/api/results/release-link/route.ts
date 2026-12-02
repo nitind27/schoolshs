@@ -135,6 +135,8 @@ export async function GET(request: NextRequest) {
           const meta = JSON.parse(row.metaJson) as {
             kind?: string;
             generalUrl?: string;
+            generalPath?: string;
+            generalShortKey?: string;
             url?: string;
             path?: string;
             shortKey?: string;
@@ -142,11 +144,15 @@ export async function GET(request: NextRequest) {
             termKey?: string;
           };
           if (meta.kind === "result_release_link") {
+            // Prefer short DB-backed paths (personal/general `r_...` keys) so
+            // re-opened links always resolve; signed URLs only as legacy fallback.
             url =
-              meta.generalUrl ||
-              meta.url ||
+              meta.generalPath ||
+              (meta.generalShortKey ? staffResultPath(meta.generalShortKey) : "") ||
               meta.path ||
               (meta.shortKey ? staffResultPath(meta.shortKey) : "") ||
+              meta.generalUrl ||
+              meta.url ||
               url;
             key = `${meta.examId || ""}:${meta.termKey || ""}:${row.createdAt.toISOString().slice(0, 16)}`;
           }
@@ -295,14 +301,14 @@ export async function POST(request: NextRequest) {
           : "all_active_teachers";
 
     const origin = resolveBaseUrl(request);
-    const generalToken = await createResultReleaseToken({
-      schoolId: session.schoolId,
-      examId: exam.id,
-      classId,
-      termKey,
-      sem,
-    });
-    const generalPath = staffResultPath(generalToken);
+    // Shared/general link is ALSO a short DB-backed key (`r_...`), never a long
+    // signed token. Signed-only links failed with "Invalid or expired link"
+    // whenever the opening server/env had a different AUTH_SECRET, and every
+    // surface (app href, body text, copy link) showed a different URL.
+    // Short keys resolve from the Notification row stored below, so the same
+    // single link works from the app, copy-paste and recent-releases alike.
+    const generalShortKey = `r_${randomBytes(10).toString("hex")}`;
+    const generalPath = staffResultPath(generalShortKey);
     const generalUrl = `${origin}${generalPath}`;
 
     const stdLabel = [
@@ -351,6 +357,8 @@ export async function POST(request: NextRequest) {
               path: shortPath,
               fullPath: fullSignedPath,
               generalUrl,
+              generalShortKey,
+              generalPath,
               releasedBy: session.name,
             }),
           };
@@ -359,6 +367,34 @@ export async function POST(request: NextRequest) {
 
       await prisma.notification.createMany({ data: notifRows });
     }
+
+    // Store the shared/general release on the releaser's own notification row
+    // so the general short link can be resolved from the DB (like personal
+    // links) instead of depending on a signed token. `general: true` keeps it
+    // un-personalized — any staff member unlocks with their own app login.
+    await prisma.notification.create({
+      data: {
+        userId: session.userId,
+        schoolId: session.schoolId,
+        type: "result",
+        title,
+        body: `${schoolTitle} (${exam.academicYear}) • બધા શિક્ષકો/સ્ટાફ માટેની સામાન્ય પરિણામ લિંક — પોતાના એપ લોગિનથી ખોલો: ${generalUrl}`,
+        href: generalPath,
+        metaJson: JSON.stringify({
+          kind: "result_release_link",
+          shortKey: generalShortKey,
+          general: true,
+          schoolId: session.schoolId,
+          examId: exam.id,
+          classId,
+          termKey,
+          sem,
+          url: generalUrl,
+          path: generalPath,
+          releasedBy: session.name,
+        }),
+      },
+    });
 
     return mobileJson(
       {
