@@ -27,6 +27,11 @@ type SubjectMark = {
   subjectType: "numeric" | "grade";
   examSubjectId: string | null;
   termValue: number | null;
+  /** Raw paper mark (before paper+internal folding) */
+  paperValue?: number | null;
+  /** Raw internal mark, even when termValue already shows the total */
+  internalRawValue?: number | null;
+  hasSplitMarks?: boolean;
   internalValue?: number | null;
   paperMax?: number;
   internalMax?: number;
@@ -96,6 +101,10 @@ export default function TermMarksPage() {
     editable: boolean;
   } | null>(null);
   const [rows, setRows] = useState<StudentRow[]>([]);
+  /** Marks view filter: total = entry jaisa; baki sirf dekhne ke liye */
+  const [marksView, setMarksView] = useState<
+    "total" | "split" | "paper" | "internal"
+  >("total");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -564,6 +573,59 @@ export default function TermMarksPage() {
             ) : null}
           </div>
 
+          {(() => {
+            const showMarksFilter =
+              hasInternal ||
+              rows.some((st) =>
+                st.subjectMarks.some(
+                  (s) => s.internalRawValue != null || s.internalValue != null,
+                ),
+              );
+            if (!showMarksFilter) return null;
+            const opts = [
+              { id: "total", label: "કુલ (Total)", hint: "Entry" },
+              { id: "split", label: "પેપર + આંતરિક", hint: "બંને જુઓ" },
+              { id: "paper", label: "ફક્ત પેપર", hint: "Paper only" },
+              { id: "internal", label: "ફક્ત આંતરિક", hint: "Internal only" },
+            ] as const;
+            return (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-violet-200 bg-violet-50/70 px-4 py-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    ગુણ કેવી રીતે જોવા છે?
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    કુલ = entry (paper + internal જોડેલું) · બાકી view ફક્ત
+                    જોવા માટે છે, marks બદલાશે નહીં
+                  </p>
+                </div>
+                <div className="inline-flex flex-wrap rounded-lg border border-violet-300 bg-white p-0.5 gap-0.5">
+                  {opts.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setMarksView(opt.id)}
+                      className={`rounded-md px-3 py-1.5 text-sm font-semibold transition-colors ${
+                        marksView === opt.id
+                          ? "bg-violet-700 text-white shadow-sm"
+                          : "text-slate-700 hover:bg-violet-50"
+                      }`}
+                    >
+                      {opt.label}
+                      <span
+                        className={`block text-[10px] font-normal ${
+                          marksView === opt.id ? "text-violet-100" : "text-slate-400"
+                        }`}
+                      >
+                        {opt.hint}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">{t("examTerms.gridTitle")}</CardTitle>
@@ -647,9 +709,49 @@ export default function TermMarksPage() {
                             !sub.isAbsent && (sub.termValue != null || sub.internalValue != null)
                               ? Number(sub.termValue || 0) + Number(sub.internalValue || 0)
                               : null;
+                          const paperRaw = sub.isAbsent
+                            ? null
+                            : (sub.paperValue ?? sub.termValue);
+                          const internalRaw = sub.isAbsent
+                            ? null
+                            : (sub.internalRawValue ?? sub.internalValue ?? null);
+                          const viewCombined =
+                            paperRaw == null && internalRaw == null
+                              ? null
+                              : Number(paperRaw || 0) + Number(internalRaw || 0);
                           return (
                           <td key={sub.subjectCode} className={cn("p-1 text-center align-top", sub.isAbsent && "bg-amber-50")}>
                             <div className="flex flex-col gap-1 items-center">
+                              {marksView !== "total" ? (
+                                <div className="flex min-h-8 flex-col items-center justify-center gap-1 py-0.5">
+                                  {sub.isAbsent ? (
+                                    <span className="text-xs font-bold text-amber-700">AB</span>
+                                  ) : marksView === "paper" ? (
+                                    <span className="inline-flex min-w-16 items-center justify-center rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-sm font-bold tabular-nums text-blue-900">
+                                      {paperRaw ?? "—"}
+                                    </span>
+                                  ) : marksView === "internal" ? (
+                                    <span className="inline-flex min-w-16 items-center justify-center rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-sm font-bold tabular-nums text-violet-900">
+                                      {internalRaw ?? "—"}
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <span className="inline-flex min-w-16 items-center justify-center rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-bold tabular-nums text-blue-900">
+                                        પેપર: {paperRaw ?? "—"}
+                                      </span>
+                                      <span className="inline-flex min-w-16 items-center justify-center rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-bold tabular-nums text-violet-900">
+                                        આંતરિક: {internalRaw ?? "—"}
+                                      </span>
+                                      {viewCombined != null && (
+                                        <span className="text-[10px] font-bold tabular-nums text-emerald-700">
+                                          = {viewCombined}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              ) : (
+                              <>
                               <input
                                 type="number"
                                 min={0}
@@ -708,6 +810,13 @@ export default function TermMarksPage() {
                                 <span className="inline-flex items-center rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 tabular-nums">
                                   ={combinedSub}/{subMax + (data.term.internalMax ?? 0)}
                                 </span>
+                              )}
+                              {!hasInternal && internalRaw != null && paperRaw != null && (
+                                <span className="text-[10px] font-semibold tabular-nums text-slate-500">
+                                  પેપર {paperRaw} + આંતરિક {internalRaw}
+                                </span>
+                              )}
+                              </>
                               )}
                               <label
                                 className={cn(

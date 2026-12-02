@@ -1,24 +1,33 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyPassword } from "@/lib/auth";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
   createReleaseUnlockToken,
-  parseResultReleaseToken,
   releaseCookieOptions,
   STAFF_RESULT_UNLOCK_COOKIE,
 } from "@/lib/results/release-token";
+import { resolveResultReleaseToken } from "@/lib/results/resolve-release-token";
+
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
+}
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ token: string }> },
 ) {
+  const origin = request.headers.get("origin");
   try {
     const { token } = await params;
-    const parsed = await parseResultReleaseToken(token);
+    const parsed = await resolveResultReleaseToken(token);
     if (!parsed) {
-      return NextResponse.json(
+      return mobileJson(
         { error: "અમાન્ય પરિણામ લિંક / Invalid result link" },
         { status: 404 },
+        origin,
       );
     }
 
@@ -27,9 +36,10 @@ export async function POST(
     const password = String(body.password || "");
 
     if (!password) {
-      return NextResponse.json(
+      return mobileJson(
         { error: "તમારો એપ પાસવર્ડ દાખલ કરો / Please enter your app password" },
         { status: 400 },
+        origin,
       );
     }
 
@@ -74,16 +84,18 @@ export async function POST(
         },
       });
     } else {
-      return NextResponse.json(
+      return mobileJson(
         { error: "તમારું એપ ઈમેલ અને પાસવર્ડ દાખલ કરો / Please enter your app email & password" },
         { status: 400 },
+        origin,
       );
     }
 
     if (!user || !verifyPassword(password, user.passwordHash)) {
-      return NextResponse.json(
+      return mobileJson(
         { error: "ખોટો ઈમેલ અથવા એપ પાસવર્ડ / Incorrect email or app password" },
         { status: 401 },
+        origin,
       );
     }
 
@@ -94,20 +106,26 @@ export async function POST(
       role: user.role,
     });
 
-    const response = NextResponse.json({
-      success: true,
-      viewer: { id: user.id, name: user.name, role: user.role },
-    });
+    const response = mobileJson(
+      {
+        success: true,
+        unlockToken: cookieToken,
+        viewer: { id: user.id, name: user.name, role: user.role },
+      },
+      undefined,
+      origin,
+    );
     response.cookies.set(STAFF_RESULT_UNLOCK_COOKIE, cookieToken, releaseCookieOptions());
     return response;
   } catch (e) {
     console.error("[release-link public unlock POST]", e);
-    return NextResponse.json({ error: "Verification failed" }, { status: 500 });
+    return mobileJson({ error: "Verification failed" }, { status: 500 }, origin);
   }
 }
 
-export async function DELETE() {
-  const response = NextResponse.json({ success: true });
+export async function DELETE(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  const response = mobileJson({ success: true }, undefined, origin);
   response.cookies.set(STAFF_RESULT_UNLOCK_COOKIE, "", {
     ...releaseCookieOptions(0),
     maxAge: 0,

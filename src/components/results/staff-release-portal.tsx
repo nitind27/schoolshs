@@ -196,6 +196,7 @@ export function StaffReleasePortal({ token }: { token: string }) {
   const [showPass, setShowPass] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockToken, setUnlockToken] = useState<string | null>(null);
 
   // Dashboard filters & student modal
   const [statusTab, setStatusTab] = useState<"all" | "pass" | "fail" | "pending">("all");
@@ -204,14 +205,22 @@ export function StaffReleasePortal({ token }: { token: string }) {
   const [activeStudentId, setActiveStudentId] = useState<string | null>(null);
   const [modalTab, setModalTab] = useState<"card" | "breakdown">("card");
 
-  const fetchDashboard = useCallback(async () => {
-    const res = await fetch(`/api/results/release-link/public/${encodeURIComponent(token)}/data`, {
-      cache: "no-store",
-    });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(d.error || "Failed to load result dashboard");
-    setDashboard(d as DashboardPayload);
-  }, [token]);
+  const fetchDashboard = useCallback(
+    async (explicitUnlockToken?: string | null) => {
+      const tok = explicitUnlockToken ?? unlockToken;
+      const res = await fetch(
+        `/api/results/release-link/public/${encodeURIComponent(token)}/data`,
+        {
+          cache: "no-store",
+          ...(tok ? { headers: { "X-Release-Unlock-Token": tok } } : {}),
+        },
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "Failed to load result dashboard");
+      setDashboard(d as DashboardPayload);
+    },
+    [token, unlockToken],
+  );
 
   useEffect(() => {
     let active = true;
@@ -268,8 +277,10 @@ export function StaffReleasePortal({ token }: { token: string }) {
         setUnlockError(d.error || "Verification failed");
         return;
       }
+      const nextUnlockToken = typeof d.unlockToken === "string" ? d.unlockToken : null;
+      if (nextUnlockToken) setUnlockToken(nextUnlockToken);
       setPassword("");
-      await fetchDashboard();
+      await fetchDashboard(nextUnlockToken);
     } catch {
       setUnlockError("Network error while verifying password");
     } finally {

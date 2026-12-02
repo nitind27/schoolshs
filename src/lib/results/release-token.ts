@@ -127,10 +127,36 @@ export async function createResultReleaseToken(input: {
   return `${payloadB64}.${sig}`;
 }
 
+function cleanRawReleaseToken(rawToken: string): string {
+  let s = String(rawToken || "").trim();
+  if (!s) return "";
+
+  // Strip full URL or /staff-result/ prefix if caller passes entire link/href
+  const marker = "/staff-result/";
+  const markerIdx = s.indexOf(marker);
+  if (markerIdx >= 0) {
+    s = s.slice(markerIdx + marker.length);
+  }
+  s = s.split(/[?#]/)[0]!.replace(/^\/+|\/+$/g, "").trim();
+
+  // Safely decode up to 2 URL-encoding passes (handles %2E, %3D, %252E, etc.)
+  for (let i = 0; i < 2; i += 1) {
+    if (!s.includes("%")) break;
+    try {
+      const dec = decodeURIComponent(s);
+      if (dec === s) break;
+      s = dec;
+    } catch {
+      break;
+    }
+  }
+  return s.trim();
+}
+
 export async function parseResultReleaseToken(
   token: string,
 ): Promise<ParsedResultReleaseToken | null> {
-  const clean = String(token || "").trim();
+  const clean = cleanRawReleaseToken(token);
   const dot = clean.indexOf(".");
   if (dot <= 0) return null;
 

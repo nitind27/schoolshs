@@ -1,12 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
+import { randomBytes } from "crypto";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { AuthError, requireSchoolAuth } from "@/lib/auth";
+import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import { getTerm, isValidTermKey, parseExamTermMeta } from "@/lib/results/exam-terms";
 import {
   createResultReleaseToken,
   staffResultPath,
   type ReleaseSemScope,
 } from "@/lib/results/release-token";
+
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(request: NextRequest) {
+  return mobileOptions(request.headers.get("origin"));
+}
 
 type ReleaseAudience = "app_teachers" | "all_teachers" | "all_staff";
 
@@ -35,7 +43,8 @@ function resolveBaseUrl(request: NextRequest): string {
   return LIVE_PUBLIC_APP_URL;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const origin = request.headers.get("origin");
   try {
     const session = await requireSchoolAuth([
       "school_admin",
@@ -120,22 +129,27 @@ export async function GET() {
       if (recentReleases.length >= 6) break;
     }
 
-    return NextResponse.json({
-      mobileAppTeacherCount: mobileAppTeachers.length,
-      totalActiveTeacherCount: onlyTeachers.length,
-      totalStaffCount: teachers.length,
-      recentReleases,
-    });
+    return mobileJson(
+      {
+        mobileAppTeacherCount: mobileAppTeachers.length,
+        totalActiveTeacherCount: onlyTeachers.length,
+        totalStaffCount: teachers.length,
+        recentReleases,
+      },
+      undefined,
+      origin,
+    );
   } catch (e) {
     if (e instanceof AuthError) {
-      return NextResponse.json({ error: e.message }, { status: e.status });
+      return mobileJson({ error: e.message }, { status: e.status }, origin);
     }
     console.error("[release-link GET]", e);
-    return NextResponse.json({ error: "Failed to load release summary" }, { status: 500 });
+    return mobileJson({ error: "Failed to load release summary" }, { status: 500 }, origin);
   }
 }
 
 export async function POST(request: NextRequest) {
+  const reqOrigin = request.headers.get("origin");
   try {
     const session = await requireSchoolAuth([
       "school_admin",
@@ -156,7 +170,7 @@ export async function POST(request: NextRequest) {
         : "app_teachers";
 
     if (!examId) {
-      return NextResponse.json({ error: "examId is required" }, { status: 400 });
+      return mobileJson({ error: "examId is required" }, { status: 400 }, reqOrigin);
     }
 
     const [exam, school, settings] = await Promise.all([
@@ -182,7 +196,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (!exam) {
-      return NextResponse.json({ error: "Exam not found" }, { status: 404 });
+      return mobileJson({ error: "Exam not found" }, { status: 404 }, reqOrigin);
     }
 
     const meta = parseExamTermMeta(exam.termMeta);
@@ -275,23 +289,30 @@ export async function POST(request: NextRequest) {
             sem,
             targetUserId: u.id,
           });
-          const personalPath = staffResultPath(personalToken);
-          const personalUrl = `${origin}${personalPath}`;
+          // Keep href short (`r_<hex>`) so Notification.href VARCHAR(191) in MySQL NEVER truncates the token
+          const shortKey = `r_${randomBytes(10).toString("hex")}`;
+          const shortPath = staffResultPath(shortKey);
+          const personalUrl = `${origin}${shortPath}`;
+          const fullSignedPath = staffResultPath(personalToken);
           return {
             userId: u.id,
             schoolId: session.schoolId,
             type: "result",
             title,
             body: `${schoolTitle} (${exam.academicYear}) • લિંક ખોલીને તમારા એપ પાસવર્ડથી સંપૂર્ણ પરિણામ જુઓ: ${personalUrl}`,
-            href: personalPath,
+            href: shortPath,
             metaJson: JSON.stringify({
               kind: "result_release_link",
+              shortKey,
+              personalToken,
+              schoolId: session.schoolId,
               examId: exam.id,
               classId,
               termKey,
               sem,
               url: personalUrl,
-              path: personalPath,
+              path: shortPath,
+              fullPath: fullSignedPath,
               generalUrl,
               releasedBy: session.name,
             }),
@@ -302,20 +323,24 @@ export async function POST(request: NextRequest) {
       await prisma.notification.createMany({ data: notifRows });
     }
 
-    return NextResponse.json({
-      success: true,
-      notifiedCount: recipients.length,
-      mobileAppTeacherCount: appOnlyUsers.length,
-      targetUsed,
-      generalPath,
-      generalUrl,
-      recipients: recipients.map((r) => ({ id: r.id, name: r.name, role: r.role })),
-    });
+    return mobileJson(
+      {
+        success: true,
+        notifiedCount: recipients.length,
+        mobileAppTeacherCount: appOnlyUsers.length,
+        targetUsed,
+        generalPath,
+        generalUrl,
+        recipients: recipients.map((r) => ({ id: r.id, name: r.name, role: r.role })),
+      },
+      undefined,
+      reqOrigin,
+    );
   } catch (e) {
     if (e instanceof AuthError) {
-      return NextResponse.json({ error: e.message }, { status: e.status });
+      return mobileJson({ error: e.message }, { status: e.status }, reqOrigin);
     }
     console.error("[release-link POST]", e);
-    return NextResponse.json({ error: "Failed to release result link" }, { status: 500 });
+    return mobileJson({ error: "Failed to release result link" }, { status: 500 }, reqOrigin);
   }
 }

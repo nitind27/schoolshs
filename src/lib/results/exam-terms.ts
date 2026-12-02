@@ -1693,6 +1693,14 @@ export function buildStudentTermRows(
         subjectType: def.type,
         examSubjectId: examSub?.id ?? null,
         termValue: displayTermValue,
+        /** Raw paper mark before any paper+internal folding (view filter) */
+        paperValue: def.type === "grade" || isAbsent ? null : termValue,
+        /** Raw internal mark even when folded into termValue (view filter) */
+        internalRawValue: def.type === "grade" || isAbsent ? null : internalValue,
+        hasSplitMarks:
+          def.type !== "grade" &&
+          !isAbsent &&
+          (termValue != null || internalValue != null),
         /** Alias for mobile clients */
         externalValue: displayTermValue,
         internalValue: showInternal ? internalValue : null,
