@@ -213,6 +213,7 @@ export default function ExamsHubPage() {
   const [editingTerm, setEditingTerm] = useState<TemplateItem | null>(null);
   const [deleteKey, setDeleteKey] = useState<string | null>(null);
   const [inspectClassId, setInspectClassId] = useState<string | null>(null);
+  const [removingTermKey, setRemovingTermKey] = useState<string | null>(null);
 
   const applyApiPayload = useCallback(
     (
@@ -517,6 +518,34 @@ export default function ExamsHubPage() {
     const onlyStd = targetStds.size === 1 ? [...targetStds][0] : undefined;
     resetWizard(onlyStd);
     setCreateOpen(true);
+  };
+
+  /** Inspector modal mathi: ek class ni juni alag Computer pariksha kadho */
+  const removeClassComputerTerm = async (row: ClassExamRow, term: TemplateItem) => {
+    if (!row.examId) {
+      toast.error("આ વર્ગની પરીક્ષા હજી સેવ થઈ નથી");
+      return;
+    }
+    setRemovingTermKey(term.key);
+    try {
+      const res = await fetch("/api/exams", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "remove_term",
+          examId: row.examId,
+          termKey: term.key,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "પરીક્ષા કાઢી શકાઈ નહીં");
+      toast.success("કોમ્પ્યુટર પરીક્ષા કાઢી નાખી");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "પરીક્ષા કાઢી શકાઈ નહીં");
+    } finally {
+      setRemovingTermKey(null);
+    }
   };
 
   const openEditClassExam = (row: ClassExamRow, term: TemplateItem) => {
@@ -1791,6 +1820,8 @@ export default function ExamsHubPage() {
           openCreate([row.id]);
         }}
         onApplyTemplateToClass={(row) => void applyFullTemplateToClasses([row.id])}
+        onRemoveTerm={(row, term) => void removeClassComputerTerm(row, term)}
+        removingTermKey={removingTermKey}
       />
     </PageShell>
   );

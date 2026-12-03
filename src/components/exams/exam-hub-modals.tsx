@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -971,6 +972,8 @@ export function ClassExamInspectorModal({
   onEditTerm,
   onAddExamForClass,
   onApplyTemplateToClass,
+  onRemoveTerm,
+  removingTermKey,
 }: {
   classRow: ClassExamRow | null;
   stats: ClassOverviewStats | null;
@@ -980,12 +983,22 @@ export function ClassExamInspectorModal({
   onEditTerm: (row: ClassExamRow, term: TemplateItem) => void;
   onAddExamForClass: (row: ClassExamRow) => void;
   onApplyTemplateToClass: (row: ClassExamRow) => void;
+  /** Juni alag Computer pariksha aa class mathi kadho */
+  onRemoveTerm?: (row: ClassExamRow, term: TemplateItem) => void;
+  removingTermKey?: string | null;
 }) {
+  const [confirmTerm, setConfirmTerm] = useState<TemplateItem | null>(null);
   if (!classRow) return null;
   const terms = classRow.termsList || [];
   const generalTerms = terms.filter((x) => !isComputerItem(x));
+  const confirmStats = confirmTerm
+    ? stats?.terms.find((t) => t.key === confirmTerm.key)
+    : undefined;
+  const confirmEntered =
+    (confirmStats?.counts.passed ?? 0) + (confirmStats?.counts.failed ?? 0);
 
   return (
+    <>
     <InfoModal
       isOpen={Boolean(classRow)}
       onClose={onClose}
@@ -1124,6 +1137,24 @@ export function ClassExamInspectorModal({
                           માર્ક્સ એન્ટ્રી
                         </Button>
                       </Link>
+                      {isComputerItem(term) && onRemoveTerm && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={removingTermKey === term.key}
+                          onClick={() => setConfirmTerm(term)}
+                          className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                          title="આ અલગ કોમ્પ્યુટર પરીક્ષા આ વર્ગમાંથી કાઢી નાખો"
+                        >
+                          {removingTermKey === term.key ? (
+                            <Spinner size="sm" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
+                          કાઢો
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );
@@ -1157,5 +1188,63 @@ export function ClassExamInspectorModal({
         </div>
       </div>
     </InfoModal>
+
+    {/* Computer pariksha kadhva mate confirm */}
+    <InfoModal
+      isOpen={Boolean(confirmTerm)}
+      onClose={() => setConfirmTerm(null)}
+      title="કોમ્પ્યુટર પરીક્ષા કાઢો?"
+    >
+      <div className="space-y-3">
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
+          <div className="text-sm text-red-900">
+            <p className="font-bold">
+              &ldquo;{confirmTerm?.labelGu || confirmTerm?.labelEn}&rdquo;{" "}
+              {classRow.name} માંથી નીકળી જશે.
+            </p>
+            {confirmEntered > 0 ? (
+              <p className="mt-1 text-red-800">
+                આ પરીક્ષામાં <b>{confirmEntered} વિદ્યાર્થીઓના ગુણ</b> નાખેલા
+                છે. પરીક્ષા કાઢશો તો એ ગુણ હવે દેખાશે નહીં — પણ ડેટા
+                ડેટાબેઝમાં સુરક્ષિત રહેશે, ડિલીટ થશે નહીં.
+              </p>
+            ) : (
+              <p className="mt-1 text-red-800">
+                આ પરીક્ષામાં હજી ગુણ નાખેલા નથી.
+              </p>
+            )}
+            <p className="mt-1 text-red-800">
+              કોમ્પ્યુટર વિષય મુખ્ય પરીક્ષાઓમાં ચાલુ રહેશે. આ ક્રિયા ફક્ત આ જ
+              વર્ગ માટે છે.
+            </p>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setConfirmTerm(null)}
+          >
+            ના, રહેવા દો
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={!confirmTerm || removingTermKey === confirmTerm?.key}
+            onClick={() => {
+              if (confirmTerm && onRemoveTerm) {
+                onRemoveTerm(classRow, confirmTerm);
+              }
+              setConfirmTerm(null);
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            હા, કાઢી નાખો
+          </Button>
+        </div>
+      </div>
+    </InfoModal>
+    </>
   );
 }
