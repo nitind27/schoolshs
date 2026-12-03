@@ -582,7 +582,11 @@ export default function StudentDashboard() {
                 Class Standing & Rank
               </p>
               <p className="mt-2 text-3xl font-extrabold text-amber-600">
-                {latestReportCard.rank ? `#${String(latestReportCard.rank)}` : "Verified"}
+                {!String(latestReportCard.result || "").includes("નાપાસ") &&
+                !/fail/i.test(String(latestReportCard.result || "")) &&
+                latestReportCard.rank
+                  ? `#${String(latestReportCard.rank)}`
+                  : "Verified"}
               </p>
               <p className="mt-2 text-xs text-slate-500">
                 Official Report Card published by school

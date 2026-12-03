@@ -248,7 +248,11 @@ function ResultFront({ data }: { data: ResultCardData }) {
             <td className="rc-val rc-bold">
               {toGuDigits(data.totals?.totalFinal ?? rc?.totalMarks)}
             </td>
-            <td className="rc-val rc-bold">{toGuDigits(rc?.rank)}</td>
+            <td className="rc-val rc-bold">
+              {isPass && !isFail && rc?.rank != null && Number(rc.rank) > 0
+                ? toGuDigits(rc.rank)
+                : ""}
+            </td>
           </tr>
         </tbody>
       </table>

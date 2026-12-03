@@ -228,7 +228,9 @@ function SongadhSecondaryCard({
                 : ""}
             </td>
             <td className="ss-ann-val ss-ann-bold">
-              {hasAnyMarks && rc?.rank != null ? toGuDigits(rc.rank) : ""}
+              {hasAnyMarks && isPass && !isFail && rc?.rank != null && Number(rc.rank) > 0
+                ? toGuDigits(rc.rank)
+                : ""}
             </td>
           </tr>
         </tbody>

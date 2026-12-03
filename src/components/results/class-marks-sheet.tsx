@@ -359,7 +359,7 @@ function StudentFooter({
               fontWeight: 600,
             }}
           >
-            ક્રમ :- {rank != null && rank > 0 ? rank : ""}
+            {!isFail ? `ક્રમ :- ${rank != null && rank > 0 ? rank : ""}` : ""}
           </td>
         </tr>
       </tbody>

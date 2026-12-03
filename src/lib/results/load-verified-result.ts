@@ -368,7 +368,7 @@ export async function loadVerifiedResultByToken(
             max: summary.max,
             percentage: summary.percent,
             grade: summary.grade || null,
-            rank: rankMap.get(student.id) ?? null,
+            rank: summary.result === "pass" ? (rankMap.get(student.id) ?? null) : null,
             resultText: resultLabel,
             passNumber: null,
             attendancePresent: scopedAttendance.present ?? null,
@@ -425,7 +425,13 @@ export async function loadVerifiedResultByToken(
       percentage:
         totals?.percentage ?? (rc?.percentage != null ? Number(rc.percentage) : null),
       grade: (totals && "grade" in totals ? (totals.grade as string | undefined) : null) || rc?.grade || null,
-      rank: rc?.rank ?? null,
+      rank:
+        !String(rc?.result || "").includes("નાપાસ") &&
+        !/fail/i.test(String(rc?.result || "")) &&
+        rc?.rank != null &&
+        Number(rc.rank) > 0
+          ? rc.rank
+          : null,
       resultText: rc?.result || null,
       passNumber: rc?.passNumber || card.student.examSeatNumber || null,
       attendancePresent: rc?.attendancePresent ?? null,

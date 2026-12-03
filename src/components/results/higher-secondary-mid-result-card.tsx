@@ -328,9 +328,11 @@ function MidResultCard({
                 {resultLabel}
               </b>
             </td>
-            <td className="hs-mid-res-cell">રેન્ક :-</td>
             <td className="hs-mid-res-cell">
-              <b>{rank == null ? "" : toGuDigits(rank)}</b>
+              {resultLabel === "પાસ" ? "રેન્ક :-" : ""}
+            </td>
+            <td className="hs-mid-res-cell">
+              <b>{resultLabel === "પાસ" && rank != null ? toGuDigits(rank) : ""}</b>
             </td>
           </tr>
         </tbody>
@@ -402,12 +404,13 @@ export function HigherSecondaryMidResultCards({
     data.term,
     mode === "split" ? "total" : mode,
   );
+  // Rank ONLY for PASS students — fail students never get a rank or push ranks down
   const ranked = data.students
     .map((student) => ({
       id: student.studentId,
       ...studentSummary(student, perSubjectMax, cardMode, data.term.passMarks),
     }))
-    .filter((student) => student.complete)
+    .filter((student) => student.passed)
     .sort((a, b) => b.total - a.total);
   const ranks = new Map<string, number>();
   ranked.forEach((student, index) => {

@@ -175,17 +175,22 @@ export async function GET(request: NextRequest) {
     );
 
     const reportCardsWithVerify = await Promise.all(
-      (student.reportCards || []).map(async (rc) => ({
-        ...rc,
-        verifyToken:
-          rc.examId && student.schoolId
-            ? await createResultVerifyToken({
-                schoolId: student.schoolId,
-                examId: rc.examId,
-                studentId: student.id,
-              })
-            : undefined,
-      })),
+      (student.reportCards || []).map(async (rc) => {
+        const resStr = String(rc.result || "");
+        const isFailCard = resStr.includes("નાપાસ") || /\bfail\b/i.test(resStr);
+        return {
+          ...rc,
+          rank: isFailCard ? null : rc.rank,
+          verifyToken:
+            rc.examId && student.schoolId
+              ? await createResultVerifyToken({
+                  schoolId: student.schoolId,
+                  examId: rc.examId,
+                  studentId: student.id,
+                })
+              : undefined,
+        };
+      }),
     );
 
     return mobileJson(

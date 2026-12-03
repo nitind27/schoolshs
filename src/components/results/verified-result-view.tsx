@@ -328,10 +328,14 @@ export function VerifiedResultView({ data }: { data: VerifiedResultData }) {
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">Grade & Rank</p>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    {!isFail && data.summary.rank != null && data.summary.rank > 0
+                      ? "Grade & Rank"
+                      : "Grade"}
+                  </p>
                   <p className="mt-1 text-xl font-black text-slate-900">
                     {data.summary.grade || "—"}
-                    {data.summary.rank != null && data.summary.rank > 0 ? (
+                    {!isFail && data.summary.rank != null && data.summary.rank > 0 ? (
                       <span className="ml-2 text-xs font-extrabold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
                         Rank #{data.summary.rank}
                       </span>

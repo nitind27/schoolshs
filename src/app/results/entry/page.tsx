@@ -253,9 +253,12 @@ function ResultsEntryInner() {
               <tbody>
                 {[...reportCards].sort((a, b) => ((a.rank as number) || 999) - ((b.rank as number) || 999)).map((rc) => {
                   const st = rc.student as Student;
+                  const resStr = String(rc.result || "");
+                  const isFail = resStr.includes("નાપાસ") || /\bfail\b/i.test(resStr);
+                  const validRank = !isFail && rc.rank != null && Number(rc.rank) > 0 ? Number(rc.rank) : null;
                   return (
                     <tr key={rc.id as string} className="border-b">
-                      <td className="p-3 font-bold text-amber-600">#{rc.rank as number}</td>
+                      <td className="p-3 font-bold text-amber-600">{validRank ? `#${validRank}` : "—"}</td>
                       <td className="p-3 font-gujarati">
                         {st ? studentFullNameGu(st) : "—"}
                       </td>

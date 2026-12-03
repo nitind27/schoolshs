@@ -427,8 +427,10 @@ export default function StudentResultsPage() {
         <div className="space-y-4">
           {reportCards.map((rc) => {
             const pct = (rc.percentage as number)?.toFixed?.(1) ?? rc.percentage;
-            const isFail = String(rc.result).includes("નાપાસ") || rc.result === "Fail";
-            const rank = rc.rank != null && Number(rc.rank) > 0 ? Number(rc.rank) : null;
+            const resStr = String(rc.result || "");
+            const isFail = resStr.includes("નાપાસ") || /\bfail\b/i.test(resStr);
+            const rank =
+              !isFail && rc.rank != null && Number(rc.rank) > 0 ? Number(rc.rank) : null;
             const examIdStr = rc.examId != null ? String(rc.examId) : "";
             const matchedRequest = examIdStr
               ? existingRequests.find((req) => req.examId === examIdStr)
