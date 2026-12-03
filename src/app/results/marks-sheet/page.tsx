@@ -1,10 +1,11 @@
 "use client";
 
 import { Spinner, PageLoader } from "@/components/ui/loader";
-import { useCallback, useEffect, useState, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Printer, Save } from "lucide-react";
+import { ArrowLeft, Printer, Save, Search, X } from "lucide-react";
+import { studentFullNameGu } from "@/lib/student-names";
 import { Button } from "@/components/ui/button";
 import {
   CertificateFilters,
@@ -58,6 +59,46 @@ function MarksSheetContent() {
   const [saving, setSaving] = useState(false);
   const [saveOk, setSaveOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Student display filter (rank/save hamesha full class par j) */
+  const [studentQuery, setStudentQuery] = useState("");
+  const [resultFilter, setResultFilter] = useState<"all" | "pass" | "fail">(
+    "all",
+  );
+
+  const visibleStudentIds = useMemo<Set<string> | null>(() => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q && resultFilter === "all") return null;
+    const ids = new Set<string>();
+    for (const st of students) {
+      const res = st.computed?.footer?.result || "";
+      const isFail = res.includes("નાપાસ");
+      if (resultFilter === "pass" && isFail) continue;
+      if (resultFilter === "fail" && !isFail) continue;
+      if (q) {
+        const gu = studentFullNameGu(st).toLowerCase();
+        const en =
+          `${st.surname || ""} ${st.firstName || ""} ${st.middleName || ""}`.toLowerCase();
+        const hit =
+          gu.includes(q) ||
+          en.includes(q) ||
+          String(st.rollNumber || "").includes(q) ||
+          String(st.grNumber || "").toLowerCase().includes(q);
+        if (!hit) continue;
+      }
+      ids.add(st.id);
+    }
+    return ids;
+  }, [students, studentQuery, resultFilter]);
+
+  const passFailCounts = useMemo(() => {
+    let pass = 0;
+    let fail = 0;
+    for (const st of students) {
+      if ((st.computed?.footer?.result || "").includes("નાપાસ")) fail += 1;
+      else pass += 1;
+    }
+    return { pass, fail };
+  }, [students]);
 
   const load = useCallback(async () => {
     if (!filters.classId) {
@@ -201,6 +242,95 @@ function MarksSheetContent() {
         </div>
       )}
 
+      {/* ── Student filter toolbar (display only) ── */}
+      {!loading && students.length > 0 && data && (
+        <div className="no-print rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-blue-50/60 p-3 shadow-sm sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-bold text-[#16264a]">
+              વિદ્યાર્થી ફિલ્ટર
+            </p>
+            <span className="rounded-full bg-[#16264a] px-2.5 py-0.5 text-[11px] font-bold text-white">
+              {visibleStudentIds ? visibleStudentIds.size : students.length}/
+              {students.length} દેખાય છે
+            </span>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={studentQuery}
+                onChange={(e) => setStudentQuery(e.target.value)}
+                placeholder="નામ / રોલ / GR નંબર શોધો…"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+              />
+              {studentQuery && (
+                <button
+                  type="button"
+                  onClick={() => setStudentQuery("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: "all", label: "બધા", count: students.length },
+                  { id: "pass", label: "પાસ", count: passFailCounts.pass },
+                  { id: "fail", label: "નાપાસ", count: passFailCounts.fail },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setResultFilter(f.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    resultFilter === f.id
+                      ? "bg-[#16264a] text-white shadow"
+                      : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                  }`}
+                >
+                  {f.label}
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-black tabular-nums ${
+                      resultFilter === f.id
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    {f.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {visibleStudentIds && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStudentQuery("");
+                  setResultFilter("all");
+                }}
+                className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+              >
+                બધા બતાવો
+              </button>
+            )}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            ફિલ્ટર ફક્ત સ્ક્રીન/પ્રિન્ટ પર દેખાતા વિદ્યાર્થીઓ માટે છે — ક્રમ
+            (rank) અને સેવ હંમેશા આખા વર્ગ પર જ ગણાશે.
+          </p>
+          {visibleStudentIds && visibleStudentIds.size === 0 && (
+            <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+              કોઈ વિદ્યાર્થી મળ્યો નહીં — શોધ અથવા ફિલ્ટર બદલો.
+            </p>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <PageLoader />
       ) : students.length > 0 && data ? (
@@ -212,6 +342,7 @@ function MarksSheetContent() {
             section={data.class.section}
             editable={!data.exam.isPublished}
             onStudentsChange={setStudents}
+            visibleStudentIds={visibleStudentIds}
           />
         </div>
       ) : (

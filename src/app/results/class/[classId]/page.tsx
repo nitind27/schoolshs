@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Award, Printer, Send, Users, CheckCircle2, Clock, AlertCircle, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft, Award, Printer, Send, Users, CheckCircle2, Clock, AlertCircle, FileSpreadsheet, Search, X } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 import { useConfirm } from "@/hooks/use-confirm";
 import { ExamTermDashboard, type TermStat } from "@/components/results/exam-term-dashboard";
@@ -325,34 +325,77 @@ export default function ResultsClassPage() {
           <p className="text-sm text-slate-500">{t("results.clickResultIcon")}</p>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="px-4 pt-3 pb-2 border-b bg-white">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex-1 min-w-[220px]">
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
-                  {t("common.search")}
-                </label>
+          <div className="border-b bg-gradient-to-r from-slate-50 to-blue-50/60 px-4 pb-3 pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={`${t("results.student")} / ${t("results.roll")}`}
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  placeholder={`${t("results.student")} / ${t("results.roll")} શોધો…`}
+                  className="h-10 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-9 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
-              <div className="w-full sm:w-48">
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
-                  {t("results.marksStatus")}
-                </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as typeof status)}
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                >
-                  <option value="">{t("common.all")}</option>
-                  <option value="pending">{t("results.statusPending")}</option>
-                  <option value="partial">{t("results.statusPartial", { filled: 0, total: 0 })}</option>
-                  <option value="complete">{t("results.statusComplete")}</option>
-                </select>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "", label: t("common.all"), count: stats.total },
+                    {
+                      id: "complete",
+                      label: t("results.statusComplete"),
+                      count: stats.complete,
+                    },
+                    {
+                      id: "partial",
+                      label: t("results.partial"),
+                      count: stats.partial,
+                    },
+                    {
+                      id: "pending",
+                      label: t("results.statusPending"),
+                      count: stats.pending,
+                    },
+                  ] as const
+                ).map((chip) => {
+                  const active = status === chip.id;
+                  return (
+                    <button
+                      key={chip.id || "all"}
+                      type="button"
+                      onClick={() => setStatus(chip.id as typeof status)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition ${
+                        active
+                          ? "bg-[#16264a] text-white shadow"
+                          : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                      }`}
+                    >
+                      {chip.label}
+                      <span
+                        className={`rounded-full px-1.5 py-px text-[10px] font-black tabular-nums ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {chip.count ?? 0}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+              <span className="ml-auto hidden rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-slate-500 ring-1 ring-slate-200 lg:inline-block">
+                {filteredStudents.length}/{students.length} દેખાય છે
+              </span>
             </div>
           </div>
           <div className="overflow-x-auto">

@@ -847,6 +847,7 @@ export function ClassMarksSheetView({
   section,
   editable = true,
   onStudentsChange,
+  visibleStudentIds,
 }: {
   students: MarksSheetStudent[];
   config: MarksSheetConfig;
@@ -854,6 +855,11 @@ export function ClassMarksSheetView({
   section: string;
   editable?: boolean;
   onStudentsChange?: (students: MarksSheetStudent[]) => void;
+  /**
+   * Display filter: fakt aa IDs na blocks render thase.
+   * Rank/edit hamesha FULL students list par j ganase (subset par nahi).
+   */
+  visibleStudentIds?: Set<string> | null;
 }) {
   const handleStudentChange = (idx: number, updated: MarksSheetStudent) => {
     if (!onStudentsChange) return;
@@ -878,19 +884,26 @@ export function ClassMarksSheetView({
     );
   };
 
+  const visibleStudents = visibleStudentIds
+    ? students.filter((s) => visibleStudentIds.has(s.id))
+    : students;
+
   return (
     <div className="marks-sheet-bundle">
-      {students.map((st, idx) => (
-        <StudentMarksBlock
-          key={st.id}
-          student={st}
-          config={config}
-          standard={standard}
-          section={section}
-          editable={editable}
-          onChange={(updated) => handleStudentChange(idx, updated)}
-        />
-      ))}
+      {visibleStudents.map((st) => {
+        const idx = students.findIndex((s) => s.id === st.id);
+        return (
+          <StudentMarksBlock
+            key={st.id}
+            student={st}
+            config={config}
+            standard={standard}
+            section={section}
+            editable={editable}
+            onChange={(updated) => handleStudentChange(idx, updated)}
+          />
+        );
+      })}
       <style jsx global>{`
         .marks-sheet-info-table td,
         .marks-sheet-table td,

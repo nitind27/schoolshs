@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense, Fragment } from "react";
+import { useEffect, useMemo, useState, Suspense, Fragment } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
 import { Select } from "@/components/ui/select";
-import { ArrowLeft, Save, Send, Printer, Trophy } from "lucide-react";
+import { ArrowLeft, Save, Send, Printer, Trophy, Search, X } from "lucide-react";
 import { SCHOOL_STANDARDS, FINANCIAL_YEARS, DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { ANNUAL_RESULT_SUBJECTS } from "@/lib/results/config";
 import { useT } from "@/i18n/locale-provider";
@@ -49,6 +49,11 @@ function ResultsEntryInner() {
     section: "",
     reopeningDate: "",
   });
+  /** Grid filter (display only — save hamesha badha students par j thay chhe) */
+  const [studentQuery, setStudentQuery] = useState("");
+  const [rowFilter, setRowFilter] = useState<
+    "all" | "pending" | "complete" | "absent"
+  >("all");
 
   useEffect(() => {
     if (!examId) return;
@@ -206,6 +211,77 @@ function ResultsEntryInner() {
 
   const subjects = (exam?.subjects as Subject[]) || [];
 
+  /** Per-student bharaayela marks ni sthiti (filter mate) */
+  const studentEntryStatus = (st: Student) => {
+    let filled = 0;
+    let hasAbsent = false;
+    for (const sub of subjects) {
+      const key = `${st.id}-${sub.id}`;
+      if (absent[key]) {
+        hasAbsent = true;
+        filled += 1;
+      } else if (marks[key] !== undefined) {
+        filled += 1;
+      }
+    }
+    return {
+      filled,
+      total: subjects.length,
+      hasAbsent,
+      complete: subjects.length > 0 && filled >= subjects.length,
+    };
+  };
+
+  const entryStats = useMemo(() => {
+    let complete = 0;
+    let absentStudents = 0;
+    for (const st of students) {
+      const s = studentEntryStatus(st);
+      if (s.complete) complete += 1;
+      if (s.hasAbsent) absentStudents += 1;
+    }
+    return {
+      total: students.length,
+      complete,
+      pending: students.length - complete,
+      absentStudents,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, marks, absent, subjects.length]);
+
+  const filteredStudents = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    return students.filter((st) => {
+      const s = studentEntryStatus(st);
+      if (rowFilter === "pending" && s.complete) return false;
+      if (rowFilter === "complete" && !s.complete) return false;
+      if (rowFilter === "absent" && !s.hasAbsent) return false;
+      if (!q) return true;
+      const gu = studentFullNameGu(st).toLowerCase();
+      const en =
+        `${st.surname || ""} ${st.firstName || ""} ${st.middleName || ""}`.toLowerCase();
+      return (
+        gu.includes(q) ||
+        en.includes(q) ||
+        String(st.rollNumber || "").includes(q)
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, studentQuery, rowFilter, marks, absent, subjects.length]);
+
+  const filteredReportCards = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q) return reportCards;
+    return reportCards.filter((rc) => {
+      const st = rc.student as Student | undefined;
+      if (!st) return false;
+      const gu = studentFullNameGu(st).toLowerCase();
+      const en =
+        `${st.surname || ""} ${st.firstName || ""}`.toLowerCase();
+      return gu.includes(q) || en.includes(q);
+    });
+  }, [reportCards, studentQuery]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap justify-between items-start gap-4">
@@ -251,7 +327,7 @@ function ResultsEntryInner() {
                 </tr>
               </thead>
               <tbody>
-                {[...reportCards].sort((a, b) => ((a.rank as number) || 999) - ((b.rank as number) || 999)).map((rc) => {
+                {[...filteredReportCards].sort((a, b) => ((a.rank as number) || 999) - ((b.rank as number) || 999)).map((rc) => {
                   const st = rc.student as Student;
                   const resStr = String(rc.result || "");
                   const isFail = resStr.includes("નાપાસ") || /\bfail\b/i.test(resStr);
@@ -274,6 +350,101 @@ function ResultsEntryInner() {
           </CardContent>
         </Card>
       )}
+
+      {/* ── Filter toolbar (display only) ── */}
+      <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-blue-50/60 p-3 shadow-sm sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-bold text-[#16264a]">
+            માર્ક્સ એન્ટ્રી ગ્રીડ
+          </p>
+          <span className="rounded-full bg-[#16264a] px-2.5 py-0.5 text-[11px] font-bold text-white">
+            {filteredStudents.length}/{students.length} વિદ્યાર્થી દેખાય છે
+          </span>
+        </div>
+        <div className="mt-2">
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+            <span>
+              પૂર્ણ {entryStats.complete}/{entryStats.total} · બાકી{" "}
+              {entryStats.pending}
+            </span>
+            <span>
+              {entryStats.total > 0
+                ? Math.round((entryStats.complete / entryStats.total) * 100)
+                : 0}
+              %
+            </span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500"
+              style={{
+                width: `${
+                  entryStats.total > 0
+                    ? (entryStats.complete / entryStats.total) * 100
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={studentQuery}
+              onChange={(e) => setStudentQuery(e.target.value)}
+              placeholder="નામ / રોલ નંબર શોધો…"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            />
+            {studentQuery && (
+              <button
+                type="button"
+                onClick={() => setStudentQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Clear search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                { id: "all", label: "બધા", count: entryStats.total },
+                { id: "pending", label: "બાકી છે", count: entryStats.pending },
+                { id: "complete", label: "પૂર્ણ", count: entryStats.complete },
+                { id: "absent", label: "AB વાળા", count: entryStats.absentStudents },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setRowFilter(f.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  rowFilter === f.id
+                    ? "bg-[#16264a] text-white shadow"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                }`}
+              >
+                {f.label}
+                <span
+                  className={`rounded-full px-1.5 text-[10px] font-black tabular-nums ${
+                    rowFilter === f.id
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  {f.count}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="mt-2 text-[11px] text-slate-500">
+          ફિલ્ટર ફક્ત જોવા માટે છે — સેવ કરશો ત્યારે બધા જ વિદ્યાર્થીઓના માર્ક્સ સેવ થશે.
+        </p>
+      </div>
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
@@ -302,7 +473,32 @@ function ResultsEntryInner() {
               </tr>
             </thead>
             <tbody>
-              {students.map((st) => (
+              {filteredStudents.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={2 + subjects.length * 3 + 3}
+                    className="p-10 text-center text-sm text-slate-500"
+                  >
+                    <p className="font-semibold text-slate-700">
+                      કોઈ વિદ્યાર્થી મળ્યો નહીં
+                    </p>
+                    <p className="mt-1 text-xs">
+                      શોધ અથવા ફિલ્ટર બદલીને ફરી પ્રયત્ન કરો.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudentQuery("");
+                        setRowFilter("all");
+                      }}
+                      className="mt-3 rounded-full bg-[#16264a] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#22365f]"
+                    >
+                      ફિલ્ટર સાફ કરો
+                    </button>
+                  </td>
+                </tr>
+              )}
+              {filteredStudents.map((st) => (
                 <tr key={st.id} className="border-b hover:bg-slate-50/50">
                   <td className="p-2 sticky left-0 bg-white">{st.rollNumber || "—"}</td>
                   <td className="p-2 sticky left-10 bg-white font-medium whitespace-nowrap font-gujarati">
