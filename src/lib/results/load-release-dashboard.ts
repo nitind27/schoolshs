@@ -609,11 +609,8 @@ export async function loadReleaseDashboardData(
     const rankById = new Map<string, number>();
     let curRank = 1;
     rankSorted.forEach((r, idx) => {
-      if (
-        idx > 0 &&
-        (r.percentage !== rankSorted[idx - 1]!.percentage ||
-          r.obtained !== rankSorted[idx - 1]!.obtained)
-      ) {
+      // Same total (obtained) = same rank; next rank skips (14, 14 → next 16)
+      if (idx > 0 && r.obtained !== rankSorted[idx - 1]!.obtained) {
         curRank = idx + 1;
       }
       rankById.set(r.studentId, curRank);

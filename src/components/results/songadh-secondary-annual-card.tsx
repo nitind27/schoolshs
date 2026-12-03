@@ -27,6 +27,69 @@ function subjectLabel(name: string): string {
   return configured?.name || name;
 }
 
+/**
+ * વિજ્ઞાન અને વિજ્ઞાન અને ટેક્નોલોજી ek hi subject hai — jahan sirf વિજ્ઞાન
+ * dikhe wahan full naam "વિજ્ઞાન અને ટેક્નોલોજી" rakho (duplicate row merge).
+ * ચિત્રકલા jahan dikhe wahan ચિત્રકામ rakho.
+ * (સામાજિક વિજ્ઞાન ko haath mat lagao — woh alag subject hai.)
+ */
+function canonicalSubjectLabel(name: string): string {
+  const compact = name.trim().replace(/\s+/g, " ");
+  const lower = compact.toLowerCase();
+  if (
+    compact === "સામાજિક વિજ્ઞાન" ||
+    compact === "સામાજીક વિજ્ઞાન" ||
+    lower === "social science" ||
+    lower === "ss"
+  ) {
+    return "સામાજિક વિજ્ઞાન";
+  }
+  if (
+    compact === "વિજ્ઞાન" ||
+    compact === "વિજ્ઞાન અને ટેક્નોલોજી" ||
+    lower === "science" ||
+    lower === "science and technology" ||
+    lower === "sci"
+  ) {
+    return "વિજ્ઞાન અને ટેક્નોલોજી";
+  }
+  if (compact.includes("ચિત્રકલા")) {
+    return compact.replace(/ચિત્રકલા/g, "ચિત્રકામ");
+  }
+  if (lower === "drawing" || lower === "art" || lower === "chitra" || lower === "chitrakam") {
+    return "ચિત્રકામ";
+  }
+  return subjectLabel(name);
+}
+
+type CardSubject = ResultCardData["subjects"][number];
+
+/** Ek hi canonical subject ki duplicate rows ko ek row me merge (marks wali row jeetegi) */
+function mergeCanonicalSubjects(subjects: CardSubject[]): CardSubject[] {
+  const byLabel = new Map<string, CardSubject>();
+  const order: string[] = [];
+  for (const sub of subjects) {
+    const label = canonicalSubjectLabel(sub.name);
+    const existing = byLabel.get(label);
+    if (!existing) {
+      byLabel.set(label, { ...sub, name: label });
+      order.push(label);
+      continue;
+    }
+    const hasMarks = (s: CardSubject) =>
+      s.finalMarks != null || s.marksObtained != null || s.isAbsent;
+    const winner = hasMarks(sub) && !hasMarks(existing) ? sub : existing;
+    const loser = winner === sub ? existing : sub;
+    byLabel.set(label, {
+      ...loser,
+      ...winner,
+      name: label,
+      maxMarks: Math.max(Number(winner.maxMarks || 0), Number(loser.maxMarks || 0)),
+    });
+  }
+  return order.map((label) => byLabel.get(label)!);
+}
+
 function SongadhSecondaryCard({
   data,
   compact = true,
@@ -47,7 +110,10 @@ function SongadhSecondaryCard({
   const isPromoted = resultText.includes("ઉપર ચઢાવવામાં");
   const isFail = resultText.includes("નાપાસ");
 
-  const totalMaxMarks = data.subjects.reduce(
+  // વિજ્ઞાન / વિજ્ઞાન અને ટેક્નોલોજી jaise duplicate subjects ek hi row me
+  const subjects = mergeCanonicalSubjects(data.subjects);
+
+  const totalMaxMarks = subjects.reduce(
     (total, subject) => total + Number(subject.maxMarks || 0),
     0,
   );
@@ -55,16 +121,16 @@ function SongadhSecondaryCard({
   const passNo = rc?.passNumber?.trim() || "";
   const hasAnyMarks =
     data.totals != null ||
-    data.subjects.some(
+    subjects.some(
       (s) => s.marksObtained != null || s.finalMarks != null || s.isAbsent,
     );
 
   // Official printed sheet has 10 subject rows + 1 blank row = 11 rows before કુલ માર્ક
-  const targetRowCount = Math.max(11, data.subjects.length);
+  const targetRowCount = Math.max(11, subjects.length);
   const subjectRows: Array<ResultCardData["subjects"][number] | null> = [
-    ...data.subjects,
+    ...subjects,
     ...Array.from(
-      { length: Math.max(0, targetRowCount - data.subjects.length) },
+      { length: Math.max(0, targetRowCount - subjects.length) },
       () => null,
     ),
   ];
@@ -123,9 +189,8 @@ function SongadhSecondaryCard({
           </span>
           <span className="ss-ann-field ss-ann-field-grow">
             <span className="ss-ann-lbl">રજી. નંબર :</span>
-            <span className="ss-ann-dot ss-ann-dot-grow">
-              {st.childUid ? <strong>{toGuDigits(st.childUid)}</strong> : "\u00A0"}
-            </span>
+            {/* રજી. નંબર hamesha blank — haathe lakhva mate */}
+            <span className="ss-ann-dot ss-ann-dot-grow">{"\u00A0"}</span>
           </span>
         </div>
       </div>
@@ -175,7 +240,7 @@ function SongadhSecondaryCard({
           {subjectRows.map((sub, i) => (
             <tr className="ss-ann-row" key={i}>
               <td className="ss-ann-sub">
-                {sub ? subjectLabel(sub.name) : ""}
+                {sub ? canonicalSubjectLabel(sub.name) : ""}
               </td>
               <td>{sub && sub.maxMarks > 0 ? toGuDigits(sub.maxMarks) : ""}</td>
               <td className="ss-ann-val">

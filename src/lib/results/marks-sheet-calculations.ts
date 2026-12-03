@@ -622,11 +622,8 @@ export function assignSheetRanks<
   const rankById = new Map<string, number>();
   let rank = 1;
   for (let i = 0; i < sorted.length; i++) {
-    if (
-      i > 0 &&
-      (sorted[i].percentage !== sorted[i - 1].percentage ||
-        sorted[i].finalTotal !== sorted[i - 1].finalTotal)
-    ) {
+    // Same total = same rank; next rank skips (14, 14 → next 16)
+    if (i > 0 && sorted[i].finalTotal !== sorted[i - 1].finalTotal) {
       rank = i + 1;
     }
     rankById.set(sorted[i].id, rank);

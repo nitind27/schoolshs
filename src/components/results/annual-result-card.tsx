@@ -170,7 +170,8 @@ function ResultFront({ data }: { data: ResultCardData }) {
             જી.આર.નં. : <Dot w={100} val={toGuDigits(st.grNumber)} />
           </span>
           <span>
-            રજી. નંબર : <Dot w={140} val={toGuDigits(st.childUid)} />
+            {/* રજી. નંબર hamesha blank — haathe lakhva mate */}
+            રજી. નંબર : <Dot w={140} val="" />
           </span>
         </div>
       </div>

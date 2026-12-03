@@ -28,44 +28,13 @@ import {
   type ExamTermDef,
 } from "@/lib/results/exam-terms";
 import type { Student } from "@/generated/prisma/client";
-import {
-  compareRollNumbers,
-  countMarkedDays,
-  countMonthPresent,
-  parseDaysJson,
-} from "@/lib/attendance";
+import { compareRollNumbers } from "@/lib/attendance";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
 import {
   assignSectionSeatNumbers,
   isEarlierDivision,
   sectionCode,
 } from "@/lib/exam-seat-series";
-
-function parseAcademicYearBounds(academicYear: string): {
-  startYear: number;
-  endYear: number;
-} | null {
-  const m = String(academicYear || "")
-    .trim()
-    .match(/^(\d{4})\s*[-–/]\s*(\d{2,4})$/);
-  if (m) {
-    const startYear = Number(m[1]);
-    const endRaw = m[2]!;
-    const endYear =
-      endRaw.length === 2
-        ? Number(`${m[1]!.slice(0, 2)}${endRaw}`)
-        : Number(endRaw);
-    if (Number.isFinite(startYear) && Number.isFinite(endYear)) {
-      return { startYear, endYear };
-    }
-  }
-  const single = String(academicYear || "").trim().match(/^(\d{4})$/);
-  if (single) {
-    const y = Number(single[1]);
-    return { startYear: y, endYear: y };
-  }
-  return null;
-}
 
 async function loadStudentsForExam(
   schoolId: string,
@@ -678,46 +647,10 @@ export async function buildExamPrintPayload(opts: {
     }
   }
 
-  const needAttendanceIds = studentIds.filter((id) => {
-    const rc = rcByStudent.get(id);
-    return rc?.attendanceTotal == null || rc?.attendancePresent == null;
-  });
-  const attendanceFallbackByStudent = new Map<
-    string,
-    { total: number; present: number }
-  >();
-  const yearBounds = parseAcademicYearBounds(exam.academicYear);
-  if (needAttendanceIds.length && yearBounds) {
-    const monthRows = await prisma.studentAttendanceMonth.findMany({
-      where: {
-        schoolId,
-        studentId: { in: needAttendanceIds },
-        ...(yearBounds.startYear === yearBounds.endYear
-          ? { year: yearBounds.startYear }
-          : {
-              OR: [
-                { year: yearBounds.startYear, month: { gte: 6 } },
-                { year: yearBounds.endYear, month: { lte: 5 } },
-              ],
-            }),
-      },
-      select: { studentId: true, daysJson: true },
-    });
-    const totalsMap = new Map<string, { total: number; present: number }>();
-    for (const row of monthRows) {
-      const days = parseDaysJson(row.daysJson);
-      const marked = countMarkedDays(days);
-      if (marked <= 0) continue;
-      const present = countMonthPresent(days);
-      const cur = totalsMap.get(row.studentId) || { total: 0, present: 0 };
-      cur.total += marked;
-      cur.present += present;
-      totalsMap.set(row.studentId, cur);
-    }
-    for (const [sid, val] of totalsMap) {
-      if (val.total > 0) attendanceFallbackByStudent.set(sid, val);
-    }
-  }
+  // NOTE: Card par hajri (વર્ષ દરમ્યાન ... દિવસ હાજર) SIRF pariksha-mujab
+  // hajri (/results/attendance → termMeta.termAttendance + ReportCard sync)
+  // se aayegi. Monthly attendance (StudentAttendanceMonth) ka fallback
+  // yahan band hai — wahan na bhari hoy to card par blank dikhega.
 
   const missingUid = students.filter((s) => !String(s.childUid || "").trim());
   const grUidByStudent = new Map<string, string>();
@@ -869,6 +802,75 @@ export async function buildExamPrintPayload(opts: {
         };
       });
 
+      // School 24261004405 (Std 9–10): વિજ્ઞાન ane વિજ્ઞાન અને ટેક્નોલોજી ek
+      // j subject chhe — exam ma bane naam na rows repeat thay chhe, etle
+      // canonical naam par merge (marks wali row jeetse). ચિત્રકલા → ચિત્રકામ.
+      // (સામાજિક વિજ્ઞાન alag subject chhe — ene merge na karo.)
+      if (
+        (schoolRow?.code || schoolRow?.udiseCode || "") === "24261004405" &&
+        (examStd === "9" || examStd === "10")
+      ) {
+        const canonicalName = (name: string): string => {
+          const compact = name.trim().replace(/\s+/g, " ");
+          const lower = compact.toLowerCase();
+          if (
+            compact === "સામાજિક વિજ્ઞાન" ||
+            compact === "સામાજીક વિજ્ઞાન" ||
+            lower === "social science" ||
+            lower === "ss"
+          ) {
+            return "સામાજિક વિજ્ઞાન";
+          }
+          if (
+            compact === "વિજ્ઞાન" ||
+            compact === "વિજ્ઞાન અને ટેક્નોલોજી" ||
+            lower === "science" ||
+            lower === "science and technology" ||
+            lower === "sci"
+          ) {
+            return "વિજ્ઞાન અને ટેક્નોલોજી";
+          }
+          if (compact.includes("ચિત્રકલા")) {
+            return compact.replace(/ચિત્રકલા/g, "ચિત્રકામ");
+          }
+          return compact;
+        };
+        const byLabel = new Map<string, (typeof subjectRows)[number]>();
+        const order: string[] = [];
+        for (const row of subjectRows) {
+          const label = canonicalName(row.name);
+          const existing = byLabel.get(label);
+          if (!existing) {
+            byLabel.set(label, { ...row, name: label });
+            order.push(label);
+            continue;
+          }
+          const rowHasMarks =
+            row.finalMarks != null || row.marksObtained != null || row.isAbsent;
+          const existingHasMarks =
+            existing.finalMarks != null ||
+            existing.marksObtained != null ||
+            existing.isAbsent;
+          const winner = rowHasMarks && !existingHasMarks ? row : existing;
+          const loser = winner === row ? existing : row;
+          byLabel.set(label, {
+            ...loser,
+            ...winner,
+            name: label,
+            subjectId: winner.subjectId,
+            maxMarks: Math.max(
+              Number(winner.maxMarks || 0),
+              Number(loser.maxMarks || 0),
+            ),
+          });
+        }
+        subjectRows.splice(
+          0,
+          subjectRows.length,
+          ...order.map((label) => byLabel.get(label)!),
+        );
+      }
+
       const numericForTotals = subjectRows
         .filter((row) => row.marksObtained != null || row.finalMarks != null || row.isAbsent)
         .map((row) => ({
@@ -913,10 +915,9 @@ export async function buildExamPrintPayload(opts: {
             )
           : null;
 
-      const attFallback = attendanceFallbackByStudent.get(student.id);
       const termAttendance = resolveTermAttendanceForStudent(termMeta, student.id, {
-        present: rc?.attendancePresent ?? attFallback?.present ?? null,
-        total: rc?.attendanceTotal ?? attFallback?.total ?? null,
+        present: rc?.attendancePresent ?? null,
+        total: rc?.attendanceTotal ?? null,
       });
       const activeScopeAttendance =
         normalizedSem === "sem1"
@@ -930,9 +931,9 @@ export async function buildExamPrintPayload(opts: {
       const resolvedPassNumber =
         examSeatNumber || rc?.passNumber?.trim() || fallbackPassByStudent.get(student.id) || null;
       const resolvedAttendanceTotal =
-        activeScopeAttendance.total ?? rc?.attendanceTotal ?? attFallback?.total ?? null;
+        activeScopeAttendance.total ?? rc?.attendanceTotal ?? null;
       const resolvedAttendancePresent =
-        activeScopeAttendance.present ?? rc?.attendancePresent ?? attFallback?.present ?? null;
+        activeScopeAttendance.present ?? rc?.attendancePresent ?? null;
       const resolvedResult = rc?.result?.trim() || computedResult || null;
 
       const verifyToken = await createResultVerifyToken({

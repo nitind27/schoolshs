@@ -73,14 +73,17 @@ export function computeResultStatus(
 export function assignRanks<T extends { studentId: string; percentage: number; totalFinal: number }>(
   rows: T[],
 ): (T & { rank: number })[] {
+  // Tie rule (sab schools/classes me same): jiska TOTAL same, uska rank same;
+  // uske baad wala rank skip hoga — 2 students rank 14 par to next 16,
+  // 3 students 14 par to next 17 (competition ranking).
   const sorted = [...rows].sort((a, b) => {
-    if (b.percentage !== a.percentage) return b.percentage - a.percentage;
-    return b.totalFinal - a.totalFinal;
+    if (b.totalFinal !== a.totalFinal) return b.totalFinal - a.totalFinal;
+    return b.percentage - a.percentage;
   });
   const ranked: (T & { rank: number })[] = [];
   let rank = 1;
   for (let i = 0; i < sorted.length; i++) {
-    if (i > 0 && sorted[i].percentage !== sorted[i - 1].percentage) rank = i + 1;
+    if (i > 0 && sorted[i].totalFinal !== sorted[i - 1].totalFinal) rank = i + 1;
     ranked.push({ ...sorted[i], rank });
   }
   return ranked;
