@@ -119,6 +119,8 @@ export default function TermMarksPage() {
     "all" | "pending" | "complete" | "absent" | "fail"
   >("all");
   const displayCountRef = useRef(0);
+  /** Kay subject column ma marks nakhay chhe — header/cells highlight mate */
+  const [activeCol, setActiveCol] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -993,14 +995,16 @@ export default function TermMarksPage() {
               )}
             </CardHeader>
             <CardContent className="p-0">
-              <div className="overflow-x-auto">
+              {/* Scroll area: niche scroll karo to pan subject header upar
+                  sticky rahe (kay subject ma marks nakhiye chhiye e khabar pade) */}
+              <div className="overflow-auto max-h-[72vh]">
                 <table className="w-full text-sm border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b">
-                      <th className="p-2 text-left sticky left-0 bg-slate-50 z-10 min-w-[48px]">#</th>
-                      <th className="p-2 text-left sticky left-12 bg-slate-50 z-10 min-w-[56px]">{t("results.roll")}</th>
-                      <th className="p-2 text-left sticky left-[104px] bg-slate-50 z-10 min-w-[140px]">{t("results.student")}</th>
-                      {numericSubjects.map((s) => {
+                      <th className="p-2 text-left sticky left-0 top-0 bg-slate-50 z-30 min-w-[48px] shadow-[0_2px_6px_rgba(15,41,74,0.08)]">#</th>
+                      <th className="p-2 text-left sticky left-12 top-0 bg-slate-50 z-30 min-w-[56px] shadow-[0_2px_6px_rgba(15,41,74,0.08)]">{t("results.roll")}</th>
+                      <th className="p-2 text-left sticky left-[104px] top-0 bg-slate-50 z-30 min-w-[140px] shadow-[0_2px_6px_rgba(15,41,74,0.08)]">{t("results.student")}</th>
+                      {numericSubjects.map((s, subIdx) => {
                         const subMax = s.paperMax ?? paperOutOf;
                         const filled = subjectFill.get(s.subjectCode) ?? 0;
                         const totalSt = rows.length;
@@ -1009,7 +1013,7 @@ export default function TermMarksPage() {
                             ? Math.round((filled / totalSt) * 100)
                             : 0;
                         return (
-                        <th key={s.subjectCode} className="p-2 text-center min-w-[96px] text-xs font-medium text-slate-600">
+                        <th key={s.subjectCode} className={cn("p-2 text-center sticky top-0 z-20 shadow-[0_2px_6px_rgba(15,41,74,0.08)] min-w-[96px] text-xs font-medium text-slate-600 transition-colors", activeCol === subIdx ? "bg-blue-200/80" : "bg-slate-50")}>
                           <div className="font-semibold text-slate-700">{s.subjectName}</div>
                           {entryAsTotal ? (
                             <div className="text-[10px] font-normal text-emerald-600">
@@ -1050,7 +1054,7 @@ export default function TermMarksPage() {
                         </th>
                         );
                       })}
-                      <th className="p-2 text-center min-w-[92px] text-xs font-semibold text-[#0f294a] bg-slate-100/80">
+                      <th className="p-2 text-center sticky top-0 z-20 min-w-[92px] text-xs font-semibold text-[#0f294a] bg-slate-100 shadow-[0_2px_6px_rgba(15,41,74,0.08)]">
                         <div>કુલ ગુણ</div>
                         <div className="text-[10px] font-normal text-slate-500">Total &amp; %</div>
                       </th>
@@ -1131,7 +1135,7 @@ export default function TermMarksPage() {
                               ? null
                               : Number(paperRaw || 0) + Number(internalRaw || 0);
                           return (
-                          <td key={sub.subjectCode} className={cn("p-1 text-center align-top", sub.isAbsent && "bg-amber-50")}>
+                          <td key={sub.subjectCode} className={cn("p-1 text-center align-top", sub.isAbsent ? "bg-amber-50" : colIdx === activeCol && "bg-blue-50/80")}>
                             <div className="flex flex-col gap-1 items-center">
                               {marksView !== "total" ? (
                                 <div className="flex min-h-8 flex-col items-center justify-center gap-1 py-0.5">
@@ -1180,7 +1184,10 @@ export default function TermMarksPage() {
                                 value={sub.termValue ?? ""}
                                 onChange={(e) => updateCell(idx, sub.subjectCode, "termValue", e.target.value)}
                                 onBlur={(e) => updateCell(idx, sub.subjectCode, "termValue", e.target.value)}
-                                onFocus={(e) => e.currentTarget.select()}
+                                onFocus={(e) => {
+                                  setActiveCol(colIdx);
+                                  e.currentTarget.select();
+                                }}
                                 onKeyDown={(e) => handleMarksKeyDown(e, i, colIdx, "paper", idx)}
                                 className={cn(
                                   "w-16 h-8 text-center text-sm rounded-md disabled:bg-slate-50",
@@ -1206,7 +1213,10 @@ export default function TermMarksPage() {
                                   value={sub.internalValue ?? ""}
                                   onChange={(e) => updateCell(idx, sub.subjectCode, "internalValue", e.target.value)}
                                   onBlur={(e) => updateCell(idx, sub.subjectCode, "internalValue", e.target.value)}
-                                  onFocus={(e) => e.currentTarget.select()}
+                                  onFocus={(e) => {
+                                  setActiveCol(colIdx);
+                                  e.currentTarget.select();
+                                }}
                                   onKeyDown={(e) => handleMarksKeyDown(e, i, colIdx, "internal", idx)}
                                   className={cn(
                                     "w-16 h-7 text-center text-xs rounded-md disabled:bg-slate-50",
