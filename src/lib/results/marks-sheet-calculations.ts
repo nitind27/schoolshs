@@ -561,6 +561,26 @@ export function buildSubjectInput(
     internalScores.final = term.internal;
   }
 
+  // Legacy computer term kadhi nakhyo hoy pan juuna computer marks
+  // computer_* key ma padya hoy — gun-patrak ma e pehla term (mid1) tarike
+  // dekhayva joie, gayab na thay. (Display only)
+  const absent: Record<string, boolean> = { ...(term.absent || {}) };
+  if (isComputerCodeOrName(subject.code, subject.name) && scores.mid1 == null && term.first == null) {
+    const orphanKey = Object.keys(scores).find(
+      (k) =>
+        k.toLowerCase().includes("computer") &&
+        typeof scores[k] === "number" &&
+        !Number.isNaN(scores[k] as number),
+    );
+    if (orphanKey) {
+      scores.mid1 = scores[orphanKey];
+      if (internalScores[orphanKey] != null && internalScores.mid1 == null) {
+        internalScores.mid1 = internalScores[orphanKey];
+      }
+      if (term.absent?.[orphanKey]) absent.mid1 = true;
+    }
+  }
+
   return {
     subject,
     first: term.first ?? scores.mid1 ?? null,
@@ -574,7 +594,7 @@ export function buildSubjectInput(
     special: term.special ?? null,
     grace,
     letterGrade: term.letterGrade ?? null,
-    absent: term.absent || {},
+    absent,
   };
 }
 

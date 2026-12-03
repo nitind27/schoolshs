@@ -12,6 +12,7 @@ import {
   combineStoredTermMarks,
   computerTerms,
   finalTerm,
+  hasAnyComputerMarks,
   hasComputerExams,
   isComputerSubject,
   isComputerTerm,
@@ -135,6 +136,33 @@ function splitSemesterMarks(
 ) {
   const useComputer =
     isComputerSubject(subjectCode, subjectName) && hasComputerExams(meta);
+  // Legacy computer term meta mathi kadhi nakhyo hoy (template apply pachhi)
+  // pan juuna scores remarks ma computer_* key ma padya hoy — e marks
+  // result ma dekhayva joie (display only, DB unchanged). Sem1 tarike batao.
+  if (isComputerSubject(subjectCode, subjectName) && !hasComputerExams(meta)) {
+    const scores = term.scores || {};
+    const orphanKey = Object.keys(scores).find(
+      (k) =>
+        k.toLowerCase().includes("computer") &&
+        typeof scores[k] === "number" &&
+        !Number.isNaN(scores[k] as number),
+    );
+    if (orphanKey) {
+      const paper = scores[orphanKey] ?? null;
+      const internal = term.internalScores?.[orphanKey] ?? null;
+      const absent = Boolean(term.absent?.[orphanKey]);
+      return {
+        theory1: absent ? null : paper,
+        internal1: absent ? null : internal,
+        theory2: null,
+        internal2: null,
+        first: absent ? null : combineStoredTermMarks(paper, internal),
+        second: null,
+        absent1: absent,
+        absent2: false,
+      };
+    }
+  }
   // Semester order by key (mid1=પ્રથમ, mid2=દ્વિતીય) — stored order may be reversed,
   // which previously leaked પ્રથમ marks into the દ્વિતીય column.
   const comps = useComputer
@@ -531,6 +559,39 @@ export async function buildExamPrintPayload(opts: {
     activeCompsSum,
   };
 
+  // Computer subject card ma tyare j ave jyare computer pariksha/marks hoy.
+  // Legacy computer term meta mathi gayab hoy pan app thi nakhela computer
+  // marks remarks ma hoy (computer_* ke mid keys) — to pan subject result ma
+  // dekhayvu joie, gayab na thay. (Pehla: meta ma computer exam na hoy to
+  // subject j drop thatu hatu — app na marks result ma avta j nahota.)
+  const compSubjectIds = new Set(
+    exam.subjects
+      .filter((s) => isComputerSubject(s.code, s.name))
+      .map((s) => s.id),
+  );
+  let computerSubjectHasData = hasAnyComputerMarks(termMeta);
+  if (!computerSubjectHasData && compSubjectIds.size > 0) {
+    for (const r of results) {
+      if (!compSubjectIds.has(r.subjectId)) continue;
+      if (r.marksObtained != null && Number(r.marksObtained) > 0) {
+        computerSubjectHasData = true;
+        break;
+      }
+      const td = parseTermRemarks(r.remarks);
+      const scores = td.scores || {};
+      if (
+        td.first != null ||
+        td.second != null ||
+        Object.values(scores).some(
+          (v) => typeof v === "number" && !Number.isNaN(v),
+        )
+      ) {
+        computerSubjectHasData = true;
+        break;
+      }
+    }
+  }
+
   const studentIds = students.map((s) => s.id);
   const rcByStudent = new Map(reportCards.map((r) => [r.studentId, r]));
 
@@ -688,7 +749,7 @@ export async function buildExamPrintPayload(opts: {
       const studentResults = results.filter((r) => r.studentId === student.id);
       const rc = reportCards.find((r) => r.studentId === student.id);
       const printSubjects = exam.subjects.filter(
-        (sub) => !isComputerSubject(sub.code, sub.name) || hasComputerExams(termMeta),
+        (sub) => !isComputerSubject(sub.code, sub.name) || computerSubjectHasData,
       );
 
       const subjectRows = printSubjects.map((sub) => {

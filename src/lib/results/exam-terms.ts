@@ -1659,13 +1659,47 @@ export function buildStudentTermRows(
           )
         : null;
       const termData = parseTermRemarks(result?.remarks);
-      const isAbsent = readTermAbsent(term, termData);
-      const termValue = isAbsent
+      let isAbsent = readTermAbsent(term, termData);
+      let termValue = isAbsent
         ? null
         : readTermScore(term, termData, result?.marksObtained ?? null);
-      const internalValue = isAbsent
+      let internalValue = isAbsent
         ? null
         : readTermInternalScore(term, termData);
+
+      // Legacy computer term meta mathi kadhi nakhyo hoy pan juuna computer
+      // marks remarks ma computer_* key ma padya hoy — e marks pehli general
+      // pariksha (mid1) ma dekhayva joie, result mathi gayab na thay.
+      // (Display/read only — DB ma kai badlatu nathi.)
+      if (
+        def.type === "numeric" &&
+        isComputerSubject(def.code, def.name) &&
+        !isComputerTerm(term) &&
+        term.role === "component" &&
+        !hasComputerExams(meta) &&
+        orderedComponentTerms(meta).filter((t) => !isComputerTerm(t))[0]?.key ===
+          term.key &&
+        readTermScore(term, termData, null) == null &&
+        readTermInternalScore(term, termData) == null
+      ) {
+        const scores = termData.scores || {};
+        const orphanKey = Object.keys(scores).find(
+          (k) =>
+            k.toLowerCase().includes("computer") &&
+            typeof scores[k] === "number" &&
+            !Number.isNaN(scores[k] as number),
+        );
+        if (orphanKey) {
+          if (termData.absent?.[orphanKey]) {
+            isAbsent = true;
+            termValue = null;
+            internalValue = null;
+          } else {
+            termValue = scores[orphanKey] ?? null;
+            internalValue = termData.internalScores?.[orphanKey] ?? null;
+          }
+        }
+      }
 
       const display = resolveMarksDisplay(term);
       const internalMax = resolveTermInternalMax(term);
