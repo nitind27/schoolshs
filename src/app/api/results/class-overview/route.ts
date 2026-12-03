@@ -2,7 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireSchoolAuth, AuthError } from "@/lib/auth";
 import { ensureClassExam, getClassMarksSheetConfig, syncExamSubjects } from "@/lib/class-subjects";
-import { computeStudentTotals } from "@/lib/results/calculations";
+import { computeResultStatus, computeStudentTotals } from "@/lib/results/calculations";
+import { loadSchoolExamRules } from "@/lib/results/exam-stats";
+import {
+  combineStoredTermMarks,
+  orderedComponentTerms,
+  parseExamTermMeta,
+  parseTermRemarks,
+  readTermInternalScore,
+  readTermScore,
+} from "@/lib/results/exam-terms";
 import { getTeacherScope, assertTeacherMarksAccess } from "@/lib/teacher-scope";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { compareRollNumbers } from "@/lib/attendance";
@@ -49,8 +58,148 @@ export async function GET(request: NextRequest) {
 
       const exams = await prisma.exam.findMany({
         where: { schoolId: session.schoolId, academicYear, examType: "Annual" },
-        select: { id: true, standard: true, section: true, isPublished: true },
+        select: { id: true, standard: true, section: true, isPublished: true, termMeta: true },
       });
+      const termMetaByExam = new Map(
+        exams.map((e) => [e.id, parseExamTermMeta(e.termMeta)]),
+      );
+
+      // Per-class result stats for hub cards: total / boys / girls / pass /
+      // fail / pending — pass-fail marks thi j compute thay chhe (DB ma
+      // saved ReportCard.result par aadhar nahi, e juNo/galat hoi shake).
+      const classIds = classes.map((c) => c.id);
+      const examIds = exams.map((e) => e.id);
+      const [classStudents, examResults, examRules] = await Promise.all([
+        classIds.length
+          ? prisma.student.findMany({
+              where: { schoolId: session.schoolId, classId: { in: classIds }, status: { not: "archived" } },
+              select: { id: true, classId: true, gender: true },
+            })
+          : Promise.resolve([] as { id: string; classId: string | null; gender: string | null }[]),
+        examIds.length
+          ? prisma.examResult.findMany({
+              where: { examId: { in: examIds } },
+              select: {
+                examId: true,
+                studentId: true,
+                marksObtained: true,
+                achievementMarks: true,
+                graceMarks: true,
+                isAbsent: true,
+                remarks: true,
+                subject: { select: { maxMarks: true } },
+              },
+            })
+          : Promise.resolve([] as {
+              examId: string;
+              studentId: string;
+              marksObtained: number;
+              achievementMarks: number;
+              graceMarks: number;
+              isAbsent: boolean;
+              remarks: string | null;
+              subject: { maxMarks: number };
+            }[]),
+        loadSchoolExamRules(session.schoolId),
+      ]);
+
+      const studentsByClass = new Map<string, typeof classStudents>();
+      for (const s of classStudents) {
+        if (!s.classId) continue;
+        const list = studentsByClass.get(s.classId) || [];
+        list.push(s);
+        studentsByClass.set(s.classId, list);
+      }
+      const genderByStudent = new Map(classStudents.map((s) => [s.id, s.gender]));
+      const resultsByExamStudent = new Map<string, typeof examResults>();
+      for (const r of examResults) {
+        const key = `${r.examId}:${r.studentId}`;
+        const list = resultsByExamStudent.get(key) || [];
+        list.push(r);
+        resultsByExamStudent.set(key, list);
+      }
+
+      const statsForClass = (cls: (typeof classes)[number], examId: string | null) => {
+        const studs = studentsByClass.get(cls.id) || [];
+        const total = studs.length;
+        const boys = studs.filter((s) => s.gender === "Male").length;
+        const girls = studs.filter((s) => s.gender === "Female").length;
+        let pass = 0;
+        let fail = 0;
+        let boysPass = 0;
+        let girlsPass = 0;
+        if (examId) {
+          const meta = termMetaByExam.get(examId);
+          const compTerms = meta ? orderedComponentTerms(meta) : [];
+          for (const s of studs) {
+            const rows = resultsByExamStudent.get(`${examId}:${s.id}`) || [];
+            const inputs = rows.map((r) => {
+              // Term-wise marks remarks JSON ma hoy chhe (scores.mid1 wagere) —
+              // builder ni jem paper+internal bhega kari ne subject obtained kadho.
+              let obtained = Number(r.marksObtained || 0);
+              let max = Number(r.subject.maxMarks || 0);
+              if (compTerms.length && obtained <= 0) {
+                const td = parseTermRemarks(r.remarks);
+                let termObtained = 0;
+                let termMax = 0;
+                for (const term of compTerms) {
+                  const comb = combineStoredTermMarks(
+                    readTermScore(term, td, null),
+                    readTermInternalScore(term, td),
+                  );
+                  if (comb == null) continue;
+                  termObtained += comb;
+                  termMax +=
+                    Number(term.totalMax || 0) > 0
+                      ? Number(term.totalMax)
+                      : Number(term.maxMarks || 0) + Number(term.internalMax || 0);
+                }
+                if (termMax > 0) {
+                  obtained = termObtained;
+                  max = termMax;
+                }
+              }
+              return {
+                marksObtained: obtained,
+                achievementMarks: r.achievementMarks,
+                graceMarks: r.graceMarks,
+                maxMarks: max,
+                isAbsent: r.isAbsent,
+              };
+            });
+            const hasAny = inputs.some(
+              (i) => i.isAbsent || (i.marksObtained || 0) > 0 || (i.graceMarks || 0) > 0 || (i.achievementMarks || 0) > 0,
+            );
+            if (!hasAny) continue;
+            const totals = computeStudentTotals(inputs, examRules);
+            const status = computeResultStatus(
+              totals.percentage,
+              totals.totalGrace,
+              examRules,
+              inputs,
+            );
+            if (status === "નાપાસ થાય છે") {
+              fail += 1;
+            } else {
+              pass += 1;
+              if (genderByStudent.get(s.id) === "Male") boysPass += 1;
+              else if (genderByStudent.get(s.id) === "Female") girlsPass += 1;
+            }
+          }
+        }
+        const decided = pass + fail;
+        return {
+          total,
+          boys,
+          girls,
+          pass,
+          fail,
+          pending: total - decided,
+          boysPass,
+          girlsPass,
+          passPercent: decided > 0 ? Math.round((pass / decided) * 1000) / 10 : 0,
+        };
+      };
 
       const scopeById = new Map(teacherScope?.classes.map((c) => [c.id, c]) ?? []);
       const overview = classes.map((cls) => {
@@ -71,6 +220,7 @@ export async function GET(request: NextRequest) {
           canEnterMarks: scoped?.canEnterMarks ?? session.role !== "teacher",
           subjects: scoped?.subjects ?? [],
           subjectCodes: scoped?.subjectCodes ?? [],
+          stats: statsForClass(cls, exam?.id ?? null),
         };
       });
 
