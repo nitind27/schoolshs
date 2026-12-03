@@ -33,8 +33,12 @@ import { useT } from "@/i18n/locale-provider";
 import { studentFullNameGu } from "@/lib/student-names";
 import { useSchoolFeatures } from "@/components/school/use-school-features";
 import {
+  buildPragatiSubjectRows,
+  combineTheoryInternal,
   isPragatiResultStandard,
+  pragatiResultLabel,
   shouldUsePragatiPatrakResult,
+  sumPragatiColumn,
   type PragatiExamTermScope,
 } from "@/lib/results/pragati-patrak";
 import { CERTIFICATE_PACK_BRANDS } from "@/lib/certificates/school-brand";
@@ -44,6 +48,7 @@ import { SONGADH_HS_SCHOOL_CODE } from "@/lib/results/exam-terms";
 
 type PrintCard = ResultCardData & {
   hasMarks?: boolean;
+  resultStatus?: "pass" | "fail" | "pending" | null;
   subjects: PragatiPatrakCardData["subjects"];
 };
 
@@ -84,9 +89,15 @@ function cardFilterInfo(card: PrintCard): CardFilterInfo {
   };
   const rc = card.reportCard;
   let status: ResultStatus = "pending";
-  if (card.hasMarks) {
-    // Subject-wise pass/fail pehla — builder no rank pan aaj rite pass nakki
-    // kare chhe (saved result text junu/galat hoi shake, etle ena par aadhar nahi)
+  if (
+    card.resultStatus === "pass" ||
+    card.resultStatus === "fail" ||
+    card.resultStatus === "pending"
+  ) {
+    // Backend (builder) no authoritative status — filter mate aaj final chhe
+    status = card.resultStatus;
+  } else if (card.hasMarks) {
+    // Junna payload mate fallback: subject-wise pass/fail
     let evaluated = false;
     let failed = false;
     for (const s of card.subjects || []) {
@@ -250,6 +261,7 @@ function PrintInner() {
         subjects: c.subjects,
         totals: c.totals,
         hasMarks: c.hasMarks,
+        resultStatus: c.resultStatus ?? null,
       }));
       setTermPrintData(null);
       setCards(mapped);
@@ -394,12 +406,84 @@ function PrintInner() {
 
   const cardInfoById = useMemo(() => {
     const map = new Map<string, CardFilterInfo>();
+    // Pragati card je satra (sem1/sem2/all) batave chhe, filter no pass/fail
+    // pan e j scope no hovo joie — nahi to Pass filter ma sem-fail dekhay.
+    const hasSem1 = printCards.some((c) =>
+      c.subjects.some((s) => {
+        const sub = s as PragatiPatrakCardData["subjects"][number];
+        return Boolean(sub.first != null || sub.theory1 != null || sub.internal1 != null || sub.absent1);
+      }),
+    );
+    const hasSem2 = printCards.some((c) =>
+      c.subjects.some((s) => {
+        const sub = s as PragatiPatrakCardData["subjects"][number];
+        return Boolean(sub.second != null || sub.theory2 != null || sub.internal2 != null || sub.absent2);
+      }),
+    );
+    const pragatiSemForFilter: PragatiExamTermScope =
+      selectedSem ||
+      (effectiveSchoolCode === "24261004404"
+        ? "sem1"
+        : hasSem2
+          ? "all"
+          : hasSem1
+            ? "sem1"
+            : "all");
+
     for (const c of printCards) {
       const id = (c.student as { id?: string }).id || "";
-      if (id) map.set(id, cardFilterInfo(c));
+      if (!id) continue;
+      const base = cardFilterInfo(c);
+      if (!usePragatiPatrak) {
+        map.set(id, base);
+        continue;
+      }
+      const inputs = c.subjects.map((s) => {
+        const ex = s as PragatiPatrakCardData["subjects"][number];
+        const first =
+          combineTheoryInternal(ex.theory1, ex.internal1) ?? ex.first ?? null;
+        const second =
+          combineTheoryInternal(ex.theory2, ex.internal2) ?? ex.second ?? null;
+        return {
+          name: s.name,
+          maxMarks: s.maxMarks,
+          first,
+          second,
+          absent1: Boolean(ex.absent1),
+          absent2: Boolean(ex.absent2),
+          obtained: s.finalMarks ?? s.marksObtained,
+          letterGrade: ex.letterGrade ?? null,
+        };
+      });
+      const rows = buildPragatiSubjectRows(inputs, {
+        schoolCode: effectiveSchoolCode,
+        examTerm: pragatiSemForFilter,
+      });
+      const colKey =
+        pragatiSemForFilter === "sem1"
+          ? "sem1"
+          : pragatiSemForFilter === "sem2"
+            ? "sem2"
+            : "annual";
+      const tot = sumPragatiColumn(rows, colKey);
+      const fallbackSem1 = sumPragatiColumn(rows, "sem1");
+      const activeTot =
+        tot.percentage != null ? tot : pragatiSemForFilter === "all" ? fallbackSem1 : tot;
+      const lbl = pragatiResultLabel(activeTot.percentage);
+      map.set(id, {
+        ...base,
+        status: !c.hasMarks || activeTot.percentage == null
+          ? "pending"
+          : lbl === "પાસ"
+            ? "pass"
+            : "fail",
+        percentage: activeTot.percentage ?? base.percentage,
+        total: activeTot.percentage != null ? activeTot.obtained : base.total,
+      });
     }
     return map;
-  }, [printCards]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printCards, usePragatiPatrak, selectedSem, effectiveSchoolCode]);
 
   const percentBandOk = (pct: number | null): boolean => {
     if (percentBand === "all") return true;
@@ -721,8 +805,8 @@ function PrintInner() {
       </div>
 
       {isAll && totalStudentCount > 1 && (
-        <div className="no-print mb-4 overflow-hidden rounded-xl border border-teal-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-teal-700 px-4 py-2.5 text-white">
+        <div className="no-print sticky top-2 z-30 mb-4 overflow-hidden rounded-xl border border-teal-200 bg-white shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-teal-700 to-emerald-700 px-4 py-2.5 text-white">
             <p className="flex items-center gap-2 text-sm font-bold">
               <SlidersHorizontal className="h-4 w-4" />
               વિદ્યાર્થી ફિલ્ટર • Student Filters
@@ -871,10 +955,88 @@ function PrintInner() {
                   className="ml-auto inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  ફિલ્ટર સાફ કરો
+                  બધા ફિલ્ટર સાફ કરો
                 </button>
               )}
             </div>
+
+            {filtersActive && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-slate-200 pt-2.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  લાગુ ફિલ્ટર:
+                </span>
+                {filterQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterQuery("")}
+                    className="rounded-full bg-teal-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-700"
+                  >
+                    શોધ: “{filterQuery.trim()}” ✕
+                  </button>
+                )}
+                {statusFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("all")}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 ${
+                      statusFilter === "pass"
+                        ? "bg-emerald-600"
+                        : statusFilter === "fail"
+                          ? "bg-rose-600"
+                          : "bg-amber-500"
+                    }`}
+                  >
+                    {statusFilter === "pass" ? "પાસ" : statusFilter === "fail" ? "નાપાસ" : "બાકી"} ✕
+                  </button>
+                )}
+                {topRank !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTopRank(0)}
+                    className="rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
+                  >
+                    Top {topRank} રેન્ક ✕
+                  </button>
+                )}
+                {percentBand !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setPercentBand("all")}
+                    className="rounded-full bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-700"
+                  >
+                    ટકાવારી: {percentBand === "below45" ? "45% થી ઓછી" : `${percentBand}%+`} ✕
+                  </button>
+                )}
+                {genderFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setGenderFilter("all")}
+                    className="rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
+                  >
+                    {genderFilter === "boys" ? "કુમાર" : "કન્યા"} ✕
+                  </button>
+                )}
+                {sortBy !== "roll" && (
+                  <button
+                    type="button"
+                    onClick={() => setSortBy("roll")}
+                    className="rounded-full bg-slate-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-700"
+                  >
+                    ગોઠવણી:{" "}
+                    {sortBy === "rank"
+                      ? "રેન્ક"
+                      : sortBy === "percent"
+                        ? "ટકાવારી"
+                        : sortBy === "total"
+                          ? "કુલ ગુણ"
+                          : sortBy === "name"
+                            ? "નામ"
+                            : "GR"}{" "}
+                    ✕
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -943,9 +943,24 @@ export async function buildExamPrintPayload(opts: {
         termKey: effectiveTermKey || undefined,
       });
 
+      // Authoritative pass/fail for THIS print scope — same computation used
+      // for rank eligibility. UI filters must use this, never guess client-side.
+      const resultStatus: "pass" | "fail" | "pending" = !hasMarks
+        ? "pending"
+        : computedResult
+          ? computedResult === "નાપાસ થાય છે"
+            ? "fail"
+            : "pass"
+          : resolvedResult?.includes("નાપાસ")
+            ? "fail"
+            : resolvedResult?.includes("પાસ")
+              ? "pass"
+              : "pending";
+
       return {
         student: { ...student, id: student.id, examSeatNumber },
         verifyToken,
+        resultStatus,
         reportCard:
           rc ||
           resolvedPassNumber ||
