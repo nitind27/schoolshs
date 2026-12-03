@@ -238,6 +238,58 @@ export type MarksSheetTermData = {
   letterGrade?: string | null;
 };
 
+/**
+ * Juuni truncated remarks (varchar(191) ma kapayeli JSON) mathi jetla marks
+ * salvave thay etla regex/balance thi kadho — JSON akhi invalid hoy to pan
+ * scores vanchai jay, marks result mathi gayab na thay.
+ */
+function salvageTermRemarks(raw: string): MarksSheetTermData {
+  const extractObject = (key: string): Record<string, unknown> => {
+    const marker = `"${key}":`;
+    const start = raw.indexOf(marker);
+    if (start < 0) return {};
+    const open = raw.indexOf("{", start + marker.length);
+    if (open < 0) return {};
+    let depth = 0;
+    for (let i = open; i < raw.length; i++) {
+      if (raw[i] === "{") depth += 1;
+      else if (raw[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            const obj = JSON.parse(raw.slice(open, i + 1));
+            return obj && typeof obj === "object" ? obj : {};
+          } catch {
+            return {};
+          }
+        }
+      }
+    }
+    return {};
+  };
+  const extractNumber = (key: string): number | null => {
+    const m = raw.match(new RegExp(`"${key}":\\s*(-?\\d+(?:\\.\\d+)?)`));
+    return m ? Number(m[1]) : null;
+  };
+  const gradeMatch = raw.match(/"letterGrade":\s*"([^"]*)"/);
+  return {
+    first: extractNumber("first"),
+    second: extractNumber("second"),
+    third: extractNumber("third"),
+    scores: extractObject("scores") as Record<string, number | null>,
+    internalScores: extractObject("internalScores") as Record<
+      string,
+      number | null
+    >,
+    absent: cleanAbsentMap(
+      extractObject("absent") as Record<string, boolean>,
+    ),
+    internal: extractNumber("internal"),
+    special: extractNumber("special"),
+    letterGrade: gradeMatch ? gradeMatch[1] : null,
+  };
+}
+
 export function parseTermRemarks(remarks?: string | null): MarksSheetTermData {
   if (!remarks) return {};
   try {
@@ -257,7 +309,7 @@ export function parseTermRemarks(remarks?: string | null): MarksSheetTermData {
       letterGrade: parsed.letterGrade ?? null,
     };
   } catch {
-    return {};
+    return salvageTermRemarks(remarks);
   }
 }
 

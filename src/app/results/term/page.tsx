@@ -996,9 +996,11 @@ export default function TermMarksPage() {
             </CardHeader>
             <CardContent className="p-0">
               {/* Scroll area: niche scroll karo to pan subject header upar
-                  sticky rahe (kay subject ma marks nakhiye chhiye e khabar pade) */}
-              <div className="overflow-auto max-h-[72vh]">
-                <table className="w-full text-sm border-collapse">
+                  freeze rahe (kay subject ma marks nakhiye chhiye e khabar pade).
+                  border-separate jaruri chhe — border-collapse ma Chrome ma
+                  sticky header kaam nathi kartu. */}
+              <div className="overflow-auto max-h-[calc(100dvh-230px)] min-h-[280px]">
+                <table className="w-full text-sm border-separate border-spacing-0 [&_td]:border-b [&_td]:border-slate-200 [&_th]:border-b [&_th]:border-slate-200">
                   <thead>
                     <tr className="bg-slate-50 border-b">
                       <th className="p-2 text-left sticky left-0 top-0 bg-slate-50 z-30 min-w-[48px] shadow-[0_2px_6px_rgba(15,41,74,0.08)]">#</th>

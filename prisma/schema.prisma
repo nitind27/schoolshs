@@ -1496,7 +1496,9 @@ model ExamResult {
   graceMarks       Float       @default(0)
   grade            String?
   isAbsent         Boolean     @default(false)
-  remarks          String?
+  // Term-wise marks JSON (scores/internalScores/absent...) — 191 char karta
+  // lambi thay chhe, etle TEXT jaruri (varchar(191) ma kapai jati hati)
+  remarks          String?     @db.Text
 
   @@unique([examId, subjectId, studentId])
   @@index([studentId])
