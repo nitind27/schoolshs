@@ -14,6 +14,7 @@ export type NoticeAudience =
   | "app_teachers"
   | "all_teachers"
   | "all_staff"
+  | "school_admins"
   | "students"
   | "all";
 export type NoticeCategory =
@@ -40,6 +41,10 @@ export type NoticeMetaPayload = {
   expiresAt: string | null;
   dismissedPopupAt: string | null;
   actionUrl: string | null;
+  /** Optional attached image (served via /api/uploads/...) */
+  imageUrl?: string | null;
+  /** True when sent platform-wide by Super Admin */
+  superNotice?: boolean;
 };
 
 export type UserNoticeItem = {
@@ -60,6 +65,8 @@ export type UserNoticeItem = {
   targetNames: string[];
   expiresAt: string | null;
   actionUrl: string | null;
+  imageUrl: string | null;
+  superNotice: boolean;
   href: string | null;
   dateKey: string;
   displayDate: string;
@@ -122,6 +129,7 @@ const VALID_AUDIENCES = new Set<NoticeAudience>([
   "app_teachers",
   "all_teachers",
   "all_staff",
+  "school_admins",
   "students",
   "all",
 ]);
@@ -181,6 +189,8 @@ function parseNoticeMeta(raw?: string | null): NoticeMetaPayload | null {
       expiresAt: p.expiresAt ? String(p.expiresAt) : null,
       dismissedPopupAt: p.dismissedPopupAt ? String(p.dismissedPopupAt) : null,
       actionUrl: p.actionUrl ? String(p.actionUrl) : null,
+      imageUrl: p.imageUrl ? String(p.imageUrl) : null,
+      superNotice: Boolean(p.superNotice),
     };
   } catch {
     return null;
@@ -258,6 +268,8 @@ export async function listUserNotices(
       targetNames: meta.targetNames || [],
       expiresAt: meta.expiresAt,
       actionUrl: meta.actionUrl,
+      imageUrl: meta.imageUrl || null,
+      superNotice: Boolean(meta.superNotice),
       href: row.href || meta.actionUrl || "/notices",
       dateKey,
       displayDate: formatSchoolDate(row.createdAt),
@@ -459,11 +471,13 @@ export async function createBroadcastNotice(opts: {
   const roleFilter =
     opts.audience === "students"
       ? ["student"]
-      : opts.audience === "all"
-        ? ["teacher", "supervisor", "clerk", "school_admin", "student"]
-        : opts.audience === "all_staff" || opts.audience === "selected_staff"
-          ? ["teacher", "supervisor", "clerk", "school_admin"]
-          : ["teacher"];
+      : opts.audience === "school_admins"
+        ? ["school_admin"]
+        : opts.audience === "all"
+          ? ["teacher", "supervisor", "clerk", "school_admin", "student"]
+          : opts.audience === "all_staff" || opts.audience === "selected_staff"
+            ? ["teacher", "supervisor", "clerk", "school_admin"]
+            : ["teacher"];
 
   const candidates = await prisma.user.findMany({
     where: {

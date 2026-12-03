@@ -1368,6 +1368,7 @@ const gu: Messages = {
     navGroupSystem: "4 · સિસ્ટમ",
     navHome: "હોમ",
     navSchools: "શાળાઓ",
+    navNotices: "બ્રોડકાસ્ટ નોટિસ",
     navFormats: "ફોર્મેટ્સ",
     navGujaratiUnicode: "ગુજરાતી → યુનિકોડ",
     navAdmins: "એડમિન",

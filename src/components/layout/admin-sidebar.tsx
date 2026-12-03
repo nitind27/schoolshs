@@ -17,6 +17,7 @@ import {
   Headphones,
   Activity,
   FolderKanban,
+  Megaphone,
   UserCog,
   KeyRound,
   Languages,
@@ -55,6 +56,12 @@ const NAV_ITEMS: NavItem[] = [
     href: "/admin/schools",
     labelKey: "admin.navSchools",
     icon: Building2,
+    groupKey: "admin.navGroupSchools",
+  },
+  {
+    href: "/admin/notices",
+    labelKey: "admin.navNotices",
+    icon: Megaphone,
     groupKey: "admin.navGroupSchools",
   },
   {

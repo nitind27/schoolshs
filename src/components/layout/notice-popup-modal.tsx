@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink, Megaphone, Pin, UserCheck, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Megaphone, Pin, ShieldCheck, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +16,9 @@ type PopupNotice = {
   pinned?: boolean;
   audience?: string;
   senderName: string;
+  senderRole?: string;
+  imageUrl?: string | null;
+  superNotice?: boolean;
   actionUrl: string | null;
   displayDateTime?: string;
   createdAt: string;
@@ -160,9 +163,25 @@ export function NoticePopupModal() {
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
-            {current.message}
-          </div>
+          {current.superNotice && (
+            <div className="flex items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-800">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              આ નોટિસ Super Admin (Platform) તરફથી મોકલવામાં આવી છે
+            </div>
+          )}
+          {current.imageUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={current.imageUrl}
+              alt={current.title}
+              className="w-full max-h-72 object-contain rounded-xl border border-slate-200 bg-slate-50"
+            />
+          )}
+          {current.message && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+              {current.message}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span>

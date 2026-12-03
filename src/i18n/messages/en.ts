@@ -1381,6 +1381,7 @@ const en = {
     navGroupSystem: "4 · System",
     navHome: "Home",
     navSchools: "Schools",
+    navNotices: "Broadcast Notice",
     navFormats: "Formats",
     navGujaratiUnicode: "Gujarati → Unicode",
     navAdmins: "Admins",

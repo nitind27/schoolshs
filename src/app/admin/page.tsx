@@ -29,6 +29,7 @@ import {
   Mail,
   KeyRound,
   Headphones,
+  Megaphone,
   Bell,
   CalendarClock,
   Clock3,
@@ -243,6 +244,7 @@ export default function AdminDashboardPage() {
   );
 
   const manageLinks = [
+    { href: "/admin/notices", label: t("admin.navNotices"), icon: Megaphone, tone: "violet" },
     { href: "/admin/schools", label: t("admin.manageSchools"), icon: Building2, tone: "blue" },
     { href: "/admin/admins", label: t("admin.manageAdmins"), icon: Users, tone: "violet" },
     { href: "/admin/payments", label: t("admin.managePayments"), icon: CreditCard, tone: "green" },

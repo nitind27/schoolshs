@@ -14,6 +14,7 @@ import {
   Pin,
   Search,
   Send,
+  ShieldCheck,
   Smartphone,
   Trash2,
   UserCheck,
@@ -34,6 +35,7 @@ type NoticeAudience =
   | "all_staff"
   | "app_teachers"
   | "all_teachers"
+  | "school_admins"
   | "students"
   | "all";
 type NoticeCategory =
@@ -61,6 +63,8 @@ type UserNoticeItem = {
   targetNames: string[];
   expiresAt: string | null;
   actionUrl: string | null;
+  imageUrl?: string | null;
+  superNotice?: boolean;
   href: string | null;
   dateKey: string;
   displayDate: string;
@@ -153,6 +157,8 @@ function audienceLabel(audience: NoticeAudience) {
       return "બધા શિક્ષકો";
     case "all_staff":
       return "બધો સ્ટાફ";
+    case "school_admins":
+      return "શાળા એડમિન";
     case "students":
       return "બધા વિદ્યાર્થીઓ";
     case "all":
@@ -1087,9 +1093,25 @@ export default function NoticesPage() {
                           <h3 className="text-base font-extrabold text-slate-900 mt-2">
                             {n.title}
                           </h3>
-                          <p className="text-sm text-slate-700 mt-1 whitespace-pre-wrap">
-                            {n.message}
-                          </p>
+                          {n.superNotice && (
+                            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800">
+                              <ShieldCheck className="h-3 w-3" />
+                              Super Admin તરફથી
+                            </span>
+                          )}
+                          {n.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={n.imageUrl}
+                              alt={n.title}
+                              className="mt-2 w-full max-h-80 object-contain rounded-xl border border-slate-200 bg-slate-50"
+                            />
+                          )}
+                          {n.message && (
+                            <p className="text-sm text-slate-700 mt-1 whitespace-pre-wrap">
+                              {n.message}
+                            </p>
+                          )}
 
                           <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-slate-100 text-xs text-slate-500">
                             <span>મોકલનાર: {n.senderName}</span>

@@ -33,6 +33,8 @@ type StudentNoticeItem = {
   isRead: boolean;
   senderName: string;
   senderRole: string;
+  imageUrl?: string | null;
+  superNotice?: boolean;
   expiresAt: string | null;
   actionUrl: string | null;
   href: string | null;
@@ -361,9 +363,24 @@ export default function StudentNoticesPage() {
                   </div>
 
                   <h3 className="mt-2 text-base font-extrabold text-slate-900">{n.title}</h3>
-                  <p className="mt-1 whitespace-pre-line text-sm text-slate-700 leading-relaxed">
-                    {n.message}
-                  </p>
+                  {n.superNotice && (
+                    <span className="mt-1.5 inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                      Super Admin તરફથી
+                    </span>
+                  )}
+                  {n.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={n.imageUrl}
+                      alt={n.title}
+                      className="mt-2 w-full max-h-80 object-contain rounded-xl border border-slate-200 bg-slate-50"
+                    />
+                  )}
+                  {n.message && (
+                    <p className="mt-1 whitespace-pre-line text-sm text-slate-700 leading-relaxed">
+                      {n.message}
+                    </p>
+                  )}
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
                     <span className="text-xs text-slate-500">

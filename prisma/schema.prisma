@@ -1705,6 +1705,35 @@ model Notification {
 }
 
 /**
+ * Super Admin broadcast notice — one record per platform-wide announcement.
+ * Fan-out copies live in Notification (type "notice", meta.noticeId = noticeId)
+ * so web inbox + popup + mobile app reuse the existing notice pipeline.
+ */
+model SuperNotice {
+  id              String    @id @default(cuid())
+  noticeId        String    @unique
+  title           String
+  body            String    @db.Text
+  imageUrl        String?
+  audience        String    @default("all")
+  targetAll       Boolean   @default(true)
+  schoolIdsJson   String?   @db.Text
+  schoolNamesJson String?   @db.Text
+  priority        String    @default("normal")
+  category        String    @default("general")
+  showPopup       Boolean   @default(true)
+  pinned          Boolean   @default(false)
+  expiresAt       DateTime?
+  sentCount       Int       @default(0)
+  createdById     String?
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+
+  @@index([createdAt])
+  @@map("super_notice")
+}
+
+/**
  * Public landing “Contact support” form → super admin inbox
  */
 model ContactSupportMessage {

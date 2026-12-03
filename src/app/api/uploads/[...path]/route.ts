@@ -54,6 +54,11 @@ async function assertUploadAccess(segments: string[]) {
     return;
   }
 
+  // Super Admin broadcast notice images: any logged-in user may view
+  if (segments[0] === "super-notices") {
+    return;
+  }
+
   if (segments[0] === "chat") {
     const [, schoolId, roomId] = segments;
     if (!session.schoolId || !canUseChat(session.role)) {
@@ -117,7 +122,7 @@ export async function GET(
 ) {
   try {
     const { path: segments } = await params;
-    const allowedRoots = new Set(["students", "chat", "schools", "staff", "gallery"]);
+    const allowedRoots = new Set(["students", "chat", "schools", "staff", "gallery", "super-notices"]);
     if (!segments?.length || !allowedRoots.has(segments[0])) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

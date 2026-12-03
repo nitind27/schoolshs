@@ -1,0 +1,213 @@
+================================================================================
+PROMPT FOR MOBILE APP DEVELOPER / AI — SUPER ADMIN BROADCAST NOTICE INTEGRATION
+================================================================================
+
+Copy everything below the line and give it to the mobile app developer (or the
+AI that builds the school staff/student mobile app). The backend (web) side is
+ALREADY DONE and live — the app only has to connect to the existing APIs.
+
+--------------------------------------------------------------------------------
+TASK: Connect the "Super Admin Broadcast Notice" feature in our mobile app.
+
+BACKGROUND
+Our web platform (school management portal) now has a Super Admin panel from
+where the platform owner can send a broadcast notice:
+  - To ALL schools at once, or to selected schools (chosen by UDISE code)
+  - To school admins only / staff (teachers, clerk, supervisor) only /
+    students only / everyone
+  - With a typed message AND/OR an uploaded image
+  - The notice must appear in the app as:
+      (1) a notification (bell icon badge + notice list), AND
+      (2) a POPUP MODAL when the user opens the app (until they tap
+          "વાંચી લીધું / Read & Close")
+
+The server already creates one notice record per user, so the app does NOT
+need any new backend. School admins can also send their own school-level
+notices through the same API — those must show identically. Super Admin
+notices are only distinguished by two flags in the response (see below).
+
+BASE URL
+  Production: https://school.codeatinfotech.com
+  (Use the same base URL the app already uses for login/other APIs.)
+
+AUTHENTICATION
+  Use the EXACT same login token the app already stores after login.
+  Send it on every request:
+      Authorization: Bearer <token>
+  Roles that receive notices: school_admin, supervisor, teacher, clerk, ca,
+  and student (student app uses its student login token — same header).
+  If token is missing/expired the API returns HTTP 401 — handle it like other
+  screens (go to login).
+
+================================================================================
+API 1 — FETCH NOTICES  (inbox + popup queue + unread count)
+================================================================================
+GET {BASE_URL}/api/notices
+Headers: Authorization: Bearer <token>
+
+Successful response (200) JSON:
+{
+  "notices": [            // full inbox list (newest/pinned first)
+    {
+      "id": "cuid...",            // notification record id (use for PATCH)
+      "noticeId": "uuid...",      // broadcast id (same for all recipients)
+      "title": "આવતીકાલે શાળા બંધ રહેશે",
+      "message": "ભારે વરસાદને કારણે...",
+      "imageUrl": "/api/uploads/super-notices/notice-1725....webp",  // or null
+      "superNotice": true,        // true = sent by Super Admin (platform)
+      "senderName": "Super Admin",
+      "senderRole": "super_admin",// "school_admin" for school notices
+      "priority": "normal",       // "normal" | "important" | "urgent"
+      "category": "general",      // general|meeting|exam|holiday|urgent_alert|administrative
+      "pinned": false,
+      "showPopup": true,
+      "popupDismissed": false,
+      "isRead": false,
+      "readAt": null,
+      "audience": "all",          // all|all_staff|school_admins|students|selected_staff
+      "actionUrl": null,
+      "expiresAt": null,
+      "displayDateTime": "03 Dec 2026, 04:30 PM",
+      "createdAt": "2026-12-03T11:00:00.000Z"
+    }
+  ],
+  "popupNotices": [ ...same item shape... ],  // ONLY un-expired, showPopup=true,
+                                              // popup not yet dismissed — SHOW THESE AS MODALS
+  "unreadCount": 3,
+  "totalActiveCount": 12
+}
+
+IMPORTANT FIELD RULES
+- "imageUrl" is a RELATIVE path. Full URL = BASE_URL + imageUrl.
+  The image endpoint needs login, so load the image WITH the auth header
+  (Flutter: Image.network(url, headers: {"Authorization": "Bearer $token"});
+   React Native: <Image source={{ uri, headers: {...} }} />).
+  If imageUrl is null, hide the image area. A notice may have ONLY an image
+  and an empty message — then hide the message box too.
+- "popupNotices" is ALREADY sorted by the server:
+  urgent first, then important, then normal; pinned before non-pinned.
+  Show them ONE BY ONE as a queue (1st modal -> close -> 2nd modal ...).
+- Expired notices are already removed by the server — no client-side check.
+- Do NOT re-show a popup that has popupDismissed = true (server-side flag,
+  survives reinstall/app restart on same account).
+
+================================================================================
+API 2 — MARK READ / DISMISS POPUP
+================================================================================
+PATCH {BASE_URL}/api/notices
+Headers: Authorization: Bearer <token>, Content-Type: application/json
+
+When user taps "વાંચી લીધું / Read & Close" on the popup modal:
+  { "id": "<item.id>", "markRead": true, "dismissPopup": true }
+
+When user taps "વાંચી લીધું" on a list item (without popup):
+  { "id": "<item.id>", "markRead": true, "dismissPopup": true }
+
+Mark ALL read (if you add a "બધું વાંચ્યું" button):
+  { "all": true, "markRead": true, "dismissPopup": true }
+
+Response: { "success": true, "updated": 1, ...fresh inbox object... }
+After a successful PATCH, update the bell badge from the returned
+"unreadCount" (or refetch GET /api/notices).
+
+================================================================================
+APP BEHAVIOUR — IMPLEMENT EXACTLY THIS
+================================================================================
+1) WHEN TO FETCH
+   - On app start (after login / session restore)
+   - Every time the app comes to foreground (resume)
+   - Every 60 seconds while the app is in foreground (timer)
+   - Pull-to-refresh on the Notices screen
+   Keep a local "lastPopupCheck" — only show modals for popupNotices whose
+   popupDismissed is false. Because dismissal is stored on the server, a
+   simple rule works: whatever comes in "popupNotices" and is not currently
+   on screen -> show as modal queue.
+
+2) POPUP MODAL UI (match the web design)
+   - Full-screen dim background (black 60%), centered card, rounded 16-20px.
+   - Header with gradient by priority:
+       normal    -> navy/violet gradient (#2B1154 -> #4C1D95)
+       important -> amber/orange gradient
+       urgent    -> rose/red gradient
+   - Header contains: megaphone icon in a frosted rounded square, a badge
+     "નોટિસ • NOTICE" / "મહત્વપૂર્ણ સૂચના • IMPORTANT" / "અર્જન્ટ નોટિસ • URGENT",
+     a category chip (મીટિંગ/પરીક્ષા/રજા/વહીવટી/સામાન્ય), and if more than one
+     popup is queued show position "1/3".
+   - If superNotice == true show a violet pill under the header:
+     "🛡 આ નોટિસ Super Admin (Platform) તરફથી મોકલવામાં આવી છે"
+   - Image (if imageUrl): full width, max height ~280px, contain fit,
+     rounded corners, tap to open full-screen zoom view.
+   - Message: scrollable box (light grey background), preserve line breaks.
+   - Footer line: "મોકલનાર: {senderName}" and {displayDateTime}.
+   - Buttons: left ghost button "બધી નોટિસ જુઓ" (opens Notices screen and
+     dismisses this popup), right primary button with check icon
+     "વાંચી લીધું / બંધ કરો" -> calls PATCH then shows the next popup.
+   - Top-right X icon also dismisses (same PATCH call).
+   - The modal must NOT be dismissible by tapping outside or back button
+     without calling PATCH — otherwise it will reappear next fetch (by
+     design). If you allow swipe/back dismissal, still call the PATCH.
+
+3) NOTICES SCREEN (inbox)
+   - List from "notices" array. Unread items: highlighted background +
+     red "NEW" badge. Pinned items show a "Pinned" chip.
+   - Each item: priority chip (સામાન્ય/મહત્વપૂર્ણ/અર્જન્ટ with sky/amber/rose
+     colors), category chip, superNotice violet pill "Super Admin તરફથી",
+     title (bold), image thumbnail/full-width image, message text,
+     sender + time footer, "વાંચી લીધું" button when unread.
+   - Group or sort exactly as received (server already sorts pinned first).
+   - Empty state: bell icon + "કોઈ નોટિસ નથી".
+
+4) BELL / BADGE
+   - Show unreadCount as a badge on the notification bell / home icon.
+   - Refresh the badge after every GET and every PATCH.
+
+5) LOCAL PUSH-STYLE NOTIFICATION (when app is in background)
+   - Use a background periodic task (e.g. WorkManager ~15 min, or your
+     existing mechanism) to GET /api/notices with the stored token.
+   - Compare unreadCount / newest notice id with the last seen value stored
+     locally. If a NEW unread notice appeared, fire a local notification:
+       title = notice.title
+       body  = first 100 chars of notice.message (or "નવી નોટિસ આવી છે")
+       payload = noticeId
+   - On notification tap: open the app -> Notices screen -> if that notice
+     is in popupNotices also show its popup modal.
+   - Do NOT mark anything read from the background task.
+
+6) ERROR HANDLING
+   - 401 -> token expired: silently refresh/re-login as per existing app flow;
+     never crash on notice fetch failure (catch and ignore, retry next cycle).
+   - Image load failure -> show a broken-image placeholder box, keep the rest.
+   - Very long messages -> scroll inside the modal, modal max height 85%.
+
+GUJARATI LABELS (use exactly)
+   Notices screen title : નોટિસો
+   Read & close button  : વાંચી લીધું / બંધ કરો
+   See all notices      : બધી નોટિસ જુઓ
+   Sender label         : મોકલનાર
+   Super Admin pill     : Super Admin તરફથી
+   Priorities           : સામાન્ય / મહત્વપૂર્ણ / અર્જન્ટ
+   Categories           : સામાન્ય, મીટિંગ, પરીક્ષા, રજા, અર્જન્ટ એલર્ટ, વહીવટી
+
+================================================================================
+TESTING CHECKLIST (do all before release)
+================================================================================
+[ ] Login as a teacher -> within seconds the popup appears for a new notice
+[ ] Tap "વાંચી લીધું" -> popup never appears again (restart app, verify)
+[ ] Notice with image -> image visible in popup AND in notices list
+[ ] Image-only notice (no text) -> renders cleanly, no empty box
+[ ] Urgent notice -> red header; queued order: urgent before normal
+[ ] Two pending popups -> shown one after another with 1/2, 2/2 indicator
+[ ] Bell badge count matches unreadCount; becomes 0 after mark-all-read
+[ ] Student login -> student-targeted notices appear the same way
+[ ] School admin (web) sends a school notice -> appears in app identically
+    (superNotice = false, no violet pill)
+[ ] Background: new notice -> local notification fires; tap opens notices
+[ ] Logout/login as another user of another school -> no leakage of the
+    previous user's notices
+
+NOTE: There is NO separate "super notice" endpoint for the app and none is
+needed — GET/PATCH /api/notices already returns school notices and Super
+Admin broadcast notices together. Do not build a second inbox.
+================================================================================
+END OF PROMPT
+================================================================================
