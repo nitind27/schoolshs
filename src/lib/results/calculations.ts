@@ -58,12 +58,26 @@ export function computeResultStatus(
       .filter((m) => Number(m.maxMarks) > 0)
       .map((m) => ({
         obtained: subjectFinalMarks(m),
+        graceMarks: Number(m.graceMarks) || 0,
         maxMarks: Number(m.maxMarks) || 0,
         passMarks: m.passMarks ?? explicitPassMarks ?? null,
         isAbsent: Boolean(m.isAbsent),
       }));
     if (!allSubjectsPassing(rows, rules, explicitPassMarks)) return "નાપાસ થાય છે";
-  } else if (!isPassingPercent(percentage, rules)) {
+    // "ઉપર ચઢાવવામાં આવે છે" fakt tyare j jyare grace vagar napas thato hoy
+    // ane grace male ne pass thayo hoy. Potana marks par j pass hoy to "પાસ".
+    if (totalGrace > 0) {
+      const withoutGrace = rows.map((r) => ({
+        ...r,
+        obtained: Math.max(0, r.obtained - r.graceMarks),
+      }));
+      if (!allSubjectsPassing(withoutGrace, rules, explicitPassMarks)) {
+        return "ઉપર ચઢાવવામાં આવે છે";
+      }
+    }
+    return "પાસ થાય છે";
+  }
+  if (!isPassingPercent(percentage, rules)) {
     return "નાપાસ થાય છે";
   }
   if (totalGrace > 0) return "ઉપર ચઢાવવામાં આવે છે";

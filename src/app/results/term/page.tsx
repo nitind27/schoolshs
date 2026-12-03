@@ -25,6 +25,7 @@ import { useT } from "@/i18n/locale-provider";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { compareRollNumbers } from "@/lib/attendance";
 import type { ExamTermKey, MarksDisplayMode } from "@/lib/results/exam-terms";
+import { requiredMarksForTotal } from "@/lib/results/exam-rules";
 import { studentFullNameGu } from "@/lib/student-names";
 import { cn } from "@/lib/utils";
 
@@ -270,10 +271,14 @@ export default function TermMarksPage() {
         filled += 1;
         const got = Number(sub.termValue || 0) + Number(sub.internalValue || 0);
         obtained += got;
+        // Pass rule: fakt paper hoy to term no configured pass (17/50, 26/80);
+        // paper+internal hoy to combined kul na 33% (round) — central rule
         const passNeed =
-          data?.term.passMarks != null && Number(data.term.passMarks) > 0
-            ? Math.ceil((Number(data.term.passMarks) / Math.max(1, paperOutOf)) * subTotalMax)
-            : Math.ceil(subTotalMax * 0.33);
+          !hasInternal &&
+          data?.term.passMarks != null &&
+          Number(data.term.passMarks) > 0
+            ? Number(data.term.passMarks)
+            : requiredMarksForTotal(subTotalMax);
         if (got < passNeed) failedSubjects += 1;
       }
       const complete = numeric.length > 0 && filled >= numeric.length;
@@ -829,7 +834,7 @@ export default function TermMarksPage() {
             {paperOutOf > 0 && (
               <span className="bg-amber-100 text-amber-900 px-3 py-1 rounded-full font-medium">
                 {t("examsHub.passPreview", {
-                  pass: data.term.passMarks ?? Math.ceil(paperOutOf * 0.33 - 1e-9),
+                  pass: data.term.passMarks ?? requiredMarksForTotal(paperOutOf),
                   total: paperOutOf,
                 })}
               </span>

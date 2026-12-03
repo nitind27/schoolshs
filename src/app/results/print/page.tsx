@@ -31,6 +31,7 @@ import { SongadhSecondaryAnnualCards } from "@/components/results/songadh-second
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n/locale-provider";
 import { studentFullNameGu } from "@/lib/student-names";
+import { requiredMarksForTotal } from "@/lib/results/exam-rules";
 import { useSchoolFeatures } from "@/components/school/use-school-features";
 import {
   buildPragatiSubjectRows,
@@ -111,7 +112,7 @@ function cardFilterInfo(card: PrintCard): CardFilterInfo {
       const passNeed =
         subjPass != null && Number(subjPass) > 0
           ? Number(subjPass)
-          : Math.ceil((max * 33) / 100);
+          : requiredMarksForTotal(max);
       if (Number(got) < passNeed) { failed = true; break; }
     }
     if (evaluated) {

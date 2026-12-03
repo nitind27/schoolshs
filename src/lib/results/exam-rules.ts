@@ -154,12 +154,10 @@ export function resultFromPercent(
 export function requiredMarksForTotal(max: number, rules: ExamRules = DEFAULT_EXAM_RULES): number {
   if (max <= 0) return 0;
   const passPct = rules.passPercent ?? RESULT_PASS_PERCENTAGE;
-  if (Math.abs(passPct - RESULT_PASS_PERCENTAGE) < 1e-6) {
-    if (max === 50) return 17;
-    if (max === 80) return 26;
-    if (max === 100) return 33;
-  }
-  return Math.ceil((passPct / 100) * max - 1e-9);
+  // Ek j rule badhi schools mate: kul guna na passPct% (default 33%),
+  // najik na purnank par round — 50 → 17, 80 → 26, 100 → 33, 40 → 13, 25 → 8.
+  // (Pehla Math.ceil hatu: 80 → 27, 40 → 14 — khotu ganatu hatu.)
+  return Math.round((passPct / 100) * max);
 }
 
 export type TermMarkLike = {
@@ -190,7 +188,12 @@ export function summarizeTermMarks(
   let obtained = 0;
   let max = 0;
   let filled = 0;
-  const subjectRows: Array<{ obtained: number; maxMarks: number; isAbsent?: boolean }> = [];
+  const subjectRows: Array<{
+    obtained: number;
+    maxMarks: number;
+    isAbsent?: boolean;
+    passMarks?: number;
+  }> = [];
 
   for (const item of numeric) {
     const paperMax = Math.max(0, Number(item.paperMax) || 0);
@@ -213,7 +216,17 @@ export function summarizeTermMarks(
     }
     if (paperDone && internalDone) {
       filled += 1;
-      subjectRows.push({ obtained: subjectObtained, maxMarks: subjectMax });
+      subjectRows.push({
+        obtained: subjectObtained,
+        maxMarks: subjectMax,
+        // Paper + internal bey hoy tyare pass, term na paper-scale passMarks
+        // (da. 80 paper → 26) thi NAHI, pan combined total na 33% thi ganay
+        // (80 + 20 = 100 → 33 joie). Fakt paper hoy to explicit j lagu pade.
+        passMarks:
+          internalMax > 0 && explicitPassMarks != null
+            ? requiredMarksForTotal(subjectMax, rules)
+            : undefined,
+      });
     }
     obtained += subjectObtained;
   }

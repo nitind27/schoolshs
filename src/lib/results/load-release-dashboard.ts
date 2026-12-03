@@ -14,6 +14,7 @@ import {
   SONGADH_HS_SCHOOL_CODE,
 } from "@/lib/results/exam-terms";
 import { getClassMarksSheetConfig } from "@/lib/class-subjects";
+import { requiredMarksForTotal } from "@/lib/results/exam-rules";
 import { ANNUAL_RESULT_SUBJECTS } from "@/lib/results/config";
 import {
   buildPragatiSubjectRows,
@@ -489,7 +490,7 @@ export async function loadReleaseDashboardData(
         const passThresh =
           s.passMarks != null && Number(s.passMarks) > 0
             ? Number(s.passMarks)
-            : (sMax * (rules.passPercent || 33)) / 100;
+            : requiredMarksForTotal(sMax, rules);
         const subPass =
           got != null ? !s.isAbsent && Number(got) >= passThresh : null;
         return {
