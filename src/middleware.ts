@@ -17,6 +17,7 @@ const PUBLIC_PATHS = [
   "/api/auth/student-first-login",
   "/verify-email",
   "/verify/result",
+  "/api/verify/result",
   "/staff-result",
   "/api/results/release-link/public",
   "/api/auth/logout",
@@ -268,8 +269,11 @@ export async function middleware(request: NextRequest) {
     ) {
       return NextResponse.next();
     }
-    // Own document files — ownership enforced in /api/uploads
-    if (pathname.startsWith("/api/uploads/students/")) {
+    // Own document files and same-school gallery media — schoolId/ownership enforced in /api/uploads
+    if (
+      pathname.startsWith("/api/uploads/students/") ||
+      pathname.startsWith("/api/uploads/gallery/")
+    ) {
       return NextResponse.next();
     }
     if (pathname.startsWith("/api/")) {

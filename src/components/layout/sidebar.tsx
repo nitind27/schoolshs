@@ -267,6 +267,13 @@ const useNavGroups = (
       },
       {
         type: "link",
+        href: "/results/requests",
+        label: "વિદ્યાર્થી માર્કશીટ વિનંતી",
+        icon: FileText,
+        featureKey: "results",
+      },
+      {
+        type: "link",
         href: "/attendance",
         label: t("navExt.studentAttendance"),
         icon: ClipboardList,

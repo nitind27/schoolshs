@@ -117,6 +117,7 @@ export async function listUserNotifications(
   const rows = await prisma.notification.findMany({
     where: {
       userId,
+      type: { not: "student_request" },
       ...(schoolId
         ? {
             OR: [
@@ -183,6 +184,7 @@ export async function getUnreadNotificationCount(
   return prisma.notification.count({
     where: {
       userId,
+      type: { not: "student_request" },
       readAt: null,
       ...(schoolId
         ? {

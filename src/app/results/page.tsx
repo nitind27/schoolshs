@@ -200,6 +200,15 @@ export default function ResultsPage() {
       iconGrad: "from-cyan-500 to-teal-600",
       cardCls: "border-cyan-200/80 bg-gradient-to-br from-cyan-50/80 via-white to-white hover:border-cyan-300",
     },
+    {
+      href: "/results/requests",
+      icon: Sparkles,
+      title: "વિદ્યાર્થી માર્કશીટ વિનંતી",
+      desc: "વિદ્યાર્થીઓની અસલ માર્કશીટ & પ્રમાણપત્ર વિનંતીઓ",
+      badge: "Requests",
+      iconGrad: "from-teal-500 to-cyan-600",
+      cardCls: "border-teal-200/80 bg-gradient-to-br from-teal-50/80 via-white to-white hover:border-teal-300",
+    },
   ];
 
   const statusTabs: { key: StatusFilter; label: string; count: number }[] = [

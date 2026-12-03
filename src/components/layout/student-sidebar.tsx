@@ -13,6 +13,10 @@ import {
   CalendarDays,
   Bell,
   Calendar,
+  FileBadge2,
+  Trophy,
+  Images,
+  Building2,
 } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 
@@ -23,7 +27,11 @@ export function StudentLayout({ children }: { children: React.ReactNode }) {
     { href: "/student", label: t("studentNav.dashboard"), icon: LayoutDashboard, group: t("studentNav.groupPortal") },
     { href: "/student/profile", label: t("studentNav.myProfile"), icon: User, group: t("studentNav.groupPortal") },
     { href: "/student/notices", label: "સૂચનાઓ / Notices", icon: Bell, group: t("studentNav.groupPortal") },
+    { href: "/student/requests", label: "માર્કશીટ & વિનંતીઓ / Requests", icon: FileBadge2, group: t("studentNav.groupPortal") },
     { href: "/student/holidays", label: "રજા કેલેન્ડર / Holidays", icon: Calendar, group: t("studentNav.groupPortal") },
+    { href: "/student/activities", label: "પ્રવૃત્તિઓ / Activities", icon: Trophy, group: t("studentNav.groupPortal") },
+    { href: "/student/gallery", label: "શાળા ગેલેરી / Gallery", icon: Images, group: t("studentNav.groupPortal") },
+    { href: "/student/school", label: "વિષયો & શાળા / School", icon: Building2, group: t("studentNav.groupAcademics") },
     { href: "/student/attendance", label: "મારી હાજરી / Attendance", icon: CalendarCheck2, group: t("studentNav.groupAcademics") },
     { href: "/student/timetable", label: "ટાઈમટેબલ / Timetable", icon: CalendarDays, group: t("studentNav.groupAcademics") },
     { href: "/student/results", label: t("studentNav.myResults"), icon: Award, group: t("studentNav.groupAcademics") },

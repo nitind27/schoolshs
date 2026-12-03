@@ -38,6 +38,8 @@ import {
   HelpCircle,
   ShieldCheck,
   Landmark,
+  Trophy,
+  Images,
 } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 
@@ -168,8 +170,15 @@ export default function StudentDashboard() {
       icon: Award,
       tone: "amber" as const,
       label: t("studentNav.myResults"),
-      desc: `${reportCards.length} ${t("studentPortal.reportCards") || "Report Cards Available"}`,
+      desc: `${reportCards.length} ${t("studentPortal.reportCards") || "Report Cards"} · QR Verify`,
       badge: reportCards.length > 0 ? `${reportCards.length} Cards` : undefined,
+    },
+    {
+      href: "/student/requests",
+      icon: Printer,
+      tone: "teal" as const,
+      label: "માર્કશીટ & ઓફિસ વિનંતી",
+      desc: "અસલ પ્રિન્ટ માર્કશીટ, બોનાફાઈડ & LC વિનંતી",
     },
     {
       href: "/student/exam-seat-numbers",
@@ -202,6 +211,27 @@ export default function StudentDashboard() {
       label: t("studentNav.documents"),
       desc: "Certificates, Marksheets & Identity Proofs",
       badge: "Vault",
+    },
+    {
+      href: "/student/activities",
+      icon: Trophy,
+      tone: "amber" as const,
+      label: "શાળા પ્રવૃત્તિઓ / Activities",
+      desc: "રમતગમત, સાંસ્કૃતિક, સ્પર્ધા & મારી ભાગીદારી",
+    },
+    {
+      href: "/student/gallery",
+      icon: Images,
+      tone: "sky" as const,
+      label: "ફોટો ગેલેરી / School Gallery",
+      desc: "શાળાના કાર્યક્રમો અને ઉત્સવોની તસવીરો",
+    },
+    {
+      href: "/student/school",
+      icon: Building2,
+      tone: "teal" as const,
+      label: "મારા વિષયો & શાળા / School",
+      desc: "વિષય શિક્ષકો, વર્ગ શિક્ષક, UDISE & સંપર્ક",
     },
   ];
 
@@ -495,14 +525,12 @@ export default function StudentDashboard() {
             </div>
 
             <div className="flex items-center gap-3">
-              {latestReportCard.examId != null && (
-                <Link href={`/student/results/print?examId=${String(latestReportCard.examId)}`}>
-                  <Button variant="outline" size="sm" className="gap-1.5 text-xs">
-                    <Printer className="h-3.5 w-3.5" />
-                    Print Marksheet
-                  </Button>
-                </Link>
-              )}
+              <Link href="/student/requests">
+                <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                  <Printer className="h-3.5 w-3.5" />
+                  અસલ માર્કશીટ વિનંતી
+                </Button>
+              </Link>
               <Link href="/student/results">
                 <Button size="sm" className="gap-1.5 text-xs bg-slate-900 hover:bg-slate-800 text-white">
                   <span>View All Results</span>

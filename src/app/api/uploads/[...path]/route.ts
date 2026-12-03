@@ -81,7 +81,7 @@ async function assertUploadAccess(segments: string[]) {
     if (session.role === "super_admin") return;
     if (
       session.schoolId === schoolId &&
-      ["school_admin", "clerk", "teacher"].includes(session.role)
+      ["school_admin", "supervisor", "clerk", "teacher", "student"].includes(session.role)
     ) {
       return;
     }

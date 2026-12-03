@@ -146,6 +146,11 @@ export function ClerkLayout({ children }: { children: React.ReactNode }) {
         },
         { href: "/results", label: t("navExt.results"), icon: Award },
         {
+          href: "/results/requests",
+          label: "વિદ્યાર્થી માર્કશીટ વિનંતી",
+          icon: FileText,
+        },
+        {
           href: "/students/board-records?view=entry&std=10",
           label: t("examSeats.guideBoardTitle"),
           icon: Armchair,

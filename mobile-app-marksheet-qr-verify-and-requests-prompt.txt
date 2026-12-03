@@ -1,0 +1,157 @@
+INCREMENTAL MOBILE APP UPDATE PROMPT — IN-APP QR MARKSHEET VERIFY SCANNER + MARKSHEET REQUEST FLOW + STUDENT/ADMIN ENHANCEMENTS
+
+IMPORTANT INSTRUCTION FOR APP DEVELOPER:
+Do NOT rewrite existing app login, GR-PIN setup, Notice modal, Attendance, Timetable, or Student Portal screens that were already implemented from our previous prompt. ONLY modify/add the exact features below inside the existing app cleanly. Backend Base URL: https://school.codeatinfotech.com
+
+================================================================================
+1. IN-APP CAMERA QR SCANNER FOR PHYSICAL MARKSHEET VERIFICATION
+================================================================================
+User Requirement:
+When anyone (Student / Teacher / Admin / Parent or on Results/Verify screen) taps "QR Verify / સ્કેન કરો", open the phone CAMERA directly INSIDE the mobile app to scan the QR code printed on the physical school marksheet, show the full verified result inside the app itself, AND display the clickable Direct Web Verification URL!
+
+How to implement in App:
+A. **Entry Points (Buttons)**:
+   - Place a prominent **"QR પરિણામ ચકાસો (Scan QR Verify)"** button on:
+     1) **Student Results screen** (top action bar)
+     2) **Student Dashboard** Quick Actions (and/or inside the Login screen footer as an instant Public Result QR Check button, since the verify API is public!)
+     3) **Teacher / Admin / Clerk Drawer or Results Hub**
+   - Inside Student Results list cards, ALSO show two compact buttons on every card that has `verifyToken`:
+     - **"Verify Link ખોલો"**: opens `https://school.codeatinfotech.com/verify/result/{encodeURIComponent(verifyToken)}`
+     - **"Copy Verify URL"**: copies `https://school.codeatinfotech.com/verify/result/{encodeURIComponent(verifyToken)}` to clipboard + shows toast.
+
+B. **In-App Camera QR Scanner Screen**:
+   - Open an in-app Camera Barcode/QR Scanner view (`expo-camera` / `mobile_scanner` / `react-native-vision-camera` matching your stack) with camera permission prompt and a manual paste fallback input ("અથવા QR લિંક / ટોકન પેસ્ટ કરો").
+   - When the camera scans any QR string `scannedValue` (which will usually look like `https://school.codeatinfotech.com/verify/result/<token>` or a raw `<token>`):
+     - Immediately pause scanner and call:
+       `POST https://school.codeatinfotech.com/api/verify/result`
+       with JSON body: `{ "qrValue": scannedValue }`
+       (Alternative GET endpoint also supported: `GET https://school.codeatinfotech.com/api/verify/result/{encodeURIComponent(token)}`).
+     - This API is public (`PUBLIC_PATHS`), CORS-enabled, and does NOT require auth headers.
+
+C. **Verified Result Screen (In-App + Direct Web Link)**:
+   - API returns:
+     ```json
+     {
+       "valid": true,
+       "token": "...",
+       "verifyUrl": "https://school.codeatinfotech.com/verify/result/...",
+       "verificationCode": "...",
+       "verifiedAtIso": "...",
+       "data": {
+         "verificationCode": "...",
+         "mode": "annual" | "term",
+         "school": { "nameEn": "...", "nameGu": "...", "code": "...", "udiseCode": "...", "address": "...", "phone": "..." },
+         "exam": { "name": "...", "academicYear": "...", "standard": "...", "section": "...", "termLabelEn": "...", "termLabelGu": "...", "isPublished": true },
+         "student": { "nameEn": "...", "nameGu": "...", "grNumber": "...", "rollNumber": "...", "standard": "...", "section": "...", "dateOfBirth": "...", "seatNumber": "..." },
+         "summary": { "obtained": 450, "max": 500, "percentage": 90, "grade": "A1", "rank": 2, "resultText": "પાસ / Pass", "passNumber": "...", "attendancePresent": 198, "attendanceTotal": 210 },
+         "subjects": [
+           { "nameEn": "Gujarati", "nameGu": "ગુજરાતી", "maxMarks": 100, "obtained": 90, "finalMarks": 90, "grade": "A1", "isAbsent": false }
+         ]
+       }
+     }
+     ```
+   - Render a clean green **"અધિકૃત શાળા પરિણામ ચકાસાયું (VERIFIED RESULT)"** screen right inside the app showing:
+     - School Name & Verification Code (`verificationCode`)
+     - Student Name (`nameGu` & `nameEn`), GR Number, Class-Section, Roll/Seat No
+     - Exam Name & Academic Year
+     - Total Marks (`obtained / max`), Percentage, Grade, Rank, Pass/Fail & Attendance (`attendancePresent / attendanceTotal`)
+     - Subject-wise Marks Table (`subjects[]`)
+     - **Direct Web Verification Link Card (MUST SHOW)**:
+       Show the full clickable `verifyUrl` (`https://school.codeatinfotech.com/verify/result/...`) with **"Open Web Verify Page"** (opens in system/in-app browser) + **"Copy Web Link"** + **"Scan Another QR"** buttons!
+   - If `{ valid: false }`, show clear red alert `"આ QR કોડ અમાન્ય છે અથવા પરિણામ રેકોર્ડ મળ્યો નથી"` with `"ફરીથી સ્કેન કરો"` button.
+
+================================================================================
+2. PRINT MARKSHEET REPLACEMENT -> CONTACT ADMIN & REQUEST PHYSICAL MARKSHEET
+================================================================================
+User Requirement:
+Remove direct student self-printing of marksheets inside the Student App! When a student taps "Print Marksheet / અસલ માર્કશીટ", show a clear message telling them to contact School Admin or submit a Marksheet Print Request directly to Admin Web/App Panel.
+
+How to update Student Results & Dashboard in Existing App:
+A. **Student Results Card & Dashboard Latest Result Action**:
+   - Replace direct `/student/results/print` button/webview for Students with button label:
+     **"અસલ માર્કશીટ વિનંતી / Request Marksheet"** (or intercept tap on "Print Marksheet").
+   - If the student already has a request for that `examId` (loaded from `GET /api/student-portal/requests`), show its live badge directly on the result card (`બાકી Pending` / `મંજૂર Approved` / `તૈયાર છે - ઓફિસેથી મેળવો` / `આપી દીધી Delivered`).
+
+B. **"Contact Admin & Request Marksheet" Modal (on Tap)**:
+   - Display bilingual notice prominently:
+     Title: **"અસલ પ્રિન્ટ માર્કશીટ માટે શાળા એડમિનનો સંપર્ક કરો"**
+     Message: *"વિદ્યાર્થી એપ પરથી સીધી પ્રિન્ટ બંધ રાખવામાં આવી છે. જો તમને સહી-સિક્કાવાળી અસલ પ્રિન્ટ માર્કશીટ જોઈએ છે, તો શાળા એડમિન / ઓફિસનો સંપર્ક કરો અથવા નીચે 'એડમિનને વિનંતી મોકલો' બટન દબાવી ઓનલાઈન વિનંતી મોકલો."*
+   - Show clickable **"શાળા ઓફિસ ફોન કરો"** button using `school.phone` (`tel:{school.phone}`) if available.
+   - Show Reason Selector + Optional Note input (`સ્કોલરશીપ માટે`, `નવા પ્રવેશ / એડમિશન માટે`, `દસ્તાવેજ ચકાસણી માટે`, `અન્ય`).
+   - **"એડમિનને વિનંતી મોકલો / Submit Request"** button calls:
+     `POST https://school.codeatinfotech.com/api/student-portal/requests`
+     Headers: `Authorization: Bearer {token}`, `Content-Type: application/json`
+     Body:
+     ```json
+     {
+       "kind": "marksheet_print",
+       "examId": "<rc.examId>",
+       "examName": "ધોરણ <std> પરિણામ (<academicYear>)",
+       "academicYear": "<academicYear>",
+       "reason": "<selectedReasonAndNote>"
+     }
+     ```
+   - Backend saves the request and immediately alerts Admin / Supervisor / Clerk on Web (`/results/requests`) & Bell Notifications!
+
+================================================================================
+3. STUDENT OFFICE REQUESTS & TRACKER SCREEN (STUDENT PANEL ADDITION)
+================================================================================
+Add a new **"માર્કશીટ & ઓફિસ વિનંતીઓ / My Requests"** screen in the Student Drawer & Dashboard Quick Grid (replacing/upgrading quick print card):
+- API:
+  - Load list: `GET https://school.codeatinfotech.com/api/student-portal/requests`
+    Response: `{ requests: [...], counts: { total, pending, approved, ready, delivered, rejected }, school: { name, phone, email } }`
+  - Submit any office request: `POST https://school.codeatinfotech.com/api/student-portal/requests`
+    Supported `kind` values:
+    1) `"marksheet_print"` -> અસલ પ્રિન્ટ માર્કશીટ વિનંતી
+    2) `"bonafide"` -> બોનાફાઈડ પ્રમાણપત્ર વિનંતી (Bonafide Certificate)
+    3) `"lc_inquiry"` -> શાળા છોડ્યાનું પ્રમાણપત્ર (LC) પૂછપરછ
+    4) `"profile_correction"` -> નામ / GR / જન્મ તારીખ સુધારા વિનંતી (for locked fields)
+    5) `"other"` -> અન્ય શાળા ઓફિસ વિનંતી
+- Display each request card with Status badge (`pending`, `approved`, `ready`, `delivered`, `rejected`), submitted timestamp, student reason, and Admin Reply (`adminRemark` e.g. `"ઓફિસેથી બપોરે ૨ વાગ્યે મેળવી લો"`).
+
+================================================================================
+4. ADMIN / CLERK APP PANEL — STUDENT REQUESTS APPROVAL QUEUE (STAFF SIDE)
+================================================================================
+Inside the **School Admin / Supervisor / Clerk** drawer in the existing app, add a **"વિદ્યાર્થી વિનંતીઓ / Student Requests"** screen (matching Web `/results/requests`):
+- Load all student requests:
+  `GET https://school.codeatinfotech.com/api/results/requests?status={all|pending|approved|ready|delivered|rejected}&kind={all|marksheet_print|...}&q={search}`
+  Headers: `Authorization: Bearer {staffToken}`
+- Display KPI counters (`counts.pending`, `counts.ready`, `counts.delivered`, etc.), status filter chips, and search bar (Name / GR No / Std).
+- Each card shows Student Name (`studentNameGu` / `studentNameEn`), GR No, Class-Section, Roll No, clickable `mobileNumber` (`tel:`), `examName`, `reason`, and `createdAtDisplay`.
+- Admin/Clerk actions calling `PATCH https://school.codeatinfotech.com/api/results/requests` (`Authorization: Bearer {staffToken}`):
+  Body: `{ "requestId": req.id, "status": "approved" | "ready" | "delivered" | "rejected", "adminRemark": "..." }`
+  - Buttons: **"મંજૂર (Approve)"**, **"તૈયાર છે (Ready)"**, **"આપી દીધી (Delivered)"**, **"નામંજૂર (Reject)"**.
+  - Whenever Admin/Clerk updates status, backend automatically pushes a status notification (`type: "result"`) to that student!
+  - If `req.examId` is present, provide a **"માર્કશીટ જુઓ/પ્રિન્ટ"** button opening `https://school.codeatinfotech.com/results/print?examId={req.examId}&studentId={req.studentId}&mode=particular` for staff.
+
+================================================================================
+5. ADDITIONAL STUDENT PANEL MODULES (ACTIVITIES, GALLERY, SUBJECTS & SCHOOL INFO)
+================================================================================
+Also add these 3 extra Student Panel screens (backed by live endpoints already deployed at https://school.codeatinfotech.com) to the Student Drawer & Dashboard Quick Access:
+
+A. **School Activities & My Participations (`GET /api/student-portal/activities`)**:
+   - Query params: optional `?type=all|sports|cultural|competition|trip|party|other`
+   - Response: `{ myParticipations: [{ id, activityId, title, titleGu, type, date, academicYear, venue, description, note }], activities: [{ id, title, titleGu, type, date, academicYear, venue, description, participantCount, isParticipant, myNote }] }`
+   - UI: Top highlight cards for **મારી ભાગીદારી & સિદ્ધિઓ** (`myParticipations[]` showing achievement/teacher note) + Category filter chips + School Activities list (`તમે ભાગ લીધેલ છે` badge when `isParticipant === true`).
+
+B. **School Photo & Video Gallery (`GET /api/student-portal/gallery`)**:
+   - Event List: `GET https://school.codeatinfotech.com/api/student-portal/gallery` -> returns `{ enabled, events: [{ id, activityName, eventDate, titleCount, imageCount, coverUrl, titles }] }`
+   - Album Detail: `GET https://school.codeatinfotech.com/api/student-portal/gallery?eventId={id}` -> returns `{ enabled, event: { id, activityName, eventDate, titles: [{ id, title, images: [{ id, url, kind, originalName }] }] } }`
+   - Note: Each media `url` is relative (e.g. `/api/uploads/gallery/...`), so prefix `https://school.codeatinfotech.com` + pass `Authorization: Bearer {token}` header when loading protected gallery images/videos in mobile image/video components!
+   - UI: Event album cards (`coverUrl`, `activityName`, `eventDate`, photo count) + Fullscreen Swipe Image Viewer.
+
+C. **My Subjects, Teachers & School Directory (`GET /api/student-portal/school`)**:
+   - Response: `{ academicYear, school: { name, nameGu, code, udiseCode, principalName, boardAffiliation, address, city, taluka, district, pincode, phone, alternatePhone, email, website }, classInfo, classTeacher: { id, name, designation, subject, phone }, subjects: [{ id, name, code, shortName, type, maxMarks, teacherName }] }`
+   - UI:
+     - **Class Teacher Spotlight Card** with tap-to-call button (`classTeacher.phone`).
+     - **Class Subjects & Teachers Grid** showing every subject in syllabus (`name`, `code`, `maxMarks` / `grade`, `teacherName`).
+     - **School Official Details Card** (School Code, UDISE Code, Principal, Address, Phone, Email, Website).
+
+================================================================================
+6. CHECKLIST SUMMARY FOR VERIFICATION IN APP BUILD
+================================================================================
+- Camera opens INSIDE app for physical marksheet QR scan -> calls `POST /api/verify/result` -> displays full verified marksheet + clickable direct `verifyUrl` (`https://school.codeatinfotech.com/verify/result/...`).
+- Clicking Print Marksheet as Student does NOT print/download self-marksheet -> shows "Contact Admin" message + helpline phone + 1-tap `POST /api/student-portal/requests` ("marksheet_print").
+- Student Requests screen shows Marksheet, Bonafide, LC & Record Correction requests + live Admin remarks/status.
+- Admin/Clerk sees all student requests in App (`GET/PATCH /api/results/requests`) & Web (`/results/requests`) and can Approve / Mark Ready / Deliver / Reject with pickup remarks.
+- Student Drawer & Dashboard also expose Activities (`/api/student-portal/activities`), Gallery (`/api/student-portal/gallery`), and Subjects & School Info (`/api/student-portal/school`).
