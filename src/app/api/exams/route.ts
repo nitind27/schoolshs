@@ -11,6 +11,7 @@ import {
   componentTerms,
   finalTerm,
   getTerm,
+  isComputerTerm,
   mergeExamTermIntoMeta,
   metaFromTemplateTerms,
   parseExamTermMeta,
@@ -171,12 +172,65 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { action } = body;
 
-    if (action !== "apply" && action !== "save_template" && action !== "apply_exam") {
+    if (
+      action !== "apply" &&
+      action !== "save_template" &&
+      action !== "apply_exam" &&
+      action !== "remove_term"
+    ) {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
 
     if (action === "apply_exam") {
       return applySingleExam(session, body);
+    }
+
+    // Ek class na exam mathi juni alag Computer pariksha kadho.
+    // Fakt computer-only term j kadhay — biji pariksha (mid/final) ahiya thi
+    // kadhi shakati nathi. Nondhela guna remarks ma safe rahe chhe, fakt
+    // pariksha list mathi gayab thay chhe (data delete thato nathi).
+    if (action === "remove_term") {
+      const examId = String(body.examId || "");
+      const termKey = String(body.termKey || "");
+      if (!examId || !termKey) {
+        return NextResponse.json(
+          { error: "examId and termKey required" },
+          { status: 400 },
+        );
+      }
+      const exam = await prisma.exam.findFirst({
+        where: { id: examId, schoolId: session.schoolId },
+      });
+      if (!exam) {
+        return NextResponse.json({ error: "Exam not found" }, { status: 404 });
+      }
+      const prev = parseExamTermMeta(exam.termMeta);
+      const target = getTerm(prev, termKey);
+      if (!target) {
+        return NextResponse.json({ error: "Term not found" }, { status: 404 });
+      }
+      if (!isComputerTerm(target)) {
+        return NextResponse.json(
+          { error: "Only a Computer-only exam can be removed from here" },
+          { status: 400 },
+        );
+      }
+      const terms = prev.terms.filter((t) => t.key !== termKey);
+      const next = {
+        version: 2 as const,
+        terms,
+        midExamCount: terms.filter(
+          (t) => t.role === "component" && t.subjectScope !== "computer",
+        ).length,
+        ...(prev.termAttendance
+          ? { termAttendance: prev.termAttendance }
+          : {}),
+      };
+      await prisma.exam.update({
+        where: { id: exam.id },
+        data: { termMeta: serializeExamTermMeta(next) },
+      });
+      return NextResponse.json({ success: true });
     }
 
     if (!Array.isArray(body.templateTerms) || !body.templateTerms.length) {

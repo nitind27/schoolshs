@@ -13,6 +13,7 @@ import {
   Unlock,
   Calendar,
   Printer,
+  Trash2,
 } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ export function ExamTermDashboard({
   isAdmin,
   onPublish,
   onUnpublish,
+  onRemoveTerm,
   busyTerm,
 }: {
   classId: string;
@@ -72,6 +74,8 @@ export function ExamTermDashboard({
   isAdmin?: boolean;
   onPublish?: (term: ExamTermKey) => void;
   onUnpublish?: (term: ExamTermKey) => void;
+  /** Juni alag Computer pariksha kadho (fakt computer term mate) */
+  onRemoveTerm?: (term: TermStat) => void;
   busyTerm?: ExamTermKey | null;
 }) {
   const t = useT();
@@ -245,6 +249,22 @@ export function ExamTermDashboard({
                       {t("examTerms.unpublish")}
                     </Button>
                   )}
+                  {ts.subjectScope === "computer" &&
+                    ts.role !== "final" &&
+                    onRemoveTerm &&
+                    isAdmin && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        disabled={busyTerm === ts.key}
+                        onClick={() => onRemoveTerm(ts)}
+                        title="આ અલગ કોમ્પ્યુટર પરીક્ષા આ વર્ગમાંથી કાઢી નાખો"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {busyTerm === ts.key ? "..." : "કાઢો"}
+                      </Button>
+                    )}
                 </div>
               </CardContent>
             </Card>

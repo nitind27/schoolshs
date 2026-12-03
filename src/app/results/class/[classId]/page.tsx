@@ -167,6 +167,39 @@ export default function ResultsClassPage() {
     });
   };
 
+  /** Juni alag Computer pariksha aa class na exam mathi kadho */
+  const removeTerm = async (ts: TermStat) => {
+    if (!data?.exam?.id) return;
+    await confirm({
+      title: "કોમ્પ્યુટર પરીક્ષા કાઢો?",
+      message: `"${ts.labelGu || ts.labelEn}" આ વર્ગની પરીક્ષા યાદીમાંથી નીકળી જશે. એમાં નાખેલા ગુણ ડેટામાં સુરક્ષિત રહેશે (ડિલીટ થશે નહીં), ફક્ત પરીક્ષા હવે દેખાશે નહીં. કોમ્પ્યુટર વિષય મુખ્ય પરીક્ષાઓમાં ચાલુ રહેશે.`,
+      confirmLabel: "કાઢો",
+      variant: "destructive",
+      onConfirm: async () => {
+        setBusyTerm(ts.key);
+        try {
+          const res = await fetch("/api/exams", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "remove_term",
+              examId: data.exam!.id,
+              termKey: ts.key,
+            }),
+          });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            alert(payload.error || "પરીક્ષા કાઢી શકાઈ નહીં");
+            return;
+          }
+        } finally {
+          setBusyTerm(null);
+        }
+        load();
+      },
+    });
+  };
+
   const unpublishTerm = async (term: ExamTermKey) => {
     if (!data?.exam?.id) return;
     setBusyTerm(term);
@@ -312,6 +345,7 @@ export default function ResultsClassPage() {
           isAdmin={isAdmin}
           onPublish={publishTerm}
           onUnpublish={unpublishTerm}
+          onRemoveTerm={removeTerm}
           busyTerm={busyTerm}
         />
       )}
