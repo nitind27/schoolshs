@@ -4001,6 +4001,9 @@ const gu: Messages = {
     gunPatrakPrint: "પ્રિન્ટ",
     gunPatrakPrintAll: "બધા વિષય પ્રિન્ટ",
     gunPatrakFilled: "{{filled}} / {{total}} ગુણ ભરાયા",
+    gunPatrakExaminer: "પરીક્ષકશ્રી",
+    gunPatrakExaminerSearch: "સ્ટાફ નામ શોધો…",
+    gunPatrakExaminerHint: "સ્ટાફ પસંદ કરો — નામ સેવ થશે અને પ્રિન્ટ પર દેખાશે",
     hubFlowHint:
       "નીચે વર્ગ ખોલો — પરિણામ પ્રકાશિત, વિદ્યાર્થી કાર્ડ પ્રિન્ટ, અથવા તે વર્ગના ગુણનું કામ ચાલુ રાખો.",
     hubClassesTitle: "વર્ગ પ્રમાણે મેનેજ કરો",

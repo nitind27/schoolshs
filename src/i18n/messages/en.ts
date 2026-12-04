@@ -4041,6 +4041,9 @@ const en = {
     gunPatrakPrint: "Print",
     gunPatrakPrintAll: "Print all subjects",
     gunPatrakFilled: "{{filled}} / {{total}} marks filled",
+    gunPatrakExaminer: "પરીક્ષકશ્રી",
+    gunPatrakExaminerSearch: "Search staff name…",
+    gunPatrakExaminerHint: "Pick staff — name is saved and shown on print",
     hubFlowHint:
       "Open a class below to publish results, print student cards, or continue marks work for that class.",
     hubClassesTitle: "Manage by Class",

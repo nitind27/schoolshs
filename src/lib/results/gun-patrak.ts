@@ -64,12 +64,63 @@ export function gunPatrakExamNo(
   seatNumber: string | null | undefined,
   rollNumber: string | null | undefined,
   fallback: number,
+  opts?: { preferRoll?: boolean },
 ): string {
+  const roll = String(rollNumber || "").trim();
+  if (opts?.preferRoll) {
+    if (roll) return roll;
+    return String(fallback);
+  }
   const seat = String(seatNumber || "").trim();
   if (seat) return seat;
-  const roll = String(rollNumber || "").trim();
   if (roll) return roll;
   return String(fallback);
+}
+
+/** Songadh HS (24261004405) Std 11–12 gun-patrak: roll-wise exam nos + examiner picker. */
+export function isSongadhHs1112GunPatrak(
+  schoolCode: string | null | undefined,
+  standard: string | null | undefined,
+): boolean {
+  const code = String(schoolCode || "").trim();
+  const std = String(standard || "").trim();
+  return code === "24261004405" && (std === "11" || std === "12");
+}
+
+const EXAMINER_STORAGE_PREFIX = "gun-patrak:examiner:";
+
+export function gunPatrakExaminerStorageKey(classId: string, subjectCode?: string | null) {
+  return `${EXAMINER_STORAGE_PREFIX}${classId}:${subjectCode?.trim() || "_"}`;
+}
+
+export function readGunPatrakExaminerId(classId: string, subjectCode?: string | null): string {
+  if (typeof window === "undefined" || !classId) return "";
+  try {
+    const subjectKey = gunPatrakExaminerStorageKey(classId, subjectCode);
+    const classKey = gunPatrakExaminerStorageKey(classId, "_");
+    return localStorage.getItem(subjectKey) || localStorage.getItem(classKey) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeGunPatrakExaminerId(
+  classId: string,
+  staffId: string,
+  subjectCode?: string | null,
+) {
+  if (typeof window === "undefined" || !classId) return;
+  try {
+    const id = String(staffId || "").trim();
+    if (!id) {
+      localStorage.removeItem(gunPatrakExaminerStorageKey(classId, subjectCode));
+      return;
+    }
+    localStorage.setItem(gunPatrakExaminerStorageKey(classId, subjectCode), id);
+    localStorage.setItem(gunPatrakExaminerStorageKey(classId, "_"), id);
+  } catch {
+    /* ignore quota / private mode */
+  }
 }
 
 export function formatClassStandardLine(standard: string, section: string): string {

@@ -51,7 +51,15 @@ export async function GET(request: NextRequest) {
         },
         orderBy: [{ standard: "asc" }, { section: "asc" }],
         include: {
-          classTeacher: { select: { firstName: true, lastName: true } },
+          classTeacher: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              firstNameGu: true,
+              lastNameGu: true,
+            },
+          },
           _count: { select: { students: true } },
         },
       });
@@ -236,7 +244,15 @@ export async function GET(request: NextRequest) {
     const schoolClass = await prisma.schoolClass.findFirst({
       where: { id: classId, schoolId: session.schoolId },
       include: {
-        classTeacher: { select: { firstName: true, lastName: true } },
+        classTeacher: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            firstNameGu: true,
+            lastNameGu: true,
+          },
+        },
         students: {
           where: { status: { not: "archived" } },
         },
