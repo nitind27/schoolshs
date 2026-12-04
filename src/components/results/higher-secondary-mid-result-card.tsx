@@ -288,26 +288,43 @@ function MidResultCard({
             <th>ગુણ</th>
             <th>મેળવેલ ગુણ</th>
           </tr>
-          {rows.map((subject, index) => (
-            <tr
-              className="hs-mid-mark-row"
-              key={subject?.subjectCode || `blank-${index}`}
-            >
-              <td colSpan={2} className="hs-mid-sub">
-                {subject?.subjectName || ""}
-              </td>
-              <td className="hs-mid-num">
-                {subject ? toGuDigits(perSubjectMax) : ""}
-              </td>
-              <td className="hs-mid-num">
-                {subject
-                  ? markIsAbsent(subject)
-                    ? "AB"
-                    : toGuDigits(obtainedMark(subject, cardMode))
-                  : ""}
-              </td>
-            </tr>
-          ))}
+          {rows.map((subject, index) => {
+            const got = subject ? obtainedMark(subject, cardMode) : null;
+            const absent = subject ? markIsAbsent(subject) : false;
+            // Below pass → red: 50→17 (Std 11 mid), 100→33 (Std 12 / converted)
+            const belowPass =
+              Boolean(subject) &&
+              (absent ||
+                (got != null &&
+                  !isSubjectPassing(
+                    Number(got),
+                    perSubjectMax,
+                    undefined,
+                    data.term.passMarks,
+                  )));
+            return (
+              <tr
+                className="hs-mid-mark-row"
+                key={subject?.subjectCode || `blank-${index}`}
+              >
+                <td colSpan={2} className="hs-mid-sub">
+                  {subject?.subjectName || ""}
+                </td>
+                <td className="hs-mid-num">
+                  {subject ? toGuDigits(perSubjectMax) : ""}
+                </td>
+                <td
+                  className={`hs-mid-num${belowPass ? " hs-mid-fail-mark" : ""}`}
+                >
+                  {subject
+                    ? absent
+                      ? "AB"
+                      : toGuDigits(got)
+                    : ""}
+                </td>
+              </tr>
+            );
+          })}
           <tr className="hs-mid-gap-thin-row" aria-hidden="true">
             <td colSpan={4} className="hs-mid-gap-thin" />
           </tr>
@@ -801,6 +818,11 @@ export function HigherSecondaryMidResultCards({
         .hs-mid-fail {
           color: #7a1212 !important;
         }
+        /* મેળવેલ ગુણ below pass (17/50 or 33/100) */
+        .hs-mid-fail-mark {
+          color: #dc2626 !important;
+          font-weight: 800 !important;
+        }
         /* Portrait 1-up scaling */
         .hs-mid-portrait .hs-mid-trust-cell { height: 12mm; }
         .hs-mid-portrait .hs-mid-trust { font-size: 17.5px; }
@@ -891,6 +913,7 @@ export function HigherSecondaryMidResultCards({
           .hs-mid-index { color: #9a4a1c !important; }
           .hs-mid-section,
           .hs-mid-fail { color: #7a1212 !important; }
+          .hs-mid-fail-mark { color: #dc2626 !important; }
           .hs-mid-exam { color: #000000 !important; }
           .hs-mid-card-empty { border-color: transparent !important; }
         }

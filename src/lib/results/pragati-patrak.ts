@@ -160,6 +160,47 @@ export const PRAGATI_GRADE_BANDS = [
   { grade: "E", min: 0, label: "35% થી ઓછા" },
 ] as const;
 
+/**
+ * School 24261004404 — અભ્યાસ / વર્તણુંક grade words (official card).
+ * A → ઉત્તમ, B → સારો/સારી, C → સાધારણ, D/E → નબળો/નબળી
+ */
+export const UPPER_PRIMARY_ABHYAS_BY_GRADE: Record<string, string> = {
+  A: "ઉત્તમ",
+  B: "સારો",
+  C: "સાધારણ",
+  D: "નબળો",
+  E: "નબળો",
+};
+
+/** Official card sample: વર્તણુંક shows સારી for A–D. */
+export const UPPER_PRIMARY_VARTANUK_BY_GRADE: Record<string, string> = {
+  A: "સારી",
+  B: "સારી",
+  C: "સારી",
+  D: "સારી",
+  E: "સારી",
+};
+
+export function normalizePragatiLetterGrade(grade?: string | null): string {
+  const g = String(grade || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-E]/g, "");
+  return g.charAt(0) || "";
+}
+
+/** અભ્યાસ label from overall letter grade (A–E). */
+export function upperPrimaryAbhyasLabel(grade?: string | null): string {
+  const g = normalizePragatiLetterGrade(grade);
+  return g ? UPPER_PRIMARY_ABHYAS_BY_GRADE[g] || "" : "";
+}
+
+/** વર્તણુંક label from overall letter grade (A–E). */
+export function upperPrimaryVartanukLabel(grade?: string | null): string {
+  const g = normalizePragatiLetterGrade(grade);
+  return g ? UPPER_PRIMARY_VARTANUK_BY_GRADE[g] || "" : "";
+}
+
 export const PRAGATI_PASS_PERCENTAGE = 35;
 
 export type PragatiSubjectInput = {

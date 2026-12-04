@@ -11,6 +11,8 @@ import {
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
+  upperPrimaryAbhyasLabel,
+  upperPrimaryVartanukLabel,
   type PragatiExamTermScope,
   type PragatiSubjectInput,
   type PragatiSubjectRow,
@@ -127,6 +129,7 @@ function RemarksBlock({
   attendancePresent,
   attendanceTotal,
   showResultDate = true,
+  upperPrimaryGradeWords = false,
 }: {
   title?: string;
   result: string;
@@ -134,9 +137,14 @@ function RemarksBlock({
   attendancePresent?: number | null;
   attendanceTotal?: number | null;
   showResultDate?: boolean;
+  /** School 24261004404 — dotted line pe grade-wise અભ્યાસ / વર્તણુંક msg */
+  upperPrimaryGradeWords?: boolean;
 }) {
   const passFail =
     result === "પાસ" || result === "નાપાસ" ? result : result || "";
+  // Original layout: label + dotted line; fill msg from grade (A→ઉત્તમ …)
+  const abhyas = upperPrimaryGradeWords ? upperPrimaryAbhyasLabel(grade) : "";
+  const vartanuk = upperPrimaryGradeWords ? upperPrimaryVartanukLabel(grade) : "";
 
   return (
     <div className="pp-remarks-section">
@@ -157,12 +165,16 @@ function RemarksBlock({
 
           <div className="pp-rm-line">
             <span>અભ્યાસ</span>
-            <span className="pp-rm-dots" />
+            <span className="pp-rm-dots">
+              {abhyas ? <strong>{abhyas}</strong> : null}
+            </span>
           </div>
 
           <div className="pp-rm-line">
             <span>વર્તણુંક</span>
-            <span className="pp-rm-dots" />
+            <span className="pp-rm-dots">
+              {vartanuk ? <strong>{vartanuk}</strong> : null}
+            </span>
           </div>
 
           <div className="pp-rm-line pp-rm-attend">
@@ -709,6 +721,7 @@ export function SongadhPragatiPatrakCard({
                 attendancePresent={sem1Present}
                 attendanceTotal={sem1Total}
                 showResultDate
+                upperPrimaryGradeWords={upperPrimary}
               />
               {/* 2 — દ્વિતીય સત્ર (no result date on official form) */}
               <RemarksBlock
@@ -718,6 +731,7 @@ export function SongadhPragatiPatrakCard({
                 attendancePresent={sem2Present}
                 attendanceTotal={sem2Total}
                 showResultDate={false}
+                upperPrimaryGradeWords={upperPrimary}
               />
               {/* 3 — વર્ષાન્તે / final block (full, with result date) */}
               <RemarksBlock
@@ -727,6 +741,7 @@ export function SongadhPragatiPatrakCard({
                 attendancePresent={annualPresent}
                 attendanceTotal={annualTotal}
                 showResultDate
+                upperPrimaryGradeWords={upperPrimary}
               />
             </div>
           );
