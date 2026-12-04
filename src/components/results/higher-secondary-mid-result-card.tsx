@@ -323,16 +323,22 @@ function MidResultCard({
           </tr>
           <tr className="hs-mid-result-row">
             <td colSpan={4} className="hs-mid-res-cell hs-mid-res-bar">
-              <span className="hs-mid-res-label">પરિણામ :-</span>
-              <b className={resultLabel === "નાપાસ" ? "hs-mid-fail" : ""}>
-                {resultLabel}
-              </b>
-              {resultLabel === "પાસ" && rank != null ? (
-                <>
+              <div className="hs-mid-res-grid">
+                <div className="hs-mid-res-left">
+                  <span className="hs-mid-res-label">પરિણામ :-</span>
+                  <b className={resultLabel === "નાપાસ" ? "hs-mid-fail" : ""}>
+                    {resultLabel}
+                  </b>
+                </div>
+                <div className="hs-mid-res-right">
                   <span className="hs-mid-rank-lbl">રેન્ક :-</span>
-                  <b>{toGuDigits(rank)}</b>
-                </>
-              ) : null}
+                  <b>
+                    {resultLabel === "પાસ" && rank != null
+                      ? toGuDigits(rank)
+                      : "\u00A0"}
+                  </b>
+                </div>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -623,9 +629,10 @@ export function HigherSecondaryMidResultCards({
           padding: 0.9mm 1mm !important;
           text-align: center;
         }
+        /* Header colors matched to physical Songadh HS card */
         .hs-mid-trust {
           margin: 0 !important;
-          color: #000 !important;
+          color: #1a2744 !important;
           font-size: 12.5px;
           font-weight: 700;
           line-height: 1.2;
@@ -642,25 +649,25 @@ export function HigherSecondaryMidResultCards({
           line-height: 1.28;
         }
         .hs-mid-school {
-          color: #000 !important;
+          color: #1a2744 !important;
           font-size: 11.4px;
           font-weight: 700;
         }
         .hs-mid-index {
           margin-top: 1mm !important;
-          color: #b91c1c !important;
+          color: #9a4a1c !important;
           font-size: 10.8px;
           font-weight: 700;
         }
         .hs-mid-section {
           margin-top: 0.9mm !important;
-          color: #b91c1c !important;
+          color: #7a1212 !important;
           font-size: 11.6px;
           font-weight: 700;
         }
         .hs-mid-exam {
           margin-top: 0.9mm !important;
-          color: #000 !important;
+          color: #000000 !important;
           font-size: 10.8px;
           font-weight: 700;
         }
@@ -756,26 +763,43 @@ export function HigherSecondaryMidResultCards({
           font-weight: 700;
           line-height: 1.15;
         }
-        /* Result bar — single full-width cell so borders stay straight */
+        /* Result + Rank — one outer cell (clean borders), internal 50/50 split */
         .hs-mid-result-row td,
         .hs-mid-res-bar {
           height: 6.6mm;
-          padding: 0.55mm 2mm !important;
+          padding: 0 !important;
           text-align: left;
           font-size: 10.4px;
           font-weight: 700;
           line-height: 1.15;
           white-space: nowrap;
         }
-        .hs-mid-res-label {
-          margin-right: 2mm;
+        .hs-mid-res-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          width: 100%;
+          height: 100%;
+          min-height: 6.6mm;
+          align-items: stretch;
         }
+        .hs-mid-res-left,
+        .hs-mid-res-right {
+          display: flex;
+          align-items: center;
+          gap: 1.6mm;
+          padding: 0.55mm 2mm;
+          box-sizing: border-box;
+          min-width: 0;
+        }
+        .hs-mid-res-right {
+          border-left: 1px solid #000;
+        }
+        .hs-mid-res-label,
         .hs-mid-rank-lbl {
-          margin-left: 6mm;
-          margin-right: 2mm;
+          flex: 0 0 auto;
         }
         .hs-mid-fail {
-          color: #b91c1c !important;
+          color: #7a1212 !important;
         }
         /* Portrait 1-up scaling */
         .hs-mid-portrait .hs-mid-trust-cell { height: 12mm; }
@@ -797,7 +821,10 @@ export function HigherSecondaryMidResultCards({
         .hs-mid-portrait .hs-mid-sub { font-size: 14px; padding-left: 3mm !important; }
         .hs-mid-portrait .hs-mid-num { font-size: 14px; }
         .hs-mid-portrait .hs-mid-total-row td { height: 9.5mm; font-size: 14.5px; }
-        .hs-mid-portrait .hs-mid-result-row td { height: 9.5mm; font-size: 14px; padding: 1mm 3.5mm !important; }
+        .hs-mid-portrait .hs-mid-result-row td { height: 9.5mm; font-size: 14px; }
+        .hs-mid-portrait .hs-mid-res-grid { min-height: 9.5mm; }
+        .hs-mid-portrait .hs-mid-res-left,
+        .hs-mid-portrait .hs-mid-res-right { padding: 1mm 3.5mm; gap: 2.2mm; }
         .hs-mid-portrait .hs-mid-sign-wrap { min-height: 28mm; }
         .hs-mid-portrait .hs-mid-sign-cell {
           min-height: 28mm;
@@ -860,11 +887,11 @@ export function HigherSecondaryMidResultCards({
             break-inside: avoid;
           }
           .hs-mid-trust,
-          .hs-mid-school,
-          .hs-mid-exam { color: #000 !important; }
-          .hs-mid-index,
+          .hs-mid-school { color: #1a2744 !important; }
+          .hs-mid-index { color: #9a4a1c !important; }
           .hs-mid-section,
-          .hs-mid-fail { color: #b91c1c !important; }
+          .hs-mid-fail { color: #7a1212 !important; }
+          .hs-mid-exam { color: #000000 !important; }
           .hs-mid-card-empty { border-color: transparent !important; }
         }
         @page {
