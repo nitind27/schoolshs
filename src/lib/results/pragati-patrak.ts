@@ -16,10 +16,21 @@ export function isPragatiPatrakSchool(
   );
 }
 
-/** પ્રગતિપત્રક result — primary ધોરણ 1–8 (403/404) */
+/** પ્રગતિપત્રક result — primary ધોરણ 1–8 + બાલવાટિકા / playgroup (403/404) */
 export const PRAGATI_RESULT_STANDARDS = ["1", "2", "3", "4", "5", "6", "7", "8"] as const;
 
+export function isPragatiBalvatikaStandard(standard?: string | null): boolean {
+  const raw = String(standard || "").trim();
+  if (!raw) return false;
+  if (/^balvatika$/i.test(raw) || raw === "બાલવાટિકા") return true;
+  // Some schools store playgroup as Balvatika class name / section label
+  if (/^play\s*group$/i.test(raw) || /^playgroup$/i.test(raw)) return true;
+  if (raw === "પ્લે ગ્રુપ" || raw === "પ્લેગ્રુપ") return true;
+  return false;
+}
+
 export function isPragatiResultStandard(standard?: string | null): boolean {
+  if (isPragatiBalvatikaStandard(standard)) return true;
   const s = String(standard || "").trim().replace(/^0+/, "") || "";
   return PRAGATI_RESULT_STANDARDS.includes(
     s as (typeof PRAGATI_RESULT_STANDARDS)[number],
@@ -283,12 +294,14 @@ function norm(s: string) {
  */
 export function matchPragatiSubject(
   subjectName: string,
+  catalog: readonly PragatiSubjectDef[] = PRAGATI_PATRAK_SUBJECTS,
 ): PragatiSubjectDef | null {
   const n = norm(subjectName);
   if (!n) return null;
+  const list = catalog.length ? catalog : PRAGATI_PATRAK_SUBJECTS;
 
   // 1) Exact name / alias
-  for (const def of PRAGATI_PATRAK_SUBJECTS) {
+  for (const def of list) {
     if (norm(def.name) === n) return def;
     for (const a of def.aliases) {
       if (norm(a) === n) return def;
@@ -297,7 +310,7 @@ export function matchPragatiSubject(
 
   // 2) Subject contains an alias (prefer longest alias — more specific)
   let best: { def: PragatiSubjectDef; score: number } | null = null;
-  for (const def of PRAGATI_PATRAK_SUBJECTS) {
+  for (const def of list) {
     const tokens = [def.name, ...def.aliases].map(norm).filter(Boolean);
     for (const an of tokens) {
       // Skip tiny tokens ("ss","pe") for fuzzy contains — too ambiguous
@@ -334,9 +347,47 @@ function cleanMark(v: number | null | undefined): number | null {
 }
 
 /**
- * Build display rows from official Songadh template order only.
- * Extra exam subjects are ignored so the printed card stays 11 fixed rows.
+ * School 24261004403 — બાલવાટિકા / playgroup (50 marks per subject).
+ * Same પ્રગતિપત્રક UI as 404; subject list matches marks sheet.
  */
+export const PRAGATI_BALVATIKA_SUBJECTS: PragatiSubjectDef[] = [
+  {
+    key: "guj",
+    name: "ગુજરાતી (ભાષા)",
+    aliases: ["gujarati", "ગુજરાતી", "ગુજરાતી (ભાષા)", "guj", "ભાષા"],
+    sem1Max: 50,
+    sem2Max: 50,
+  },
+  {
+    key: "math",
+    name: "ગણિત",
+    aliases: ["math", "maths", "mathematics", "ગણિત"],
+    sem1Max: 50,
+    sem2Max: 50,
+  },
+  {
+    key: "curr",
+    name: "અભ્યાસક્રમ",
+    aliases: ["curriculum", "અભ્યાસક્રમ", "curr", "અભ્યા"],
+    sem1Max: 50,
+    sem2Max: 50,
+  },
+  {
+    key: "eng",
+    name: "અંગ્રેજી",
+    aliases: ["english", "અંગ્રેજી", "eng"],
+    sem1Max: 50,
+    sem2Max: 50,
+  },
+  {
+    key: "nyaya",
+    name: "ન્યાયશાસ્ત્ર",
+    aliases: ["nyaya", "ન્યાયશાસ્ત્ર", "ન્યા", "law"],
+    sem1Max: 50,
+    sem2Max: 50,
+  },
+];
+
 /**
  * School 24261004404 progress card.
  * પ્રથમ સત્ર is 800: ચિત્રકામ, શારીરિક શિક્ષણ and સામાન્ય જ્ઞાન show —.
@@ -358,20 +409,37 @@ export function withUpperPrimaryResultMarks(
   return def;
 }
 
+export function pragatiSubjectDefsFor(
+  schoolCode?: string | null,
+  standard?: string | null,
+): PragatiSubjectDef[] {
+  if (isPragatiBalvatikaStandard(standard)) {
+    return PRAGATI_BALVATIKA_SUBJECTS;
+  }
+  return PRAGATI_PATRAK_SUBJECTS.map((base) =>
+    withUpperPrimaryResultMarks(base, schoolCode),
+  );
+}
+
 export type PragatiExamTermScope = "all" | "sem1" | "sem2";
 
 export function buildPragatiSubjectRows(
   inputs: PragatiSubjectInput[],
-  options?: { schoolCode?: string | null; examTerm?: PragatiExamTermScope },
+  options?: {
+    schoolCode?: string | null;
+    standard?: string | null;
+    examTerm?: PragatiExamTermScope;
+  },
 ): PragatiSubjectRow[] {
   const used = new Set<number>();
   const rows: PragatiSubjectRow[] = [];
   const examTerm: PragatiExamTermScope = options?.examTerm || "all";
+  const catalog = pragatiSubjectDefsFor(options?.schoolCode, options?.standard);
 
   const pickInput = (def: PragatiSubjectDef): PragatiSubjectInput | null => {
     for (let i = 0; i < inputs.length; i++) {
       if (used.has(i)) continue;
-      const matched = matchPragatiSubject(inputs[i].name);
+      const matched = matchPragatiSubject(inputs[i].name, catalog);
       if (matched?.key === def.key) {
         used.add(i);
         return inputs[i];
@@ -380,8 +448,7 @@ export function buildPragatiSubjectRows(
     return null;
   };
 
-  for (const base of PRAGATI_PATRAK_SUBJECTS) {
-    const def = withUpperPrimaryResultMarks(base, options?.schoolCode);
+  for (const def of catalog) {
     const input = pickInput(def);
     rows.push(computeSubjectRow(def, input, examTerm));
   }

@@ -43,6 +43,11 @@
   --pp-remarks-w: 56mm;
 }
 
+/* બાલવાટિકા / playgroup — fewer subjects, taller rows */
+.pp-sheet.pp-sheet--balvatika .pp-table tbody tr {
+  height: calc(100% / 8);
+}
+
 .pp-sheet.pp-sheet--upper .pp-header,
 .pp-sheet.pp-sheet--upper .pp-legend,
 .pp-sheet.pp-sheet--upper .pp-table,

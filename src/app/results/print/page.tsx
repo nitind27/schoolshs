@@ -459,6 +459,7 @@ function PrintInner() {
       });
       const rows = buildPragatiSubjectRows(inputs, {
         schoolCode: effectiveSchoolCode,
+        standard: c.student.standard,
         examTerm: pragatiSemForFilter,
       });
       const colKey =

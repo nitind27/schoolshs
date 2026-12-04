@@ -8,6 +8,7 @@ import {
   PRAGATI_SCHOOL_BRAND,
   buildPragatiSubjectRows,
   combineTheoryInternal,
+  isPragatiBalvatikaStandard,
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
@@ -518,6 +519,7 @@ export function SongadhPragatiPatrakCard({
   // dynamic અભ્યાસ / વર્તણુંક (no 80+20 split).
   const sameAsUpperDesign =
     schoolCode === "24261004403" || schoolCode === "24261004404";
+  const isBalvatika = isPragatiBalvatikaStandard(st.standard);
   const inputs: PragatiSubjectInput[] = data.subjects.map((s) => {
     const extra = s as {
       first?: number | null;
@@ -555,6 +557,7 @@ export function SongadhPragatiPatrakCard({
 
   const rows = buildPragatiSubjectRows(inputs, {
     schoolCode,
+    standard: st.standard,
     examTerm: activeExamTerm,
   });
   const t1 = sumPragatiColumn(rows, "sem1");
@@ -579,7 +582,7 @@ export function SongadhPragatiPatrakCard({
 
   return (
     <div
-      className={`pp-sheet annual-result-card${sameAsUpperDesign ? " pp-sheet--upper" : ""}`}
+      className={`pp-sheet annual-result-card${sameAsUpperDesign ? " pp-sheet--upper" : ""}${isBalvatika ? " pp-sheet--balvatika" : ""}`}
     >
       {/* Use div (not header/aside) — CertificatePrintShell hides aside/header in print */}
       <div className="pp-header">

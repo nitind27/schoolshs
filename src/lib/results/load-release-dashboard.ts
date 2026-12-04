@@ -405,6 +405,7 @@ export async function loadReleaseDashboardData(
 
       const pRows = buildPragatiSubjectRows(inputs, {
         schoolCode,
+        standard: st.standard,
         examTerm: semScope,
       });
       const colKey =
