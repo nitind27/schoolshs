@@ -995,7 +995,11 @@ export async function buildExamPrintPayload(opts: {
         activeScopeAttendance.total ?? rc?.attendanceTotal ?? null;
       const resolvedAttendancePresent =
         activeScopeAttendance.present ?? rc?.attendancePresent ?? null;
-      const resolvedResult = rc?.result?.trim() || computedResult || null;
+      // Card par chhapato result HAMESHA fresh computed j hovo joie — saved
+      // ReportCard.result juno hoi shake (marks badlaya pachhi / juna pass-rule
+      // vakhte banelo), jethi filter (resultStatus) pass kahe pan card par
+      // "નાપાસ" chhapay evu thatu hatu. computedResult hoy to e j final.
+      const resolvedResult = computedResult || rc?.result?.trim() || null;
 
       const verifyToken = await createResultVerifyToken({
         schoolId,

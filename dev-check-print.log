@@ -1,0 +1,18 @@
+▲ Next.js 16.2.9 (Turbopack)
+- Local:         http://localhost:3199
+- Network:       http://192.168.1.28:3199
+- Environments: .env
+✓ Ready in 490ms
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead. Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+- Experiments (use with caution):
+  · serverActions
+
+ GET /login 200 in 471ms (next.js: 168ms, proxy.ts: 66ms, application-code: 238ms)
+◇ injected env (0) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+ GET /api/results/print?examId=cmtmhkyva0003ysffboau6c0p 200 in 2.4s (next.js: 610ms, proxy.ts: 14ms, application-code: 1735ms)
+ GET /api/results/print?examId=cmtmhkyv00002ysffpbu1uuh4 200 in 1602ms (next.js: 4ms, proxy.ts: 7ms, application-code: 1591ms)
+◇ injected env (0) from .env // tip: ⌘ enable debugging { debug: true }
+ GET /api/results/print?examId=cmtmhkyva0003ysffboau6c0p 200 in 1288ms (next.js: 43ms, proxy.ts: 15ms, application-code: 1230ms)
+ GET /api/results/print?examId=cmtmhkyv00002ysffpbu1uuh4 200 in 1261ms (next.js: 2ms, proxy.ts: 5ms, application-code: 1254ms)
+ GET /api/results/print?examId=cmtmhkyv00002ysffpbu1uuh4 200 in 1183ms (next.js: 1810µs, proxy.ts: 3ms, application-code: 1177ms)
+[?25h

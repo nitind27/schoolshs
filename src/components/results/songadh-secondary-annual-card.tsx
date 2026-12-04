@@ -118,7 +118,11 @@ function SongadhSecondaryCard({
     0,
   );
 
-  const passNo = rc?.passNumber?.trim() || "";
+  // પાસ નંબર field ma exam/seat number NAHI — pass thayela vidyarthi no RANK
+  const passNo =
+    (isPass || isPromoted) && !isFail && rc?.rank != null && Number(rc.rank) > 0
+      ? String(rc.rank)
+      : "";
   const hasAnyMarks =
     data.totals != null ||
     subjects.some(
@@ -181,16 +185,11 @@ function SongadhSecondaryCard({
           </span>
         </div>
         <div className="ss-ann-line ss-ann-line-gap">
-          <span className="ss-ann-field ss-ann-field-gr">
+          <span className="ss-ann-field ss-ann-field-grow">
             <span className="ss-ann-lbl">જી.આર.નં.</span>
             <span className="ss-ann-dot ss-ann-dot-grow">
               {st.grNumber ? <strong>{toGuDigits(st.grNumber)}</strong> : "\u00A0"}
             </span>
-          </span>
-          <span className="ss-ann-field ss-ann-field-grow">
-            <span className="ss-ann-lbl">રજી. નંબર :</span>
-            {/* રજી. નંબર hamesha blank — haathe lakhva mate */}
-            <span className="ss-ann-dot ss-ann-dot-grow">{"\u00A0"}</span>
           </span>
         </div>
       </div>
@@ -293,7 +292,7 @@ function SongadhSecondaryCard({
                 : ""}
             </td>
             <td className="ss-ann-val ss-ann-bold">
-              {hasAnyMarks && isPass && !isFail && rc?.rank != null && Number(rc.rank) > 0
+              {hasAnyMarks && (isPass || isPromoted) && !isFail && rc?.rank != null && Number(rc.rank) > 0
                 ? toGuDigits(rc.rank)
                 : ""}
             </td>
