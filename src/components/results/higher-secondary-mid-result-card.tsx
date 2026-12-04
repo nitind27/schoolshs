@@ -632,7 +632,7 @@ export function HigherSecondaryMidResultCards({
         /* Header colors matched to physical Songadh HS card */
         .hs-mid-trust {
           margin: 0 !important;
-          color: #1a2744 !important;
+          color: #1d4ed8 !important;
           font-size: 12.5px;
           font-weight: 700;
           line-height: 1.2;
@@ -649,7 +649,7 @@ export function HigherSecondaryMidResultCards({
           line-height: 1.28;
         }
         .hs-mid-school {
-          color: #1a2744 !important;
+          color: #1e3a8a !important;
           font-size: 11.4px;
           font-weight: 700;
         }
@@ -886,8 +886,8 @@ export function HigherSecondaryMidResultCards({
             page-break-inside: avoid;
             break-inside: avoid;
           }
-          .hs-mid-trust,
-          .hs-mid-school { color: #1a2744 !important; }
+          .hs-mid-trust { color: #1d4ed8 !important; }
+          .hs-mid-school { color: #1e3a8a !important; }
           .hs-mid-index { color: #9a4a1c !important; }
           .hs-mid-section,
           .hs-mid-fail { color: #7a1212 !important; }
