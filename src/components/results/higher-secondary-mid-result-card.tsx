@@ -367,18 +367,18 @@ function MidResultCard({
             background: "#fff",
           }}
         >
-          <div style={{ fontSize: compact ? "7.4px" : "9.8px", lineHeight: 1.32, color: "#111", minWidth: 0 }}>
+          <div style={{ fontSize: compact ? "8.6px" : "11px", lineHeight: 1.32, color: "#111", minWidth: 0 }}>
             <div style={{ fontWeight: 800 }}>ઓનલાઈન પરિણામ ચકાસણી</div>
             <div style={{ fontWeight: 600, opacity: 0.85 }}>
               Google Lens વડે QR સ્કેન કરો
             </div>
-            <div style={{ fontFamily: "monospace", fontWeight: 700, fontSize: compact ? "7px" : "8.8px" }}>
+            <div style={{ fontFamily: "monospace", fontWeight: 700, fontSize: compact ? "8px" : "10px" }}>
               {resultVerificationCode(student.verifyToken)}
             </div>
           </div>
           <ResultVerifyQr
             token={student.verifyToken}
-            sizeMm={compact ? 15.5 : 21}
+            sizeMm={compact ? 16.5 : 22}
             color="#000"
             showCaption={false}
           />
@@ -591,76 +591,76 @@ export function HigherSecondaryMidResultCards({
         }
         /* Header rows (Row 1 = Trust box, Row 2 = School/Index/Section/Exam box) */
         .hs-mid-trust-cell {
-          height: 8mm;
-          padding: 0.8mm 1mm !important;
+          height: 8.5mm;
+          padding: 0.9mm 1mm !important;
           text-align: center;
         }
         .hs-mid-trust {
           margin: 0 !important;
           color: #000 !important;
-          font-size: 11px;
+          font-size: 12.5px;
           font-weight: 700;
           line-height: 1.2;
           white-space: nowrap;
         }
         .hs-mid-header-cell {
-          height: 24mm;
-          padding: 1.5mm 1mm !important;
+          height: 25mm;
+          padding: 1.4mm 1mm !important;
           text-align: center;
         }
         .hs-mid-header-cell p {
           margin: 0;
           font-weight: 700;
-          line-height: 1.3;
+          line-height: 1.28;
         }
         .hs-mid-school {
           color: #000 !important;
-          font-size: 9.6px;
+          font-size: 11.4px;
           font-weight: 700;
         }
         .hs-mid-index {
-          margin-top: 1.1mm !important;
+          margin-top: 1mm !important;
           color: #b91c1c !important;
-          font-size: 9px;
+          font-size: 10.8px;
           font-weight: 700;
         }
         .hs-mid-section {
-          margin-top: 1mm !important;
+          margin-top: 0.9mm !important;
           color: #b91c1c !important;
-          font-size: 9.8px;
+          font-size: 11.6px;
           font-weight: 700;
         }
         .hs-mid-exam {
-          margin-top: 1mm !important;
+          margin-top: 0.9mm !important;
           color: #000 !important;
-          font-size: 9px;
+          font-size: 10.8px;
           font-weight: 700;
         }
         /* Student info rows */
         .hs-mid-name-row td {
-          height: 7mm;
+          height: 7.4mm;
           padding: 0.6mm 1.1mm !important;
           line-height: 1.2;
         }
         .hs-mid-name-label {
           text-align: center;
-          font-size: 8.8px;
+          font-size: 10.4px;
           font-weight: 700;
           white-space: nowrap;
         }
         .hs-mid-name-value {
           text-align: left;
           padding-left: 1.6mm !important;
-          font-size: 9px;
+          font-size: 10.8px;
           font-weight: 700;
         }
         .hs-mid-gr-row td {
-          height: 12mm;
+          height: 12.5mm;
           padding: 0.7mm 0.8mm !important;
           text-align: center;
-          font-size: 9px;
+          font-size: 10.6px;
           font-weight: 700;
-          line-height: 1.4;
+          line-height: 1.35;
         }
         .hs-mid-stack span {
           display: block;
@@ -672,68 +672,68 @@ export function HigherSecondaryMidResultCards({
           margin-top: 0.5mm;
         }
         .hs-mid-meta-row td {
-          height: 6mm;
+          height: 6.6mm;
           padding: 0.5mm 0.6mm !important;
           text-align: center;
-          font-size: 8.8px;
+          font-size: 10.4px;
           font-weight: 700;
           line-height: 1.15;
           white-space: nowrap;
         }
         /* Blank separator bands */
         .hs-mid-gap-band {
-          height: 4.5mm;
+          height: 3.6mm;
           padding: 0 !important;
         }
         .hs-mid-gap-thin {
-          height: 2.8mm;
+          height: 2.2mm;
           padding: 0 !important;
         }
         /* Marks table */
         .hs-mid-th-row th {
-          height: 6mm;
+          height: 6.6mm;
           padding: 0.5mm 0.7mm !important;
           text-align: center;
-          font-size: 9.2px;
+          font-size: 10.8px;
           font-weight: 700;
           line-height: 1.15;
         }
         .hs-mid-mark-row td {
-          height: 6mm;
+          height: 6.4mm;
           padding: 0.45mm 0.8mm !important;
           line-height: 1.15;
         }
         .hs-mid-dense .hs-mid-mark-row td {
-          height: 5.2mm;
+          height: 5.6mm;
         }
         .hs-mid-dense .hs-mid-gap-band {
-          height: 3.5mm;
+          height: 2.8mm;
         }
         .hs-mid-sub {
           text-align: left;
           padding-left: 1.6mm !important;
-          font-size: 9px;
+          font-size: 10.6px;
           font-weight: 600;
         }
         .hs-mid-num {
           text-align: center;
-          font-size: 9.2px;
+          font-size: 10.8px;
           font-weight: 600;
         }
         .hs-mid-total-row td {
-          height: 6mm;
+          height: 6.6mm;
           padding: 0.45mm 0.8mm !important;
           text-align: center;
-          font-size: 9.2px;
+          font-size: 10.8px;
           font-weight: 700;
           line-height: 1.15;
         }
         /* Result & rank 4-cell row */
         .hs-mid-result-row td {
-          height: 6mm;
+          height: 6.6mm;
           padding: 0.45mm 0.6mm !important;
           text-align: center;
-          font-size: 8.8px;
+          font-size: 10.4px;
           font-weight: 700;
           line-height: 1.15;
         }
@@ -743,39 +743,39 @@ export function HigherSecondaryMidResultCards({
         /* Signature area: bottom-aligned labels inside tall signature boxes */
         .hs-mid-sign td {
           height: 50%;
-          min-height: 13mm;
+          min-height: 12mm;
           padding: 1mm 1mm 2mm !important;
           text-align: center;
           vertical-align: bottom !important;
-          font-size: 8.8px;
+          font-size: 10.4px;
           font-weight: 700;
           line-height: 1.2;
         }
         /* Portrait 1-up scaling */
         .hs-mid-portrait .hs-mid-trust-cell { height: 12mm; }
-        .hs-mid-portrait .hs-mid-trust { font-size: 16px; }
+        .hs-mid-portrait .hs-mid-trust { font-size: 17.5px; }
         .hs-mid-portrait .hs-mid-header-cell { height: 34mm; padding: 2.5mm 2mm !important; }
-        .hs-mid-portrait .hs-mid-school { font-size: 14px; }
-        .hs-mid-portrait .hs-mid-index { font-size: 13px; margin-top: 1.2mm !important; }
-        .hs-mid-portrait .hs-mid-section { font-size: 14px; margin-top: 1mm !important; }
-        .hs-mid-portrait .hs-mid-exam { font-size: 13px; margin-top: 1mm !important; }
-        .hs-mid-portrait .hs-mid-name-row td { height: 10mm; }
-        .hs-mid-portrait .hs-mid-name-label { font-size: 12.5px; }
-        .hs-mid-portrait .hs-mid-name-value { font-size: 13px; padding-left: 3mm !important; }
-        .hs-mid-portrait .hs-mid-gr-row td { height: 17mm; font-size: 12.5px; }
-        .hs-mid-portrait .hs-mid-meta-row td { height: 9mm; font-size: 12.5px; }
-        .hs-mid-portrait .hs-mid-gap-band { height: 7mm; }
-        .hs-mid-portrait .hs-mid-gap-thin { height: 4mm; }
-        .hs-mid-portrait .hs-mid-th-row th { height: 9mm; font-size: 13px; }
-        .hs-mid-portrait .hs-mid-mark-row td { height: 9mm; }
-        .hs-mid-portrait .hs-mid-sub { font-size: 12.5px; padding-left: 3mm !important; }
-        .hs-mid-portrait .hs-mid-num { font-size: 12.5px; }
-        .hs-mid-portrait .hs-mid-total-row td { height: 9mm; font-size: 13px; }
-        .hs-mid-portrait .hs-mid-result-row td { height: 9mm; font-size: 12.5px; }
+        .hs-mid-portrait .hs-mid-school { font-size: 15.5px; }
+        .hs-mid-portrait .hs-mid-index { font-size: 14.5px; margin-top: 1.2mm !important; }
+        .hs-mid-portrait .hs-mid-section { font-size: 15.5px; margin-top: 1mm !important; }
+        .hs-mid-portrait .hs-mid-exam { font-size: 14.5px; margin-top: 1mm !important; }
+        .hs-mid-portrait .hs-mid-name-row td { height: 10.5mm; }
+        .hs-mid-portrait .hs-mid-name-label { font-size: 14px; }
+        .hs-mid-portrait .hs-mid-name-value { font-size: 14.5px; padding-left: 3mm !important; }
+        .hs-mid-portrait .hs-mid-gr-row td { height: 17mm; font-size: 14px; }
+        .hs-mid-portrait .hs-mid-meta-row td { height: 9.5mm; font-size: 14px; }
+        .hs-mid-portrait .hs-mid-gap-band { height: 6mm; }
+        .hs-mid-portrait .hs-mid-gap-thin { height: 3.5mm; }
+        .hs-mid-portrait .hs-mid-th-row th { height: 9.5mm; font-size: 14.5px; }
+        .hs-mid-portrait .hs-mid-mark-row td { height: 9.5mm; }
+        .hs-mid-portrait .hs-mid-sub { font-size: 14px; padding-left: 3mm !important; }
+        .hs-mid-portrait .hs-mid-num { font-size: 14px; }
+        .hs-mid-portrait .hs-mid-total-row td { height: 9.5mm; font-size: 14.5px; }
+        .hs-mid-portrait .hs-mid-result-row td { height: 9.5mm; font-size: 14px; }
         .hs-mid-portrait .hs-mid-sign td {
           min-height: 22mm;
           padding-bottom: 3mm !important;
-          font-size: 12.5px;
+          font-size: 14px;
         }
         @page hs-mid-a4-landscape {
           size: A4 landscape;
