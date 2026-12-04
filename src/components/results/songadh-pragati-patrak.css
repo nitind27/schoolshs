@@ -30,6 +30,14 @@
   overflow: hidden;
 }
 
+/* 24261004404 — table header slightly larger by default */
+.pp-sheet.pp-sheet--upper .pp-table th,
+.pp-sheet.pp-sheet--upper .pp-th-max,
+.pp-sheet.pp-sheet--upper .pp-th-obt,
+.pp-sheet.pp-sheet--upper .pp-col-detail {
+  font-size: var(--pp-font-table-head, 11.5px) !important;
+}
+
 /* 24261004404 — white card, maroon text unchanged */
 .pp-sheet.pp-sheet--upper {
   --pp-paper: #ffffff;
@@ -340,20 +348,20 @@
 .pp-table th {
   font-weight: 800;
   background: rgba(180, 40, 40, 0.08);
-  font-size: 9px;
-  padding: 0.5mm 0.2mm;
+  font-size: var(--pp-font-table-head, 11.5px);
+  padding: 0.55mm 0.25mm;
   line-height: 1.22;
   white-space: normal;
 }
 
 .pp-th-max,
 .pp-th-obt {
-  font-size: 8.5px !important;
-  line-height: 1.05;
+  font-size: var(--pp-font-table-head, 11.5px) !important;
+  line-height: 1.12;
 }
 
 .pp-col-detail {
-  font-size: 11px !important;
+  font-size: var(--pp-font-table-head, 11.5px) !important;
 }
 
 .pp-table--split {
@@ -375,8 +383,8 @@
 .pp-table--split .pp-th-max,
 .pp-table--split .pp-th-obt,
 .pp-table--split .pp-th-grd {
-  font-size: 7.6px !important;
-  line-height: 1.05;
+  font-size: calc(var(--pp-font-table-head, 11.5px) * 0.78) !important;
+  line-height: 1.08;
 }
 
 .pp-table--split .pp-cell-total {

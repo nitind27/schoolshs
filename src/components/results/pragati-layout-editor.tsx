@@ -84,7 +84,15 @@ const GROUPS: { title: string; fields: Field[] }[] = [
   {
     title: "ગુણ ટેબલ",
     fields: [
-      { key: "fontTable", label: "ફોન્ટ", min: 8, max: 16, step: 0.5, unit: "px" },
+      { key: "fontTable", label: "રો ફોન્ટ", min: 8, max: 16, step: 0.5, unit: "px" },
+      {
+        key: "fontTableHead",
+        label: "હેડર ફોન્ટ (વિગત / સત્ર)",
+        min: 8,
+        max: 16,
+        step: 0.5,
+        unit: "px",
+      },
       { key: "colSubject", label: "વિષય કોલમ પહોળાઈ", min: 16, max: 40, step: 0.5, unit: "%" },
     ],
   },

@@ -25,6 +25,8 @@ export type PragatiLayout = {
   studentPadY: number;
   studentPadX: number;
   fontTable: number;
+  /** Marks table header (વિગત / પ્રથમ સત્ર / કુલ ગુણ …) */
+  fontTableHead: number;
   colSubject: number;
   remarksW: number;
   fontRemarks: number;
@@ -54,6 +56,7 @@ export const DEFAULT_PRAGATI_LAYOUT: PragatiLayout = {
   studentPadY: 0.7,
   studentPadX: 1.4,
   fontTable: 11,
+  fontTableHead: 11.5,
   colSubject: 26,
   remarksW: 58,
   fontRemarks: 10,
@@ -106,6 +109,7 @@ export function pragatiLayoutStyle(layout: PragatiLayout): Record<string, string
     "--pp-student-pad-y": `${layout.studentPadY}mm`,
     "--pp-student-pad-x": `${layout.studentPadX}mm`,
     "--pp-font-table": `${layout.fontTable}px`,
+    "--pp-font-table-head": `${layout.fontTableHead}px`,
     "--pp-col-subject": `${layout.colSubject}%`,
     "--pp-remarks-w": `${layout.remarksW}mm`,
     "--pp-font-remarks": `${layout.fontRemarks}px`,
