@@ -322,57 +322,34 @@ function MidResultCard({
             <td colSpan={4} className="hs-mid-gap-band" />
           </tr>
           <tr className="hs-mid-result-row">
-            <td className="hs-mid-res-cell">પરિણામ :-</td>
-            <td className="hs-mid-res-cell">
+            <td colSpan={4} className="hs-mid-res-cell hs-mid-res-bar">
+              <span className="hs-mid-res-label">પરિણામ :-</span>
               <b className={resultLabel === "નાપાસ" ? "hs-mid-fail" : ""}>
                 {resultLabel}
               </b>
-            </td>
-            <td className="hs-mid-res-cell">
-              {resultLabel === "પાસ" ? "રેન્ક :-" : ""}
-            </td>
-            <td className="hs-mid-res-cell">
-              <b>{resultLabel === "પાસ" && rank != null ? toGuDigits(rank) : ""}</b>
+              {resultLabel === "પાસ" && rank != null ? (
+                <>
+                  <span className="hs-mid-rank-lbl">રેન્ક :-</span>
+                  <b>{toGuDigits(rank)}</b>
+                </>
+              ) : null}
             </td>
           </tr>
         </tbody>
       </table>
 
-      <table className="hs-mid-sign">
-        <colgroup>
-          <col style={{ width: "48%" }} />
-          <col style={{ width: "52%" }} />
-        </colgroup>
-        <tbody>
-          <tr>
-            <td>વર્ગ શિક્ષકની સહી</td>
-            <td>આચાર્યશ્રીની સહી</td>
-          </tr>
-          <tr>
-            <td>વાલીની સહી</td>
-            <td>વિદ્યાર્થીની સહી</td>
-          </tr>
-        </tbody>
-      </table>
+      {/* 3 signatures only — વિદ્યાર્થીની સહી removed */}
+      <div className="hs-mid-sign-wrap">
+        <div className="hs-mid-sign-cell">વાલીની સહી</div>
+        <div className="hs-mid-sign-cell">વર્ગ શિક્ષકની સહી</div>
+        <div className="hs-mid-sign-cell">આચાર્યશ્રીની સહી</div>
+      </div>
       {student.verifyToken ? (
-        <div
-          style={{
-            flex: "0 0 auto",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: compact ? "2mm" : "3mm",
-            borderTop: "1px solid #000",
-            padding: compact ? "1.2mm 1.5mm" : "2mm 3.5mm",
-            background: "#fff",
-          }}
-        >
-          <div style={{ fontSize: compact ? "8.6px" : "11px", lineHeight: 1.32, color: "#111", minWidth: 0 }}>
-            <div style={{ fontWeight: 800 }}>ઓનલાઈન પરિણામ ચકાસણી</div>
-            <div style={{ fontWeight: 600, opacity: 0.85 }}>
-              Google Lens વડે QR સ્કેન કરો
-            </div>
-            <div style={{ fontFamily: "monospace", fontWeight: 700, fontSize: compact ? "8px" : "10px" }}>
+        <div className={`hs-mid-verify${compact ? " hs-mid-verify-compact" : ""}`}>
+          <div className="hs-mid-verify-text">
+            <div className="hs-mid-verify-title">ઓનલાઈન પરિણામ ચકાસણી</div>
+            <div className="hs-mid-verify-hint">Google Lens વડે QR સ્કેન કરો</div>
+            <div className="hs-mid-verify-code">
               {resultVerificationCode(student.verifyToken)}
             </div>
           </div>
@@ -541,19 +518,15 @@ export function HigherSecondaryMidResultCards({
           border-color: #cbd5e1;
           background: transparent;
         }
-        .hs-mid-sheet,
-        .hs-mid-sign {
+        .hs-mid-sheet {
           width: 100%;
           border-collapse: collapse;
           border-spacing: 0;
           table-layout: fixed;
-        }
-        .hs-mid-sheet {
           flex: 0 0 auto;
         }
         .hs-mid-sheet th,
-        .hs-mid-sheet td,
-        .hs-mid-sign td {
+        .hs-mid-sheet td {
           border: 1px solid #000;
           color: #000;
           box-sizing: border-box;
@@ -566,28 +539,83 @@ export function HigherSecondaryMidResultCards({
           border-top: 0;
         }
         .hs-mid-sheet th:first-child,
-        .hs-mid-sheet td:first-child,
-        .hs-mid-sign td:first-child {
+        .hs-mid-sheet td:first-child {
           border-left: 0;
         }
         .hs-mid-sheet th:last-child,
-        .hs-mid-sheet td:last-child,
-        .hs-mid-sign td:last-child {
+        .hs-mid-sheet td:last-child {
           border-right: 0;
         }
-        .hs-mid-sign {
+        /* Signatures: 3 equal boxes — clean shared borders, no stepped joins */
+        .hs-mid-sign-wrap {
           flex: 1 1 auto;
-          min-height: 0;
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          min-height: 18mm;
           margin-top: -1px;
+          border-bottom: 1px solid #000;
+          box-sizing: border-box;
+          background: #fff;
         }
-        .hs-mid-sign tbody {
-          height: 100%;
+        .hs-mid-sign-cell {
+          display: flex;
+          align-items: flex-end;
+          justify-content: center;
+          min-width: 0;
+          min-height: 18mm;
+          padding: 1.5mm 1.2mm 2.4mm;
+          border-top: 1px solid #000;
+          border-right: 1px solid #000;
+          box-sizing: border-box;
+          text-align: center;
+          font-size: 10.4px;
+          font-weight: 700;
+          line-height: 1.2;
+          white-space: nowrap;
+          color: #000;
         }
-        .hs-mid-sign tr {
-          height: 50%;
+        .hs-mid-sign-cell:last-child {
+          border-right: 0;
         }
-        .hs-mid-sign tr:last-child td {
-          border-bottom: 0;
+        .hs-mid-verify {
+          flex: 0 0 auto;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 3mm;
+          margin-top: -1px;
+          border-top: 1px solid #000;
+          padding: 2mm 3.5mm;
+          background: #fff;
+          box-sizing: border-box;
+        }
+        .hs-mid-verify-compact {
+          gap: 2mm;
+          padding: 1.2mm 1.5mm;
+        }
+        .hs-mid-verify-text {
+          min-width: 0;
+          color: #111;
+          line-height: 1.32;
+          font-size: 11px;
+        }
+        .hs-mid-verify-compact .hs-mid-verify-text {
+          font-size: 8.6px;
+        }
+        .hs-mid-verify-title {
+          font-weight: 800;
+        }
+        .hs-mid-verify-hint {
+          font-weight: 600;
+          opacity: 0.85;
+        }
+        .hs-mid-verify-code {
+          font-family: monospace;
+          font-weight: 700;
+          font-size: 10px;
+        }
+        .hs-mid-verify-compact .hs-mid-verify-code {
+          font-size: 8px;
         }
         /* Header rows (Row 1 = Trust box, Row 2 = School/Index/Section/Exam box) */
         .hs-mid-trust-cell {
@@ -728,28 +756,26 @@ export function HigherSecondaryMidResultCards({
           font-weight: 700;
           line-height: 1.15;
         }
-        /* Result & rank 4-cell row */
-        .hs-mid-result-row td {
+        /* Result bar — single full-width cell so borders stay straight */
+        .hs-mid-result-row td,
+        .hs-mid-res-bar {
           height: 6.6mm;
-          padding: 0.45mm 0.6mm !important;
-          text-align: center;
+          padding: 0.55mm 2mm !important;
+          text-align: left;
           font-size: 10.4px;
           font-weight: 700;
           line-height: 1.15;
+          white-space: nowrap;
+        }
+        .hs-mid-res-label {
+          margin-right: 2mm;
+        }
+        .hs-mid-rank-lbl {
+          margin-left: 6mm;
+          margin-right: 2mm;
         }
         .hs-mid-fail {
           color: #b91c1c !important;
-        }
-        /* Signature area: bottom-aligned labels inside tall signature boxes */
-        .hs-mid-sign td {
-          height: 50%;
-          min-height: 12mm;
-          padding: 1mm 1mm 2mm !important;
-          text-align: center;
-          vertical-align: bottom !important;
-          font-size: 10.4px;
-          font-weight: 700;
-          line-height: 1.2;
         }
         /* Portrait 1-up scaling */
         .hs-mid-portrait .hs-mid-trust-cell { height: 12mm; }
@@ -771,10 +797,11 @@ export function HigherSecondaryMidResultCards({
         .hs-mid-portrait .hs-mid-sub { font-size: 14px; padding-left: 3mm !important; }
         .hs-mid-portrait .hs-mid-num { font-size: 14px; }
         .hs-mid-portrait .hs-mid-total-row td { height: 9.5mm; font-size: 14.5px; }
-        .hs-mid-portrait .hs-mid-result-row td { height: 9.5mm; font-size: 14px; }
-        .hs-mid-portrait .hs-mid-sign td {
-          min-height: 22mm;
-          padding-bottom: 3mm !important;
+        .hs-mid-portrait .hs-mid-result-row td { height: 9.5mm; font-size: 14px; padding: 1mm 3.5mm !important; }
+        .hs-mid-portrait .hs-mid-sign-wrap { min-height: 28mm; }
+        .hs-mid-portrait .hs-mid-sign-cell {
+          min-height: 28mm;
+          padding: 2.5mm 2mm 4mm;
           font-size: 14px;
         }
         @page hs-mid-a4-landscape {

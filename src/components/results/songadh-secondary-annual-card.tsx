@@ -328,7 +328,7 @@ function SongadhSecondaryCard({
           {data.verifyToken ? (
             <ResultVerifyQr
               token={data.verifyToken}
-              sizeMm={compact ? 15.5 : 22}
+              sizeMm={compact ? 16.5 : 23}
               color={INK}
               showCaption={true}
               caption="ચકાસણી QR"
@@ -502,7 +502,7 @@ export function SongadhSecondaryAnnualCards({
         }
         .ss-ann-header {
           flex: 0 0 auto;
-          padding: 2.4mm 2.2mm 1.8mm;
+          padding: 2.2mm 2mm 1.6mm;
           text-align: center;
           background: linear-gradient(180deg, #fff5f9 0%, #ffffff 100%);
           border-bottom: 0.7px solid rgba(168, 36, 104, 0.28);
@@ -514,43 +514,43 @@ export function SongadhSecondaryAnnualCards({
           word-break: normal;
         }
         .ss-ann-school {
-          font-size: 12.4px;
+          font-size: 13.8px;
           font-weight: 800;
-          line-height: 1.22;
+          line-height: 1.2;
           letter-spacing: 0.01em;
           white-space: nowrap;
         }
         .ss-ann-title {
-          margin-top: 1mm !important;
-          font-size: 9.1px;
+          margin-top: 0.85mm !important;
+          font-size: 10.6px;
           font-weight: 700;
-          line-height: 1.3;
+          line-height: 1.28;
         }
         .ss-ann-section {
-          margin-top: 0.85mm !important;
-          font-size: 11.2px;
+          margin-top: 0.75mm !important;
+          font-size: 12.6px;
           font-weight: 800;
-          line-height: 1.2;
+          line-height: 1.18;
           letter-spacing: 0.02em;
         }
         .ss-ann-dot-yr {
-          min-width: 5.8mm;
+          min-width: 6.2mm;
           margin: 0 0.5mm;
           text-align: center;
         }
         .ss-ann-student {
           flex: 0 0 auto;
-          padding: 2mm 2.6mm 2mm;
-          font-size: 8.9px;
+          padding: 1.7mm 2.4mm 1.7mm;
+          font-size: 10.4px;
           font-weight: 600;
-          line-height: 1.45;
+          line-height: 1.4;
           color: ${INK};
         }
         .ss-ann-line {
           display: flex;
           align-items: flex-end;
           gap: 1.2mm;
-          margin-bottom: 1.35mm;
+          margin-bottom: 1.15mm;
           white-space: nowrap;
         }
         .ss-ann-line:last-child {
@@ -626,28 +626,28 @@ export function SongadhSecondaryAnnualCards({
           border-right: 0;
         }
         .ss-ann-table thead th {
-          height: 9.6mm;
-          font-size: 8px;
+          height: 9.2mm;
+          font-size: 9.4px;
           font-weight: 800;
-          line-height: 1.15;
+          line-height: 1.12;
           background: linear-gradient(180deg, #fce7f1 0%, #fff7fb 100%);
           letter-spacing: 0.01em;
         }
         .ss-ann-row td {
-          height: 7.8mm;
-          font-size: 9px;
+          height: 7.4mm;
+          font-size: 10.4px;
           line-height: 1.1;
         }
         .ss-ann-row:nth-child(even) td {
           background: rgba(168, 36, 104, 0.028);
         }
         .ss-ann-dense .ss-ann-row td {
-          height: 6.8mm;
+          height: 6.5mm;
         }
         .ss-ann-sub {
           text-align: left !important;
           padding-left: 1.9mm !important;
-          font-size: 9px !important;
+          font-size: 10.4px !important;
           font-weight: 600;
           white-space: nowrap;
           overflow: hidden;
@@ -661,8 +661,8 @@ export function SongadhSecondaryAnnualCards({
           font-weight: 800 !important;
         }
         .ss-ann-total td {
-          height: 8.6mm;
-          font-size: 9.2px;
+          height: 8.2mm;
+          font-size: 10.6px;
           font-weight: 800;
           background: #fff0f6 !important;
           border-top-width: 1.4px;
@@ -676,43 +676,54 @@ export function SongadhSecondaryAnnualCards({
           flex: 1 1 auto;
           display: flex;
           flex-direction: column;
-          justify-content: flex-end;
-          gap: 0.9mm;
-          padding: 1.6mm 2.4mm 2mm;
-          font-size: 8.9px;
+          justify-content: flex-start;
+          gap: 0;
+          min-height: 0;
+          padding: 2mm 2.4mm 2.2mm;
+          font-size: 10.4px;
           font-weight: 600;
-          line-height: 1.45;
+          line-height: 1.4;
           color: ${INK};
           background: linear-gradient(180deg, #ffffff 0%, #fff8fb 100%);
         }
         .ss-ann-footer-top {
+          flex: 0 0 auto;
           display: flex;
-          align-items: center;
+          align-items: flex-start;
           justify-content: space-between;
-          gap: 1.8mm;
+          gap: 2.5mm;
+          padding-bottom: 1.4mm;
         }
         .ss-ann-footer-meta {
           flex: 1 1 auto;
           min-width: 0;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          gap: 1.4mm;
+          padding-top: 0.6mm;
         }
         .ss-ann-pass-line {
-          margin-bottom: 0.2mm;
+          margin-bottom: 0;
         }
         .ss-ann-dot-pass {
-          width: 34mm;
+          width: 36mm;
         }
         .ss-ann-att-line {
-          gap: 1.1mm;
+          gap: 1.2mm;
+          margin-bottom: 0;
         }
         .ss-ann-dot-att {
           flex: 1 1 0;
           min-width: 8mm;
         }
         .ss-ann-result {
-          margin-top: 0.4mm;
-          padding-top: 1mm;
+          flex: 0 0 auto;
+          margin: 0;
+          padding: 1.5mm 0 1.5mm;
           border-top: 0.7px dashed rgba(168, 36, 104, 0.35);
-          font-size: 7.85px;
+          border-bottom: 0.7px dashed rgba(168, 36, 104, 0.28);
+          font-size: 9.2px;
           line-height: 1.35;
           white-space: nowrap;
         }
@@ -727,14 +738,17 @@ export function SongadhSecondaryAnnualCards({
           border-radius: 1.5px;
           box-decoration-break: clone;
         }
-        /* Footer signatures — fixed bottom row, left → right */
+        /* Signatures fill remaining footer height — room to sign */
         .ss-ann-signs {
+          flex: 1 1 auto;
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
-          column-gap: 2.2mm;
-          margin-top: 1.4mm;
-          padding-top: 1.2mm;
-          border-top: 0.7px dashed rgba(168, 36, 104, 0.28);
+          column-gap: 3mm;
+          align-items: stretch;
+          min-height: 11mm;
+          margin: 0;
+          padding: 1.8mm 0 0;
+          border-top: 0;
         }
         .ss-ann-sign {
           display: flex;
@@ -742,46 +756,56 @@ export function SongadhSecondaryAnnualCards({
           align-items: center;
           justify-content: flex-end;
           min-width: 0;
-          gap: 0.9mm;
+          min-height: 0;
+          gap: 1.2mm;
         }
         .ss-ann-sign-line {
           display: block;
           width: 100%;
-          height: 7.2mm;
+          flex: 1 1 auto;
+          min-height: 8mm;
           border-bottom: 1.15px dotted ${INK};
           box-sizing: border-box;
         }
         .ss-ann-sign-lbl {
-          font-size: 7.2px;
+          flex: 0 0 auto;
+          font-size: 8.8px;
           font-weight: 700;
           line-height: 1.15;
           text-align: center;
           white-space: nowrap;
           letter-spacing: 0.01em;
+          padding-bottom: 0.2mm;
         }
         .ss-ann-portrait .ss-ann-header { padding: 4.5mm 4mm 3.2mm; }
-        .ss-ann-portrait .ss-ann-school { font-size: 20px; }
-        .ss-ann-portrait .ss-ann-title { font-size: 13.5px; margin-top: 1.6mm !important; }
-        .ss-ann-portrait .ss-ann-section { font-size: 16px; margin-top: 1.2mm !important; }
+        .ss-ann-portrait .ss-ann-school { font-size: 22px; }
+        .ss-ann-portrait .ss-ann-title { font-size: 15px; margin-top: 1.6mm !important; }
+        .ss-ann-portrait .ss-ann-section { font-size: 17.5px; margin-top: 1.2mm !important; }
         .ss-ann-portrait .ss-ann-dot-yr { min-width: 10mm; }
-        .ss-ann-portrait .ss-ann-student { padding: 3mm 5mm 3.2mm; font-size: 12.5px; }
+        .ss-ann-portrait .ss-ann-student { padding: 3mm 5mm 3.2mm; font-size: 14px; }
         .ss-ann-portrait .ss-ann-line { margin-bottom: 2.1mm; }
         .ss-ann-portrait .ss-ann-dot-std { min-width: 14mm; }
         .ss-ann-portrait .ss-ann-dot-div { min-width: 14mm; }
-        .ss-ann-portrait .ss-ann-table thead th { height: 14mm; font-size: 11.5px; }
-        .ss-ann-portrait .ss-ann-row td { height: 10.8mm; font-size: 12.5px; }
-        .ss-ann-portrait .ss-ann-sub { font-size: 12px !important; padding-left: 4mm !important; }
-        .ss-ann-portrait .ss-ann-total td { height: 12mm; font-size: 13px; }
-        .ss-ann-portrait .ss-ann-footer { padding: 3.5mm 5mm 4.5mm; font-size: 12.5px; }
+        .ss-ann-portrait .ss-ann-table thead th { height: 14mm; font-size: 13px; }
+        .ss-ann-portrait .ss-ann-row td { height: 11mm; font-size: 14px; }
+        .ss-ann-portrait .ss-ann-sub { font-size: 13.5px !important; padding-left: 4mm !important; }
+        .ss-ann-portrait .ss-ann-total td { height: 12mm; font-size: 14.5px; }
+        .ss-ann-portrait .ss-ann-footer { padding: 4mm 5mm 5mm; font-size: 14px; }
+        .ss-ann-portrait .ss-ann-footer-top { gap: 4mm; padding-bottom: 2.5mm; }
+        .ss-ann-portrait .ss-ann-footer-meta { gap: 2.2mm; padding-top: 1mm; }
         .ss-ann-portrait .ss-ann-dot-pass { width: 54mm; }
-        .ss-ann-portrait .ss-ann-result { font-size: 12px; margin-top: 1.5mm; padding-top: 2mm; }
-        .ss-ann-portrait .ss-ann-signs {
-          margin-top: 3mm;
-          padding-top: 2.5mm;
-          column-gap: 5mm;
+        .ss-ann-portrait .ss-ann-result {
+          font-size: 13.5px;
+          padding: 2.4mm 0;
         }
-        .ss-ann-portrait .ss-ann-sign-line { height: 14mm; }
-        .ss-ann-portrait .ss-ann-sign-lbl { font-size: 12px; }
+        .ss-ann-portrait .ss-ann-signs {
+          column-gap: 6mm;
+          min-height: 22mm;
+          padding-top: 3mm;
+        }
+        .ss-ann-portrait .ss-ann-sign { gap: 2mm; }
+        .ss-ann-portrait .ss-ann-sign-line { min-height: 16mm; }
+        .ss-ann-portrait .ss-ann-sign-lbl { font-size: 13.5px; }
         @page ss-ann-a4-landscape {
           size: A4 landscape;
           margin: 0;
