@@ -1,4 +1,7 @@
-/** Layout tweaks for school 24261004404 પ્રગતિપત્રક. Units are mm except fonts (px) and subject column (%). */
+/** Layout tweaks for Songadh પ્રગતિપત્રક (24261004403 / 24261004404). Units: mm except fonts (px) and subject column (%). */
+export const PRAGATI_LAYOUT_SCHOOLS = ["24261004403", "24261004404"] as const;
+
+/** @deprecated use PRAGATI_LAYOUT_SCHOOLS — kept for older imports */
 export const PRAGATI_LAYOUT_SCHOOL = "24261004404";
 
 export const PRAGATI_LAYOUT_PASSWORD = "24261004404";
@@ -64,16 +67,25 @@ export const DEFAULT_PRAGATI_LAYOUT: PragatiLayout = {
   fontSign: 12,
 };
 
-const STORAGE_KEY = `pp-layout-${PRAGATI_LAYOUT_SCHOOL}`;
-
-export function isPragatiLayoutSchool(code?: string | null) {
-  return (code || "").trim() === PRAGATI_LAYOUT_SCHOOL;
+function storageKey(schoolCode?: string | null) {
+  const code = String(schoolCode || "").trim() || PRAGATI_LAYOUT_SCHOOL;
+  return `pp-layout-${code}`;
 }
 
-export function loadPragatiLayout(): PragatiLayout {
+export function isPragatiLayoutSchool(code?: string | null) {
+  const c = String(code || "").trim();
+  return (PRAGATI_LAYOUT_SCHOOLS as readonly string[]).includes(c);
+}
+
+export function loadPragatiLayout(schoolCode?: string | null): PragatiLayout {
   if (typeof window === "undefined") return DEFAULT_PRAGATI_LAYOUT;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(storageKey(schoolCode)) ||
+      // migrate: older 404-only key
+      (schoolCode === "24261004404"
+        ? window.localStorage.getItem(`pp-layout-${PRAGATI_LAYOUT_SCHOOL}`)
+        : null);
     if (!raw) return DEFAULT_PRAGATI_LAYOUT;
     const parsed = JSON.parse(raw) as Partial<PragatiLayout>;
     return { ...DEFAULT_PRAGATI_LAYOUT, ...parsed };
@@ -82,8 +94,8 @@ export function loadPragatiLayout(): PragatiLayout {
   }
 }
 
-export function savePragatiLayout(layout: PragatiLayout) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+export function savePragatiLayout(layout: PragatiLayout, schoolCode?: string | null) {
+  window.localStorage.setItem(storageKey(schoolCode), JSON.stringify(layout));
 }
 
 export function pragatiLayoutStyle(layout: PragatiLayout): Record<string, string> {

@@ -423,7 +423,8 @@ function PrintInner() {
     );
     const pragatiSemForFilter: PragatiExamTermScope =
       selectedSem ||
-      (effectiveSchoolCode === "24261004404"
+      (effectiveSchoolCode === "24261004403" ||
+      effectiveSchoolCode === "24261004404"
         ? "sem1"
         : hasSem2
           ? "all"
@@ -688,11 +689,14 @@ function PrintInner() {
       );
     }),
   );
-  // School 24261004404: પરિણામમાં મૂળભૂત રીતે ફક્ત પ્રથમ સત્ર જ રહે.
+  // 24261004403 / 04404: પરિણામમાં મૂળભૂત રીતે ફક્ત પ્રથમ સત્ર જ રહે.
   // દ્વિતીય / બંને જો user જાતે પસંદ કરે તો જ દેખાય.
+  const pragatiDefaultSem1 =
+    effectiveSchoolCode === "24261004403" ||
+    effectiveSchoolCode === "24261004404";
   const effectivePragatiSem: PragatiExamTermScope =
     selectedSem ||
-    (effectiveSchoolCode === "24261004404"
+    (pragatiDefaultSem1
       ? "sem1"
       : hasLoadedSem2
         ? "all"

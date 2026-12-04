@@ -30,7 +30,7 @@
   overflow: hidden;
 }
 
-/* 24261004404 — table header slightly larger by default */
+/* 24261004403 / 04404 — same white card design, larger table header */
 .pp-sheet.pp-sheet--upper .pp-table th,
 .pp-sheet.pp-sheet--upper .pp-th-max,
 .pp-sheet.pp-sheet--upper .pp-th-obt,
@@ -38,7 +38,6 @@
   font-size: var(--pp-font-table-head, 11.5px) !important;
 }
 
-/* 24261004404 — white card, maroon text unchanged */
 .pp-sheet.pp-sheet--upper {
   --pp-paper: #ffffff;
   --pp-remarks-w: 56mm;

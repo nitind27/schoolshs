@@ -115,27 +115,34 @@ const GROUPS: { title: string; fields: Field[] }[] = [
 
 export function usePragatiLayout(schoolCode?: string | null) {
   const enabled = isPragatiLayoutSchool(schoolCode);
+  const code = String(schoolCode || "").trim();
   const [layout, setLayout] = useState<PragatiLayout>(DEFAULT_PRAGATI_LAYOUT);
 
   useEffect(() => {
     if (!enabled) return;
-    setLayout(loadPragatiLayout());
-  }, [enabled]);
+    setLayout(loadPragatiLayout(code));
+  }, [enabled, code]);
 
   return {
     enabled,
     style: enabled ? (pragatiLayoutStyle(layout) as CSSProperties) : undefined,
     editor: enabled ? (
-      <PragatiLayoutEditor layout={layout} onChange={setLayout} />
+      <PragatiLayoutEditor
+        layout={layout}
+        schoolCode={code}
+        onChange={setLayout}
+      />
     ) : null,
   };
 }
 
 function PragatiLayoutEditor({
   layout,
+  schoolCode,
   onChange,
 }: {
   layout: PragatiLayout;
+  schoolCode?: string | null;
   onChange: (next: PragatiLayout) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -150,7 +157,12 @@ function PragatiLayoutEditor({
   };
 
   const submitPassword = () => {
-    if (password.trim() !== PRAGATI_LAYOUT_PASSWORD) {
+    const entered = password.trim();
+    // Accept shared password or the school's own UDISE code
+    if (
+      entered !== PRAGATI_LAYOUT_PASSWORD &&
+      entered !== String(schoolCode || "").trim()
+    ) {
       setError("પાસવર્ડ ખોટો છે");
       return;
     }
@@ -161,12 +173,12 @@ function PragatiLayoutEditor({
   const update = (key: keyof PragatiLayout, value: number) => {
     const next = { ...layout, [key]: value };
     onChange(next);
-    savePragatiLayout(next);
+    savePragatiLayout(next, schoolCode);
   };
 
   const reset = () => {
     onChange(DEFAULT_PRAGATI_LAYOUT);
-    savePragatiLayout(DEFAULT_PRAGATI_LAYOUT);
+    savePragatiLayout(DEFAULT_PRAGATI_LAYOUT, schoolCode);
   };
 
   return (
