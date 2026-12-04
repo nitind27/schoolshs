@@ -409,10 +409,91 @@ export function withUpperPrimaryResultMarks(
   return def;
 }
 
+/**
+ * Aliases so exam subject names (from marks sheet) match પ્રગતિપત્રક rows.
+ * Keep code-based keys stable for matching.
+ */
+const PRIMARY_403_ALIASES: Record<string, string[]> = {
+  GUJ: ["gujarati", "ગુજરાતી", "ગુજરાતી (ભાષા)", "guj", "ભાષા"],
+  MATH: ["math", "maths", "mathematics", "ગણિત"],
+  ENG: ["english", "અંગ્રેજી", "eng"],
+  HIN: ["hindi", "હિન્દી", "हिंदी", "hin"],
+  SS: ["social", "સામાજિક જ્ઞાન", "સામાજિક", "સા.જ્ઞા", "ss"],
+  SCI: ["science", "વિજ્ઞાન", "sci"],
+  ENV: ["environment", "પર્યાવરણ", "પ.વ", "env"],
+  GK: ["gk", "general knowledge", "સામાન્ય જ્ઞાન", "સા.જ્ઞા", "samanya"],
+  COMP: ["computer", "કોમ્પ્યુટર", "કમ્પ્યુટર", "કમ્પ્યુ", "comp", "ict"],
+  PT: ["pt", "p.t.", "p.t", "પી.ટી.", "physical", "pe", "શારીરિક", "શારીરિક શિક્ષણ"],
+  CURR: ["curriculum", "અભ્યાસક્રમ", "curr", "અભ્યા"],
+  NYAYA: ["nyaya", "ન્યાયશાસ્ત્ર", "ન્યા", "law"],
+};
+
+function primary403DefsFromMarksSheet(standard?: string | null): PragatiSubjectDef[] | null {
+  // Lazy import avoided — keep mapping local + sync with marks-sheet-config names/codes.
+  const std = String(standard || "").trim();
+  const balvatika = isPragatiBalvatikaStandard(std);
+  const n = balvatika
+    ? "Balvatika"
+    : std.replace(/^0+/, "") || std;
+
+  type Row = { code: string; name: string; max: number };
+  let rows: Row[] | null = null;
+  if (n === "Balvatika") {
+    rows = [
+      { code: "GUJ", name: "ગુજરાતી (ભાષા)", max: 50 },
+      { code: "MATH", name: "ગણિત", max: 50 },
+      { code: "CURR", name: "અભ્યાસક્રમ", max: 50 },
+      { code: "ENG", name: "અંગ્રેજી", max: 50 },
+      { code: "NYAYA", name: "ન્યાયશાસ્ત્ર", max: 50 },
+    ];
+  } else if (n === "1" || n === "2") {
+    rows = [
+      { code: "GUJ", name: "ગુજરાતી", max: 50 },
+      { code: "MATH", name: "ગણિત", max: 50 },
+      { code: "ENG", name: "અંગ્રેજી", max: 50 },
+      { code: "HIN", name: "હિન્દી", max: 50 },
+      { code: "SS", name: "સામાજિક જ્ઞાન", max: 50 },
+      { code: "SCI", name: "વિજ્ઞાન", max: 50 },
+    ];
+  } else if (n === "3" || n === "4" || n === "5") {
+    rows = [
+      { code: "GUJ", name: "ગુજરાતી", max: 100 },
+      { code: "MATH", name: "ગણિત", max: 100 },
+      { code: "ENV", name: "પર્યાવરણ", max: 100 },
+      { code: "HIN", name: "હિન્દી", max: 100 },
+      { code: "ENG", name: "અંગ્રેજી", max: 100 },
+      { code: "GK", name: "સામાન્ય જ્ઞાન", max: 100 },
+      { code: "SCI", name: "વિજ્ઞાન", max: 100 },
+      { code: "COMP", name: "કમ્પ્યુટર", max: 100 },
+      { code: "PT", name: "P.T.", max: 100 },
+    ];
+  }
+  if (!rows) return null;
+
+  return rows.map((r) => ({
+    key: r.code.toLowerCase(),
+    name: r.name,
+    aliases: PRIMARY_403_ALIASES[r.code] || [r.name, r.code.toLowerCase()],
+    sem1Max: r.max,
+    sem2Max: r.max,
+  }));
+}
+
+/**
+ * Subject catalog for પ્રગતિપત્રક print.
+ * 24261004403 → class-wise subjects + correct max (50/100) from marks scheme.
+ * 24261004404 → fixed 11-row upper-primary template.
+ */
 export function pragatiSubjectDefsFor(
   schoolCode?: string | null,
   standard?: string | null,
 ): PragatiSubjectDef[] {
+  const code = String(schoolCode || "").trim();
+  if (code === "24261004403") {
+    const primary = primary403DefsFromMarksSheet(standard);
+    if (primary?.length) return primary;
+    if (isPragatiBalvatikaStandard(standard)) return PRAGATI_BALVATIKA_SUBJECTS;
+  }
   if (isPragatiBalvatikaStandard(standard)) {
     return PRAGATI_BALVATIKA_SUBJECTS;
   }
@@ -453,6 +534,35 @@ export function buildPragatiSubjectRows(
     rows.push(computeSubjectRow(def, input, examTerm));
   }
 
+  // 24261004403: never drop class subjects — append unmatched marks rows
+  const schoolCode = String(options?.schoolCode || "").trim();
+  if (schoolCode === "24261004403") {
+    for (let i = 0; i < inputs.length; i++) {
+      if (used.has(i)) continue;
+      const inp = inputs[i];
+      const name = String(inp.name || "").trim();
+      if (!name) continue;
+      const max =
+        inp.maxMarks != null && Number(inp.maxMarks) > 0
+          ? Number(inp.maxMarks)
+          : 100;
+      used.add(i);
+      rows.push(
+        computeSubjectRow(
+          {
+            key: `extra-${i}-${norm(name) || i}`,
+            name,
+            aliases: [name],
+            sem1Max: max,
+            sem2Max: max,
+          },
+          inp,
+          examTerm,
+        ),
+      );
+    }
+  }
+
   // If displaying all terms together and NO subject has any Second Exam data yet,
   // keep વર્ષાન્તે (annual) blank rather than computing partial sem1/1800 totals.
   if (examTerm === "all") {
@@ -477,8 +587,13 @@ function computeSubjectRow(
   input: PragatiSubjectInput | null,
   examTerm: PragatiExamTermScope = "all",
 ): PragatiSubjectRow {
-  const sem1Max = def.sem1Max;
-  const sem2Max = def.sem2Max;
+  // Prefer live subject max from marks sheet when present (class-wise 50 vs 100)
+  const liveMax =
+    input?.maxMarks != null && Number.isFinite(Number(input.maxMarks)) && Number(input.maxMarks) > 0
+      ? Number(input.maxMarks)
+      : null;
+  const sem1Max = def.sem1Max == null ? null : liveMax ?? def.sem1Max;
+  const sem2Max = def.sem2Max == null ? null : liveMax ?? def.sem2Max;
   const annualMax =
     sem1Max == null && sem2Max == null
       ? null

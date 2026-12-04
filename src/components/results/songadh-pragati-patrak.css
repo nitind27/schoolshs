@@ -48,6 +48,12 @@
   height: calc(100% / 8);
 }
 
+/* 403 Std 1–2 (~6 subjects) / Std 3–5 (~9) — avoid huge empty row gaps */
+.pp-sheet.pp-sheet--upper:not(.pp-sheet--balvatika) .pp-table tbody tr {
+  height: auto;
+  min-height: 5.2mm;
+}
+
 .pp-sheet.pp-sheet--upper .pp-header,
 .pp-sheet.pp-sheet--upper .pp-legend,
 .pp-sheet.pp-sheet--upper .pp-table,
