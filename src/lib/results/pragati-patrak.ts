@@ -22,10 +22,22 @@ export const PRAGATI_RESULT_STANDARDS = ["1", "2", "3", "4", "5", "6", "7", "8"]
 export function isPragatiBalvatikaStandard(standard?: string | null): boolean {
   const raw = String(standard || "").trim();
   if (!raw) return false;
-  if (/^balvatika$/i.test(raw) || raw === "બાલવાટિકા") return true;
-  // Some schools store playgroup as Balvatika class name / section label
-  if (/^play\s*group$/i.test(raw) || /^playgroup$/i.test(raw)) return true;
-  if (raw === "પ્લે ગ્રુપ" || raw === "પ્લેગ્રુપ") return true;
+  const folded = raw.toLowerCase().replace(/\s+/g, "");
+  if (/^balvatika$/i.test(raw) || raw === "બાલવાટિકા" || raw.includes("બાલવાટિકા")) {
+    return true;
+  }
+  // Playgroup / nursery labels used for the same class at 24261004403
+  if (
+    folded === "playgroup" ||
+    folded === "playgrp" ||
+    folded === "nursery" ||
+    folded === "kg" ||
+    folded === "lkg" ||
+    folded === "ukg"
+  ) {
+    return true;
+  }
+  if (raw === "પ્લે ગ્રુપ" || raw === "પ્લેગ્રુપ" || raw === "નર્સરી") return true;
   return false;
 }
 
@@ -278,6 +290,46 @@ export type PragatiColumnTotals = {
   percentage: number | null;
   grade: string;
 };
+
+/** Official 404 card has 11 subject rows — pad shorter class lists for same UI proportion. */
+export const PRAGATI_SUBJECT_ROW_TARGET = 11;
+
+export function emptyPragatiSubjectRow(key: string): PragatiSubjectRow {
+  return {
+    key,
+    name: "",
+    sem1Max: null,
+    sem2Max: null,
+    annualMax: null,
+    sem1Obtained: null,
+    sem2Obtained: null,
+    annualObtained: null,
+    sem1Theory: null,
+    sem1Internal: null,
+    sem2Theory: null,
+    sem2Internal: null,
+    annualTheory: null,
+    annualInternal: null,
+    sem1Grade: "",
+    sem2Grade: "",
+    annualGrade: "",
+    sem1Absent: false,
+    sem2Absent: false,
+  };
+}
+
+/** Pad to target rows so બાલવાટિકા / Std 1–2 cards match 404 table height. */
+export function padPragatiSubjectRows(
+  rows: PragatiSubjectRow[],
+  target = PRAGATI_SUBJECT_ROW_TARGET,
+): PragatiSubjectRow[] {
+  if (rows.length >= target) return rows;
+  const out = [...rows];
+  while (out.length < target) {
+    out.push(emptyPragatiSubjectRow(`__pad-${out.length}`));
+  }
+  return out;
+}
 
 function norm(s: string) {
   return s

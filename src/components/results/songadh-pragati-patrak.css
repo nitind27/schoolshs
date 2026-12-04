@@ -43,15 +43,9 @@
   --pp-remarks-w: 56mm;
 }
 
-/* બાલવાટિકા / playgroup — fewer subjects, taller rows */
-.pp-sheet.pp-sheet--balvatika .pp-table tbody tr {
-  height: calc(100% / 8);
-}
-
-/* 403 Std 1–2 (~6 subjects) / Std 3–5 (~9) — avoid huge empty row gaps */
-.pp-sheet.pp-sheet--upper:not(.pp-sheet--balvatika) .pp-table tbody tr {
-  height: auto;
-  min-height: 5.2mm;
+/* Same row rhythm as 404 (11 subjects + 3 sum ≈ 14) — બાલવાટિકા too */
+.pp-sheet.pp-sheet--upper .pp-table tbody tr {
+  height: calc(100% / 14);
 }
 
 .pp-sheet.pp-sheet--upper .pp-header,

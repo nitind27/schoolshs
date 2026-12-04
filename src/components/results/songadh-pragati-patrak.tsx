@@ -9,6 +9,7 @@ import {
   buildPragatiSubjectRows,
   combineTheoryInternal,
   isPragatiBalvatikaStandard,
+  padPragatiSubjectRows,
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
@@ -375,8 +376,10 @@ function MarksTable({
           const s1 = r.sem1Max != null;
           const s2 = r.sem2Max != null;
           const sy = r.annualMax != null;
+          // Spacer rows (pad to 11) — blank cells, keep same grid as 404
+          const isSpacer = !String(r.name || "").trim();
           return (
-            <tr key={r.key}>
+            <tr key={r.key} className={isSpacer ? "pp-row-spacer" : undefined}>
               <td className="pp-left">{r.name}</td>
               {splitScheme ? (
                 <>
@@ -403,6 +406,12 @@ function MarksTable({
                     total={r.annualObtained}
                     grade={r.annualGrade}
                   />
+                </>
+              ) : isSpacer ? (
+                <>
+                  <td /><td /><td />
+                  <td /><td /><td />
+                  <td /><td /><td />
                 </>
               ) : (
                 <>
@@ -555,11 +564,14 @@ export function SongadhPragatiPatrakCard({
     };
   });
 
-  const rows = buildPragatiSubjectRows(inputs, {
+  const builtRows = buildPragatiSubjectRows(inputs, {
     schoolCode,
     standard: st.standard,
     examTerm: activeExamTerm,
   });
+  // Same table proportion as 404 (11 subject rows) — pad બાલવાટિકા / short lists
+  const rows =
+    schoolCode === "24261004403" ? padPragatiSubjectRows(builtRows) : builtRows;
   const t1 = sumPragatiColumn(rows, "sem1");
   const t2 = sumPragatiColumn(rows, "sem2");
   const ty = sumPragatiColumn(rows, "annual");
@@ -577,12 +589,15 @@ export function SongadhPragatiPatrakCard({
     activeExamTerm !== "all" || ty.percentage == null ? "" : ty.grade || t2.grade;
 
   const fullName = studentFullNameGu(st);
-  const stdSec = [st.standard, st.section].filter(Boolean).join(" / ");
+  const standardLabel = isBalvatika
+    ? "બાલવાટિકા"
+    : String(st.standard || "").trim();
+  const stdSec = [standardLabel, st.section].filter(Boolean).join(" / ");
   const year = data.exam.academicYear || "";
 
   return (
     <div
-      className={`pp-sheet annual-result-card${sameAsUpperDesign ? " pp-sheet--upper" : ""}${isBalvatika ? " pp-sheet--balvatika" : ""}`}
+      className={`pp-sheet annual-result-card${sameAsUpperDesign ? " pp-sheet--upper" : ""}`}
     >
       {/* Use div (not header/aside) — CertificatePrintShell hides aside/header in print */}
       <div className="pp-header">
