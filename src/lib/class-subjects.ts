@@ -78,9 +78,8 @@ export function classSubjectsToMarksSheetConfig(
       shortName: s.shortName || s.name.slice(0, 2),
       type: s.type === "grade" ? "grade" : "numeric",
       code: s.code,
-      ...(s.type !== "grade" && s.maxMarks > 0 && s.maxMarks !== 100
-        ? { maxMarks: s.maxMarks }
-        : {}),
+      // Always keep class maxMarks (incl. 100) so sync never inherits a year-sum (200).
+      ...(s.type !== "grade" && s.maxMarks > 0 ? { maxMarks: s.maxMarks } : {}),
     })),
   };
 }
@@ -288,6 +287,12 @@ function foldSubjectName(value: string) {
 }
 
 const EXAM_SUBJECT_ALIASES: Record<string, string[]> = {
+  GUJ: ["ગુજરાતી", "ગુજરાતી (ભાષા)", "gujarati", "guj", "ભાષા"],
+  ENG: ["અંગ્રેજી", "english", "eng"],
+  HIN: ["હિન્દી", "hindi", "hin"],
+  MATH: ["ગણિત", "math", "maths", "mathematics"],
+  SCI: ["વિજ્ઞાન", "science", "sci"],
+  SAN: ["સંસ્કૃત", "sanskrit", "san"],
   COMP: ["કોમ્પ્યુટર", "કમ્પ્યુટર", "computer"],
   PE: [
     "શારીરિક શિક્ષણ",
@@ -299,7 +304,7 @@ const EXAM_SUBJECT_ALIASES: Record<string, string[]> = {
   ],
   PT: ["p.t.", "pt", "શારીરિક શિક્ષણ"],
   GK: ["સામાન્ય જ્ઞાન", "સામ.જ", "general knowledge", "gk"],
-  SS: ["સામાજિક જ્ઞાન", "સમાજશાસ્ત્ર", "સામાજ", "social science"],
+  SS: ["સામાજિક જ્ઞાન", "સમાજશાસ્ત્ર", "સામાજ", "social science", "સા.વિજ્ઞાન"],
   CURR: ["અભ્યાસક્રમ", "curriculum"],
   NYAYA: ["ન્યાયશાસ્ત્ર"],
   ENV: ["પર્યાવરણ", "પર્યાવ", "environment"],
@@ -437,15 +442,22 @@ export async function syncExamSubjects(
     const aliasHit = existing.find(
       (s) => !used.has(s.id) && subjectNamesMatch(def, s.name, s.code || ""),
     );
-    // Prefer exam-scheme max (e.g. Std 10 → 80) over legacy blank/100 subject defaults.
+    // Prefer exam-scheme max only for real paper schemes (e.g. Std 10 → 80).
+    // Never let a year-sum default (First+Second=200) overwrite class subject 100.
+    const schemeLooksLikeYearSum =
+      defaultNumericMax > 100 &&
+      (def.maxMarks == null || def.maxMarks === 100) &&
+      defaultNumericMax % 100 === 0;
     const nextMax =
       def.type === "grade"
         ? 0
-        : defaultNumericMax > 0 &&
-            defaultNumericMax !== 100 &&
-            (def.maxMarks == null || def.maxMarks === 100)
-          ? defaultNumericMax
-          : (def.maxMarks ?? defaultNumericMax);
+        : schemeLooksLikeYearSum
+          ? def.maxMarks ?? 100
+          : defaultNumericMax > 0 &&
+              defaultNumericMax !== 100 &&
+              (def.maxMarks == null || def.maxMarks === 100)
+            ? defaultNumericMax
+            : (def.maxMarks ?? defaultNumericMax);
     const found =
       [byCode.get(def.code), byName.get(def.name), aliasHit].find(
         (s): s is NonNullable<typeof s> => {
@@ -602,6 +614,45 @@ export async function ensureClassExam(
         where: { id: exam.id },
         data: { termMeta: serializeExamTermMeta(nextMeta) },
       });
+      exam = await prisma.exam.findFirst({
+        where: { id: exam.id },
+        include: { subjects: { orderBy: { sortOrder: "asc" } } },
+      });
+    }
+  }
+
+  // 24261004404: each exam is /100 — repair any ExamSubject still stuck at year-sum 200.
+  if (upperPrimaryResult && exam) {
+    const perExamMax = resolveExamSubjectMaxMarks(parseExamTermMeta(exam.termMeta)) || 100;
+    const classMaxByCode = new Map(
+      sheetConfig.subjects
+        .filter((s) => s.type !== "grade")
+        .map((s) => [s.code.trim().toUpperCase(), s.maxMarks ?? perExamMax]),
+    );
+    const classMaxByName = new Map(
+      sheetConfig.subjects
+        .filter((s) => s.type !== "grade")
+        .map((s) => [s.name.trim(), s.maxMarks ?? perExamMax]),
+    );
+    let repaired = false;
+    for (const sub of exam.subjects || []) {
+      if (!sub.maxMarks || sub.maxMarks <= 0) continue;
+      const want =
+        (sub.code
+          ? classMaxByCode.get(String(sub.code).trim().toUpperCase())
+          : undefined) ??
+        classMaxByName.get(String(sub.name || "").trim()) ??
+        perExamMax;
+      // Year-sum leftovers (200/300) or any max above a sane per-exam ceiling.
+      if (sub.maxMarks !== want && (sub.maxMarks > want || sub.maxMarks >= 200)) {
+        await prisma.examSubject.update({
+          where: { id: sub.id },
+          data: { maxMarks: want },
+        });
+        repaired = true;
+      }
+    }
+    if (repaired) {
       exam = await prisma.exam.findFirst({
         where: { id: exam.id },
         include: { subjects: { orderBy: { sortOrder: "asc" } } },

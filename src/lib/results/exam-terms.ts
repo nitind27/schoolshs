@@ -271,6 +271,7 @@ export function createFinalTerm(opts?: {
  * Legacy rows stored as 80 paper + 20 internal are folded together on read.
  */
 export function upperPrimaryResultTermMeta(): ExamTermMeta {
+  const pass = requiredMarksForTotal(100);
   return {
     version: 2,
     terms: [
@@ -282,6 +283,7 @@ export function upperPrimaryResultTermMeta(): ExamTermMeta {
         internalMax: 0,
         totalMax: 100,
         marksDisplay: "paper",
+        passMarks: pass,
       }),
       createFinalTerm({
         labelEn: "Second Exam",
@@ -290,6 +292,7 @@ export function upperPrimaryResultTermMeta(): ExamTermMeta {
         internalMax: 0,
         totalMax: 100,
         marksDisplay: "paper",
+        passMarks: pass,
       }),
     ],
     midExamCount: 1,

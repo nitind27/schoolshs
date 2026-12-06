@@ -287,17 +287,26 @@ function resolvePrintSubjectMarks(opts: {
   const hasExplicitFinal = Boolean(
     !useComputer && opts.termMeta.terms.some((t) => t.role === "final"),
   );
+  // Non-100 class max wins (e.g. 50). Class 100 is still used later as a
+  // safe per-exam ceiling so year-sum (200) never becomes the subject max.
   const customClassMax =
     opts.classSubjectMax != null &&
     opts.classSubjectMax > 0 &&
     opts.classSubjectMax !== 100
       ? opts.classSubjectMax
       : 0;
+  const classExamMax =
+    opts.classSubjectMax != null && opts.classSubjectMax > 0
+      ? opts.classSubjectMax
+      : 0;
   const customExamSubjectMax =
     opts.subjectMax > 0 && opts.subjectMax !== 100 ? opts.subjectMax : 0;
   const ctx = opts.examContext;
+  // Never treat First+Second year sum as subject max when a Final role exists
+  // (404 Second Exam is the final — demoted extras must not show /200).
   const compsOnlyMax =
     ctx &&
+    !hasExplicitFinal &&
     !ctx.hasExplicitFinalScores &&
     !ctx.hasAnnualColumnMarks &&
     ctx.activeCompsSum > 0
@@ -307,9 +316,10 @@ function resolvePrintSubjectMarks(opts: {
     opts.subjectMax === 0
       ? 0
       : customClassMax ||
+        (hasExplicitFinal && fin ? termOutOf(fin) : 0) ||
+        classExamMax ||
         customExamSubjectMax ||
         compsOnlyMax ||
-        (hasExplicitFinal && fin ? termOutOf(fin) : 0) ||
         (comps[0] ? termOutOf(comps[0]) : 0) ||
         opts.subjectMax;
   const configuredPass =
@@ -402,7 +412,14 @@ function resolvePrintSubjectMarks(opts: {
     };
   }
 
-  const resolvedMax = opts.subjectMax === 0 ? 0 : max || configuredMax;
+  // If scheme has a Final exam, subject out-of stays that term's max (usually 100),
+  // even when interim component marks are summed for display.
+  const resolvedMax =
+    opts.subjectMax === 0
+      ? 0
+      : hasExplicitFinal
+        ? configuredMax || max
+        : max || configuredMax;
   return {
     marksObtained: obtained,
     maxMarks: resolvedMax,

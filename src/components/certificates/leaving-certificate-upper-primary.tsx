@@ -367,6 +367,7 @@ function Editable({
       onKeyDown={(e) => {
         if (e.key === "Enter" && !multiline) {
           e.preventDefault();
+          e.stopPropagation();
           e.currentTarget.blur();
         }
       }}
@@ -752,13 +753,32 @@ function FontFixButton() {
   return (
     <>
       {fonts.fixedNote ? <span>{fonts.fixedNote}</span> : null}
-      <button type="button" onClick={() => fonts.stepLabels(-1)}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          fonts.stepLabels(-1);
+        }}
+      >
         Labels A−
       </button>
-      <button type="button" onClick={() => fonts.stepLabels(1)}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          fonts.stepLabels(1);
+        }}
+      >
         Labels A+
       </button>
-      <button type="button" onClick={fonts.fix} disabled={fonts.fixing}>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          fonts.fix();
+        }}
+        disabled={fonts.fixing}
+      >
         {fonts.fixing ? "Saving..." : "Fix font"}
       </button>
     </>
@@ -792,22 +812,28 @@ export function LeavingCertificateView({
     return next;
   }, [baseSource, directOverrides]);
   const sourceKey = JSON.stringify(source);
-  const studentKey = `${S.grNumber || ""}|${S.dateOfBirth || ""}|${data.serialNo || ""}`;
+  const studentKey = `${S.id || ""}|${S.grNumber || ""}|${S.dateOfBirth || ""}|${data.serialNo || ""}`;
   const [fields, setFields] = useState<LCFields>(source);
   const [fontEpoch, setFontEpoch] = useState(0);
+  const [fitEpoch, setFitEpoch] = useState(0);
   const dirty = useRef(new Set<keyof LCFields>());
   const prevKey = useRef(sourceKey);
   const prevStudent = useRef(studentKey);
-  const controlled = Boolean(onDirectFieldChange);
   const innerRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     let raf = 0;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const updateFit = () => {
       const inner = innerRef.current;
       const fit = fitRef.current;
       if (!inner || !fit) return;
+      // Skip live reflow while typing — avoids page "refresh jump" on slower PCs.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && fit.contains(active) && active.isContentEditable) {
+        return;
+      }
       fit.style.transform = "";
       fit.style.transformOrigin = "";
       fit.style.width = "";
@@ -837,20 +863,31 @@ export function LeavingCertificateView({
       fit.style.transform = `scale(${s.toFixed(4)})`;
       fit.style.transformOrigin = "top left";
     };
-    const scheduleFit = () => {
+    const scheduleFit = (immediate = false) => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(updateFit);
+      if (immediate) {
+        raf = requestAnimationFrame(updateFit);
+        return;
+      }
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        raf = requestAnimationFrame(updateFit);
+      }, 160);
     };
-    scheduleFit();
+    scheduleFit(true);
     let cancelled = false;
     document.fonts?.ready?.then(() => {
-      if (!cancelled) scheduleFit();
+      if (!cancelled) scheduleFit(true);
     });
     const inner = innerRef.current;
     const fit = fitRef.current;
+    // Do not observe characterData — every keystroke was reflowing the whole sheet.
     const mo = fit
       ? new MutationObserver((records) => {
-          if (records.some((r) => r.target !== fit)) scheduleFit();
+          if (records.some((r) => r.type === "childList" || r.type === "attributes")) {
+            scheduleFit();
+          }
         })
       : null;
     if (fit && mo) {
@@ -858,7 +895,6 @@ export function LeavingCertificateView({
         attributes: true,
         attributeFilter: ["style", "class"],
         childList: true,
-        characterData: true,
         subtree: true,
       });
     }
@@ -868,20 +904,22 @@ export function LeavingCertificateView({
         : null;
     if (inner && ro) ro.observe(inner);
     const printMql = window.matchMedia?.("print");
-    const onPrintMedia = () => scheduleFit();
+    const onPrintMedia = () => scheduleFit(true);
+    const onResize = () => scheduleFit();
     printMql?.addEventListener?.("change", onPrintMedia);
-    window.addEventListener("resize", scheduleFit);
+    window.addEventListener("resize", onResize);
     window.addEventListener("beforeprint", updateFit);
     return () => {
       cancelled = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
       cancelAnimationFrame(raf);
       mo?.disconnect();
       ro?.disconnect();
       printMql?.removeEventListener?.("change", onPrintMedia);
-      window.removeEventListener("resize", scheduleFit);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("beforeprint", updateFit);
     };
-  }, [fields, fontEpoch]);
+  }, [fontEpoch, fitEpoch]);
 
   useEffect(() => {
     if (prevStudent.current !== studentKey) {
@@ -893,21 +931,24 @@ export function LeavingCertificateView({
     }
     if (prevKey.current === sourceKey) return;
     prevKey.current = sourceKey;
-    if (controlled) {
-      setFields(source);
-      return;
-    }
+    // Always keep local edits while typing. Clear dirty only after source catches up.
     setFields((prev) => {
       const next = { ...source };
-      for (const key of dirty.current) next[key] = prev[key];
+      for (const key of Array.from(dirty.current)) {
+        if (prev[key] === source[key]) {
+          dirty.current.delete(key);
+        } else {
+          next[key] = prev[key];
+        }
+      }
       return next;
     });
-  }, [source, sourceKey, studentKey, controlled]);
+  }, [source, sourceKey, studentKey]);
 
   const set =
     (key: keyof LCFields) =>
     (value: string) => {
-      if (!controlled) dirty.current.add(key);
+      dirty.current.add(key);
       setFields((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
       onDirectFieldChange?.(key, value);
     };
@@ -920,16 +961,21 @@ export function LeavingCertificateView({
     onResetAll?.();
   };
 
-  const f = controlled ? source : fields;
+  const handleCommit = () => {
+    setFitEpoch((n) => n + 1);
+    onDirectFieldCommit?.();
+  };
+
+  const f = fields;
 
   return (
-    <FontSizeScope resetKey={String(fontEpoch)} onCommit={onDirectFieldCommit}>
+    <FontSizeScope resetKey={String(fontEpoch)} onCommit={handleCommit}>
     <div className="lc-up-print-wrap">
       <div className="lc-up-edit-hint no-print">
-        <span>Labels A+ se saare labels ek saath badhte hain. Ek label alag chahiye ho to us par click karke A+ dabao. Phir Fix font.</span>
+        <span>Labels A+ se saare labels ek saath badhte hain. Ek label alag chahiye ho to us par click karke A+ dabao. Phir Fix font. Edits auto-save.</span>
         <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <FontFixButton />
-          <button type="button" onClick={reset}>
+          <button type="button" onClick={(e) => { e.preventDefault(); reset(); }}>
             Reset
           </button>
         </span>

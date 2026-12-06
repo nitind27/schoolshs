@@ -67,6 +67,7 @@ function emptyTemplate(): TemplateItem[] {
 
 /** 24261004404: two exams, each paper-only out of 100. */
 function upperPrimaryTemplate(): TemplateItem[] {
+  const pass = requiredMarksForTotal(100);
   return [
     {
       key: "mid1",
@@ -76,6 +77,7 @@ function upperPrimaryTemplate(): TemplateItem[] {
       maxMarks: 100,
       internalMax: 0,
       marksDisplay: "paper",
+      passMarks: pass,
       role: "component",
     },
     {
@@ -86,6 +88,7 @@ function upperPrimaryTemplate(): TemplateItem[] {
       maxMarks: 100,
       internalMax: 0,
       marksDisplay: "paper",
+      passMarks: pass,
       role: "final",
     },
   ];
@@ -461,7 +464,10 @@ export default function ExamsHubPage() {
     setDraftFinal(false);
     setDraftPassTouched(false);
     const normStd = String(stdHint || "").trim().replace(/^0+/, "");
-    if (normStd === "9") {
+    if (upperPrimarySchool || ["6", "7", "8"].includes(normStd || "")) {
+      setDraftMarksDisplay("paper");
+      setDraftSplit(100, 100, 0, "paper", true);
+    } else if (normStd === "9") {
       setDraftMarksDisplay("paper");
       setDraftSplit(50, 50, 0, "paper", true);
     } else if (normStd === "10") {
@@ -491,8 +497,13 @@ export default function ExamsHubPage() {
     setDraftName(`Exam ${n}`);
     setDraftNameGu(`પરીક્ષા ${n}`);
     setDraftPassTouched(false);
-    setDraftMarksDisplay("split");
-    setDraftSplit(100, 80, 20, "split", true);
+    if (upperPrimarySchool) {
+      setDraftMarksDisplay("paper");
+      setDraftSplit(100, 100, 0, "paper", true);
+    } else {
+      setDraftMarksDisplay("split");
+      setDraftSplit(100, 80, 20, "split", true);
+    }
     setDraftFinal(false);
     setAddOpen(true);
   };
@@ -662,6 +673,14 @@ export default function ExamsHubPage() {
       setDraftPassTouched(true);
       setDraftSplit(80, 80, 0, "paper", false);
       setDraftPassMarks(26);
+    } else if (upperPrimarySchool) {
+      const total = item.totalMax || item.maxMarks || 100;
+      setDraftMarksDisplay("paper");
+      setDraftPassTouched(item.passMarks != null);
+      setDraftSplit(total, total, 0, "paper", false);
+      setDraftPassMarks(
+        item.passMarks != null ? item.passMarks : requiredMarksForTotal(total),
+      );
     } else {
       const mode = normalizeMarksDisplay(item.marksDisplay, item.internalMax ?? 0);
       setDraftMarksDisplay(mode);
@@ -682,8 +701,13 @@ export default function ExamsHubPage() {
     setDraftFinal(false);
     setDraftName("");
     setDraftNameGu("");
-    setDraftMarksDisplay("split");
-    setDraftSplit(100, 80, 20);
+    if (upperPrimarySchool) {
+      setDraftMarksDisplay("paper");
+      setDraftSplit(100, 100, 0, "paper", true);
+    } else {
+      setDraftMarksDisplay("split");
+      setDraftSplit(100, 80, 20);
+    }
     setWizardStep("type");
   };
 
@@ -707,6 +731,47 @@ export default function ExamsHubPage() {
       subjectScope: "all",
     };
     setTemplate((prev) => {
+      if (upperPrimarySchool) {
+        // 404: only First + Second(final). Replacing final updates Second; never 3 exams.
+        const paperItem: TemplateItem = {
+          ...item,
+          totalMax: item.totalMax || 100,
+          maxMarks: item.totalMax || item.maxMarks || 100,
+          internalMax: 0,
+          marksDisplay: "paper",
+        };
+        if (draftFinal || paperItem.role === "final") {
+          const rest = prev.filter((row) => row.role !== "final" && row.key !== "final");
+          const first = rest[0] || {
+            key: "mid1",
+            labelEn: "First Exam",
+            labelGu: "પ્રથમ પરીક્ષા",
+            totalMax: 100,
+            maxMarks: 100,
+            internalMax: 0,
+            marksDisplay: "paper" as const,
+            role: "component" as const,
+          };
+          return [
+            { ...first, role: "component" as const },
+            { ...paperItem, key: "final", role: "final" as const },
+          ];
+        }
+        const finalRow = prev.find((row) => row.role === "final") || {
+          key: "final",
+          labelEn: "Second Exam",
+          labelGu: "દ્વિતીય પરીક્ષા",
+          totalMax: 100,
+          maxMarks: 100,
+          internalMax: 0,
+          marksDisplay: "paper" as const,
+          role: "final" as const,
+        };
+        return [
+          { ...paperItem, key: "mid1", role: "component" as const },
+          finalRow,
+        ];
+      }
       const withoutFinal = draftFinal
         ? prev.map((row) => (row.role === "final" ? { ...row, role: "component" as const } : row))
         : prev;
@@ -875,6 +940,26 @@ export default function ExamsHubPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
+      // Keep Types tab + wizard in sync with the pass marks just saved.
+      const savedPass = Math.max(0, Number(draftPassMarks) || 0);
+      const savedKey = item.key;
+      setTemplate((prev) =>
+        prev.map((row) =>
+          row.key === savedKey || (item.role === "final" && row.role === "final")
+            ? {
+                ...row,
+                labelEn: draftName.trim() || row.labelEn,
+                labelGu: draftNameGu.trim() || row.labelGu,
+                totalMax: draftTotalMax,
+                maxMarks: draftMax,
+                internalMax: draftInternalMax,
+                marksDisplay: normalizeMarksDisplay(draftMarksDisplay, draftInternalMax),
+                passMarks: savedPass,
+                role: draftFinal ? "final" : row.role,
+              }
+            : row,
+        ),
+      );
       toast.push({
         title: t("examsHub.examCreated", { count: data.applied }),
         variant: "success",
@@ -1503,7 +1588,7 @@ export default function ExamsHubPage() {
                                   <span className="opacity-80 tabular-nums">
                                     ({term.totalMax}
                                     {term.passMarks != null
-                                      ? ` · ${t("examsHub.chipPass", { pass: term.passMarks })}`
+                                      ? ` · પાસ ${term.passMarks}/${term.marksDisplay === "total" ? term.totalMax : term.maxMarks || term.totalMax}`
                                       : ""}
                                     )
                                   </span>

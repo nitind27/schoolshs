@@ -123,12 +123,20 @@ const SUMMARY_COL: React.CSSProperties = {
   minWidth: "44px",
 };
 
+/** Prefer self-hosted next/font var so print keeps correct Gujarati matras (રુ ≠ રૂ). */
+const GUJARATI_FONT =
+  'var(--font-noto-gujarati), "Noto Sans Gujarati", "Nirmala UI", Shruti, sans-serif';
+
 const TABLE_BASE: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
   tableLayout: "fixed",
-  fontFamily: '"Noto Sans Gujarati", Arial, sans-serif',
+  fontFamily: GUJARATI_FONT,
   color: "#000",
+  fontSynthesis: "none",
+  letterSpacing: 0,
+  wordSpacing: 0,
+  textRendering: "optimizeLegibility",
 };
 
 function studentName(st: MarksSheetStudent) {
@@ -243,8 +251,28 @@ function StudentInfoHeader({
       </colgroup>
       <tbody>
         <tr>
-          <td colSpan={4} style={{ ...LABEL, fontSize: "11px" }}>
-            વિદ્યાર્થીનું નામ :- <strong>{name}</strong>
+          <td
+            colSpan={4}
+            style={{
+              ...LABEL,
+              fontSize: "11px",
+              fontFamily: GUJARATI_FONT,
+              fontSynthesis: "none",
+              letterSpacing: 0,
+            }}
+          >
+            વિદ્યાર્થીનું નામ :-{" "}
+            <span
+              className="marks-sheet-student-name"
+              style={{
+                fontWeight: 600,
+                fontFamily: GUJARATI_FONT,
+                fontSynthesis: "none",
+                letterSpacing: 0,
+              }}
+            >
+              {name}
+            </span>
           </td>
           <td style={{ ...CELL, fontWeight: 700, fontSize: "11px" }}>
             ધોરણ-{standard}
@@ -433,7 +461,11 @@ function StudentMarksBlock({
   );
   const hasFinalRow = config.examRows.some((r) => r.kind === "final");
   const lastExamRowKey = config.examRows[config.examRows.length - 1]?.key;
-  const isCompactSheet = config.examRows.length <= 4;
+  const examRowCount = config.examRows.length;
+  /** A4: compact = 4/page; standard = 3/page (sab schools / Std 1–12) */
+  const printDensity: "compact" | "standard" =
+    examRowCount <= 4 ? "compact" : "standard";
+  const isCompactSheet = printDensity === "compact";
 
   const subjectResultKinds = new Set([
     "first",
@@ -788,7 +820,7 @@ function StudentMarksBlock({
 
   return (
     <div
-      className={`marks-sheet-block${isCompactSheet ? " marks-sheet-block--compact" : ""}`}
+      className={`marks-sheet-block marks-sheet-block--${printDensity}`}
       style={{ marginBottom: isCompactSheet ? "18px" : "24px", breakInside: "avoid" }}
     >
       <StudentInfoHeader
@@ -915,56 +947,105 @@ export function ClassMarksSheetView({
           outline: 1px solid #f59e0b;
         }
         @media print {
-          .marks-sheet-bundle {
-            display: block;
-            width: 100%;
+          .marks-sheet-bundle,
+          .marks-sheet-bundle * {
+            font-family: ${GUJARATI_FONT} !important;
+            font-synthesis: none !important;
+            letter-spacing: 0 !important;
+            word-spacing: 0 !important;
           }
-          /* A4 portrait: fit 3 student blocks; keep footer (પરિણામ/ક્રમ) visible */
+          .marks-sheet-student-name,
+          .marks-sheet-student-name * {
+            font-weight: 600 !important;
+            font-synthesis: none !important;
+          }
+          .marks-sheet-bundle {
+            display: block !important;
+            width: 100% !important;
+            max-width: 200mm !important;
+            margin: 0 auto !important;
+          }
+          /* Equal A4 slots — page fill, no waste / no cut */
           .marks-sheet-block {
             display: flex !important;
             flex-direction: column !important;
-            height: 94mm !important;
-            max-height: 94mm !important;
-            margin: 0 0 1mm !important;
+            box-sizing: border-box !important;
+            width: 100% !important;
             overflow: hidden !important;
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
-          .marks-sheet-footer-table {
-            flex-shrink: 0 !important;
-          }
-          .marks-sheet-block:not(.marks-sheet-block--compact):nth-child(3n) {
-            break-after: page;
-            page-break-after: always;
-            margin-bottom: 0 !important;
-          }
-          .marks-sheet-block:last-child {
-            break-after: auto;
-            page-break-after: auto;
-            margin-bottom: 0 !important;
-          }
           .marks-sheet-block > .marks-sheet-info-table,
           .marks-sheet-block > .marks-sheet-footer-table {
             flex: 0 0 auto !important;
+            width: 100% !important;
           }
           .marks-sheet-block > .marks-sheet-table {
             flex: 1 1 auto !important;
+            width: 100% !important;
             min-height: 0 !important;
           }
-          .marks-sheet-info-table td,
-          .marks-sheet-table td,
-          .marks-sheet-footer-table td {
-            height: 12px !important;
-            padding: 1px 2px !important;
+          .marks-sheet-info-table,
+          .marks-sheet-table,
+          .marks-sheet-footer-table {
+            width: 100% !important;
+            max-width: 100% !important;
+            table-layout: fixed !important;
+          }
+          .marks-sheet-input {
+            border: none !important;
+            outline: none !important;
+            background: transparent !important;
+            max-width: 100% !important;
+            line-height: 1 !important;
+          }
+
+          /* Standard sheet: exactly 3 equal blocks per A4 */
+          .marks-sheet-block--standard {
+            height: 92mm !important;
+            max-height: 92mm !important;
+            margin: 0 0 2.5mm !important;
+          }
+          .marks-sheet-block--standard:nth-child(3n) {
+            break-after: page !important;
+            page-break-after: always !important;
+            margin-bottom: 0 !important;
+          }
+          .marks-sheet-block--standard:last-child {
+            break-after: auto !important;
+            page-break-after: auto !important;
+          }
+          .marks-sheet-block--standard .marks-sheet-info-table td,
+          .marks-sheet-block--standard .marks-sheet-footer-table td {
+            height: 11px !important;
+            padding: 0 2px !important;
             font-size: 7.5px !important;
             line-height: 1.05 !important;
           }
+          .marks-sheet-block--standard .marks-sheet-table td {
+            height: 10px !important;
+            padding: 0 1px !important;
+            font-size: 7px !important;
+            line-height: 1 !important;
+          }
+          .marks-sheet-block--standard .marks-sheet-table tr:first-child td {
+            height: 38px !important;
+            padding: 0 !important;
+          }
+          .marks-sheet-block--standard .marks-sheet-vertical-label {
+            height: 34px !important;
+            font-size: 6px !important;
+            line-height: 1 !important;
+          }
+          .marks-sheet-block--standard .marks-sheet-input {
+            font-size: 7px !important;
+          }
+
+          /* Compact (few exam rows): 4 equal blocks per A4 */
           .marks-sheet-block--compact {
-            height: auto !important;
-            max-height: none !important;
-            margin: 0 0 4.5mm !important;
-            break-after: auto !important;
-            page-break-after: auto !important;
+            height: 68mm !important;
+            max-height: 68mm !important;
+            margin: 0 0 2.5mm !important;
           }
           .marks-sheet-block--compact:nth-child(4n) {
             break-after: page !important;
@@ -977,41 +1058,28 @@ export function ClassMarksSheetView({
           }
           .marks-sheet-block--compact .marks-sheet-info-table td,
           .marks-sheet-block--compact .marks-sheet-footer-table td {
-            height: 16px !important;
-            padding: 2px 4px !important;
-            font-size: 8.5px !important;
-            line-height: 1.2 !important;
+            height: 13px !important;
+            padding: 1px 3px !important;
+            font-size: 8px !important;
+            line-height: 1.1 !important;
           }
           .marks-sheet-block--compact .marks-sheet-table td {
-            height: 20px !important;
-            padding: 3px 4px !important;
-            font-size: 8.5px !important;
-            line-height: 1.2 !important;
+            height: 14px !important;
+            padding: 1px 2px !important;
+            font-size: 8px !important;
+            line-height: 1.1 !important;
           }
           .marks-sheet-block--compact .marks-sheet-table tr:first-child td {
-            height: 54px !important;
-            padding: 2px 1px !important;
-          }
-          .marks-sheet-block--compact .marks-sheet-vertical-label {
-            height: 48px !important;
-            font-size: 8px !important;
-            line-height: 1.05 !important;
-          }
-          .marks-sheet-table tr:first-child td {
-            height: 46px !important;
+            height: 42px !important;
             padding: 1px !important;
           }
-          .marks-sheet-vertical-label {
-            height: 42px !important;
+          .marks-sheet-block--compact .marks-sheet-vertical-label {
+            height: 38px !important;
             font-size: 7px !important;
-            line-height: 1 !important;
+            line-height: 1.05 !important;
           }
-          .marks-sheet-input {
-            border: none !important;
-            outline: none !important;
-            background: transparent !important;
+          .marks-sheet-block--compact .marks-sheet-input {
             font-size: 7.5px !important;
-            line-height: 1 !important;
           }
         }
       `}</style>

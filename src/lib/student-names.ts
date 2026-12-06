@@ -1,4 +1,5 @@
 import { transliterateToGujarati } from "@/lib/gujarati/transliterate-core";
+import { shapeGujaratiForDisplay } from "@/lib/gujarati/gujarati-script";
 import {
   normalizeNamePartEn,
   normalizeNamePartGu,
@@ -115,17 +116,20 @@ export function studentFullNameGu(s: StudentNameLike): string {
   );
   const officialGujaratiName = s.aadhaarNameGu?.trim();
 
+  let name = "";
   if (!hasGujaratiParts && officialGujaratiName && !isWeakPart(officialGujaratiName)) {
-    return officialGujaratiName;
+    name = officialGujaratiName;
+  } else {
+    name = [
+      gujaratiNamePart(s.firstNameGu, s.firstName),
+      gujaratiNamePart(middleGu, middleEn),
+      gujaratiNamePart(s.surnameGu, s.surname),
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
-
-  return [
-    gujaratiNamePart(s.firstNameGu, s.firstName),
-    gujaratiNamePart(middleGu, middleEn),
-    gujaratiNamePart(s.surnameGu, s.surname),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  // Textbook-style રુ (below-base), not Noto side-ligature
+  return shapeGujaratiForDisplay(name);
 }
 
 /**

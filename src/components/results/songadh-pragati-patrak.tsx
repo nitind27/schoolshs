@@ -88,7 +88,7 @@ function ValueOrBlank({
 }) {
   if (value == null || value === "") return <Blank w={w} />;
   return (
-    <span className="pp-fill" style={{ minWidth: w }}>
+    <span className="pp-fill pp-dyn" style={{ minWidth: w }}>
       {value}
     </span>
   );
@@ -155,27 +155,39 @@ function RemarksBlock({
         <div className="pp-rm-fields">
           <div className="pp-rm-line">
             <span className="pp-rm-fixed">પાસ / નાપાસ થાય છે.</span>
-            {passFail ? <strong className="pp-rm-val">{passFail}</strong> : null}
+            {passFail ? (
+              <strong
+                className={`pp-rm-val pp-dyn${
+                  passFail === "પાસ"
+                    ? " pp-dyn--pass"
+                    : passFail === "નાપાસ"
+                      ? " pp-dyn--fail"
+                      : ""
+                }`}
+              >
+                {passFail}
+              </strong>
+            ) : null}
           </div>
 
           <div className="pp-rm-line">
             <span>સરેરાશ ગ્રેડ</span>
             <span className="pp-rm-dots">
-              {grade ? <strong>{grade}</strong> : null}
+              {grade ? <strong className="pp-dyn">{grade}</strong> : null}
             </span>
           </div>
 
           <div className="pp-rm-line">
             <span>અભ્યાસ</span>
             <span className="pp-rm-dots">
-              {abhyas ? <strong>{abhyas}</strong> : null}
+              {abhyas ? <strong className="pp-dyn">{abhyas}</strong> : null}
             </span>
           </div>
 
           <div className="pp-rm-line">
             <span>વર્તણુંક</span>
             <span className="pp-rm-dots">
-              {vartanuk ? <strong>{vartanuk}</strong> : null}
+              {vartanuk ? <strong className="pp-dyn">{vartanuk}</strong> : null}
             </span>
           </div>
 
@@ -183,7 +195,7 @@ function RemarksBlock({
             <span>હાજરી કુલ</span>
             <span className="pp-rm-dots pp-rm-dots-sm">
               {attendanceTotal != null ? (
-                <strong>{toGuDigits(attendanceTotal)}</strong>
+                <strong className="pp-dyn">{toGuDigits(attendanceTotal)}</strong>
               ) : null}
             </span>
             <span>માંથી</span>
@@ -192,7 +204,7 @@ function RemarksBlock({
           <div className="pp-rm-line pp-rm-attend">
             <span className="pp-rm-dots pp-rm-dots-sm">
               {attendancePresent != null ? (
-                <strong>{toGuDigits(attendancePresent)}</strong>
+                <strong className="pp-dyn">{toGuDigits(attendancePresent)}</strong>
               ) : null}
             </span>
             <span>હાજર દિવસ</span>
@@ -438,7 +450,7 @@ function MarksTable({
                 const split = tot as ReturnType<typeof sumPragatiSplitColumn>;
                 const show = tot.percentage != null || tot.obtained;
                 return (
-                  <td key={which} colSpan={4}>
+                  <td key={which} className="pp-dyn-total" colSpan={4}>
                     {show
                       ? `${toGuDigits(split.paper)} + ${toGuDigits(split.internal)} = ${toGuDigits(tot.obtained)}`
                       : ""}
@@ -452,7 +464,7 @@ function MarksTable({
                 const tot = which === "sem1" ? t1 : which === "sem2" ? t2 : ty;
                 const split = tot as ReturnType<typeof sumPragatiSplitColumn>;
                 return (
-                  <td key={which} colSpan={4}>
+                  <td key={which} className="pp-dyn-total" colSpan={4}>
                     {tot.max
                       ? `${toGuDigits(split.paperMax)} + ${toGuDigits(split.internalMax)} = ${toGuDigits(tot.max)}`
                       : ""}
@@ -465,35 +477,41 @@ function MarksTable({
           <>
             <tr className="pp-sum">
               <td className="pp-left">મેળવેલ ગુણ</td>
-              <td colSpan={3}>
+              <td className="pp-dyn-total" colSpan={3}>
                 {t1.percentage != null || t1.obtained ? toGuDigits(t1.obtained) : ""}
               </td>
-              <td colSpan={3}>
+              <td className="pp-dyn-total" colSpan={3}>
                 {t2.percentage != null || t2.obtained ? toGuDigits(t2.obtained) : ""}
               </td>
-              <td colSpan={3}>
+              <td className="pp-dyn-total" colSpan={3}>
                 {ty.percentage != null || ty.obtained ? toGuDigits(ty.obtained) : ""}
               </td>
             </tr>
             <tr className="pp-sum">
               <td className="pp-left">કુલ ગુણ</td>
-              <td colSpan={3}>{t1.max ? toGuDigits(t1.max) : ""}</td>
-              <td colSpan={3}>{t2.max ? toGuDigits(t2.max) : ""}</td>
-              <td colSpan={3}>{ty.max ? toGuDigits(ty.max) : ""}</td>
+              <td className="pp-dyn-total" colSpan={3}>
+                {t1.max ? toGuDigits(t1.max) : ""}
+              </td>
+              <td className="pp-dyn-total" colSpan={3}>
+                {t2.max ? toGuDigits(t2.max) : ""}
+              </td>
+              <td className="pp-dyn-total" colSpan={3}>
+                {ty.max ? toGuDigits(ty.max) : ""}
+              </td>
             </tr>
           </>
         )}
         <tr className="pp-sum">
           <td className="pp-left">ટકા (%)</td>
-          <td colSpan={span}>
+          <td className="pp-dyn-total" colSpan={span}>
             {fmtPct(t1.percentage)}
             {t1.grade ? ` (${t1.grade})` : ""}
           </td>
-          <td colSpan={span}>
+          <td className="pp-dyn-total" colSpan={span}>
             {fmtPct(t2.percentage)}
             {t2.grade ? ` (${t2.grade})` : ""}
           </td>
-          <td colSpan={span}>
+          <td className="pp-dyn-total" colSpan={span}>
             {fmtPct(ty.percentage)}
             {ty.grade ? ` (${ty.grade})` : ""}
           </td>

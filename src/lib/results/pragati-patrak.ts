@@ -639,11 +639,23 @@ function computeSubjectRow(
   input: PragatiSubjectInput | null,
   examTerm: PragatiExamTermScope = "all",
 ): PragatiSubjectRow {
-  // Prefer live subject max from marks sheet when present (class-wise 50 vs 100)
-  const liveMax =
+  // Prefer live subject max from marks sheet when present (class-wise 50 vs 100).
+  // Ignore year-sum values (e.g. 200 = First+Second) — those must not poison
+  // પ્રથમ/દ્વિતીય columns that are each out of 100.
+  const liveMaxRaw =
     input?.maxMarks != null && Number.isFinite(Number(input.maxMarks)) && Number(input.maxMarks) > 0
       ? Number(input.maxMarks)
       : null;
+  const catalogSem =
+    def.sem1Max != null && def.sem2Max != null
+      ? def.sem1Max
+      : def.sem1Max ?? def.sem2Max;
+  const liveMax =
+    liveMaxRaw == null
+      ? null
+      : catalogSem != null && liveMaxRaw > catalogSem * 1.25
+        ? null
+        : liveMaxRaw;
   const sem1Max = def.sem1Max == null ? null : liveMax ?? def.sem1Max;
   const sem2Max = def.sem2Max == null ? null : liveMax ?? def.sem2Max;
   const annualMax =

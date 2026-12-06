@@ -41,6 +41,47 @@
 .pp-sheet.pp-sheet--upper {
   --pp-paper: #ffffff;
   --pp-remarks-w: 56mm;
+  /* Dynamic student/marks ink — black (not blue) so filled data reads clearly */
+  --pp-dyn: #111111;
+  --pp-dyn-total: #111111;
+  --pp-dyn-fail: #b91c1c;
+  --pp-dyn-pass: #047857;
+}
+
+/* Filled / live data (name, GR, marks, grades, attendance, result) */
+.pp-sheet.pp-sheet--upper .pp-fill,
+.pp-sheet.pp-sheet--upper .pp-dyn,
+.pp-sheet.pp-sheet--upper td.pp-cell-obt,
+.pp-sheet.pp-sheet--upper td.pp-cell-grd,
+.pp-sheet.pp-sheet--upper .pp-rm-val,
+.pp-sheet.pp-sheet--upper .pp-rm-dots .pp-dyn {
+  color: var(--pp-dyn) !important;
+  font-weight: 900;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Totals row figures (મેળવેલ / કુલ / ટકા) — separate brown-orange ink */
+.pp-sheet.pp-sheet--upper .pp-dyn-total,
+.pp-sheet.pp-sheet--upper .pp-sum td.pp-dyn-total {
+  color: var(--pp-dyn-total) !important;
+  font-weight: 900;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.pp-sheet.pp-sheet--upper .pp-fill {
+  border-bottom-color: var(--pp-dyn);
+}
+
+.pp-sheet.pp-sheet--upper .pp-dyn--pass,
+.pp-sheet.pp-sheet--upper .pp-rm-val.pp-dyn--pass {
+  color: var(--pp-dyn-pass) !important;
+}
+
+.pp-sheet.pp-sheet--upper .pp-dyn--fail,
+.pp-sheet.pp-sheet--upper .pp-rm-val.pp-dyn--fail {
+  color: var(--pp-dyn-fail) !important;
 }
 
 /* Same row rhythm as 404 (11 subjects + 3 sum ≈ 14) — બાલવાટિકા too */
@@ -770,6 +811,30 @@
   .pp-sheet.pp-sheet--upper .pp-remarks-block,
   .pp-sheet.pp-sheet--upper .pp-student {
     background: #ffffff !important;
+  }
+
+  /* Keep dynamic black ink on print */
+  .pp-sheet.pp-sheet--upper .pp-fill,
+  .pp-sheet.pp-sheet--upper .pp-dyn,
+  .pp-sheet.pp-sheet--upper td.pp-cell-obt,
+  .pp-sheet.pp-sheet--upper td.pp-cell-grd,
+  .pp-sheet.pp-sheet--upper .pp-rm-val,
+  .pp-sheet.pp-sheet--upper .pp-rm-dots .pp-dyn,
+  .pp-sheet.pp-sheet--upper .pp-dyn-total,
+  .pp-sheet.pp-sheet--upper .pp-sum td.pp-dyn-total {
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .pp-sheet.pp-sheet--upper .pp-dyn--pass,
+  .pp-sheet.pp-sheet--upper .pp-rm-val.pp-dyn--pass {
+    color: #047857 !important;
+  }
+
+  .pp-sheet.pp-sheet--upper .pp-dyn--fail,
+  .pp-sheet.pp-sheet--upper .pp-rm-val.pp-dyn--fail {
+    color: #b91c1c !important;
   }
 
   .pp-sheet:last-child {

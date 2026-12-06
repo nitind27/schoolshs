@@ -108,7 +108,7 @@ function BonafideContent() {
       setSerialNo(data.serialNo || "");
       setIssueDate(formatToday());
       setSource("live");
-      if (sid) setFilters((f) => ({ ...f, studentId: sid }));
+      setFilters((f) => (f.studentId === s.id ? f : { ...f, studentId: s.id }));
     }
   }, [filters.classId, filters.standard, filters.section, filters.studentId, lockedStudentId]);
 
@@ -137,7 +137,9 @@ function BonafideContent() {
         Format pack: <span className="font-mono">{packId}</span>
         {isPrimarySongadh
           ? " · Songadh Primary · half A4 · student photo"
-          : null}
+          : packId === "24261004405"
+            ? " · Songadh HS · A4 landscape · student photo"
+            : null}
       </p>
       <CertificateFilters
         value={filters}

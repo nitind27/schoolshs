@@ -20,10 +20,7 @@ import {
   type LCPrintText,
 } from "@/lib/certificates/lc-bilingual";
 import { getCertificateViewForType } from "@/lib/certificates/resolve-pack";
-import {
-  invalidateSchoolFeaturesCache,
-  useSchoolFeatures,
-} from "@/components/school/use-school-features";
+import { useSchoolFeatures } from "@/components/school/use-school-features";
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
 import { useT } from "@/i18n/locale-provider";
@@ -117,22 +114,33 @@ function LCContent() {
     return assigned || "default";
   }, [formats?.certificates, letterhead?.code, letterhead?.udiseCode]);
 
+  // Lock pack once resolved so a late features refetch cannot remount the LC mid-edit.
+  // Allow one upgrade from "default" → Songadh pack if letterhead arrives after first paint.
+  const [stablePackId, setStablePackId] = useState(packId);
+  useEffect(() => {
+    if (!ready) return;
+    const songadh =
+      packId === "24261004403" || packId === "24261004404" || packId === "24261004405";
+    setStablePackId((prev) => {
+      if (!prev || prev === "default") {
+        if (songadh || packId !== "default") return packId;
+        return prev || packId;
+      }
+      return prev;
+    });
+  }, [ready, packId]);
+
   const LeavingCertificateView = useMemo(
     () =>
-      getCertificateViewForType(packId, "lc") as React.ComponentType<{
+      getCertificateViewForType(stablePackId, "lc") as React.ComponentType<{
         data: LCData;
         directOverrides?: Record<string, string>;
         onDirectFieldChange?: (key: string, value: string) => void;
         onDirectFieldCommit?: () => void;
         onResetAll?: () => void;
       }>,
-    [packId],
+    [stablePackId],
   );
-
-  useEffect(() => {
-    // Always re-fetch formats when opening LC (avoid stale default pack)
-    invalidateSchoolFeaturesCache();
-  }, []);
 
   const lockedStudentId = searchParams.get("studentId") || "";
   const [filters, setFilters] = useState({
@@ -173,6 +181,21 @@ function LCContent() {
   activeStudentIdRef.current = activeStudentId;
   const pendingSaveRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uiSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushUiFromRefs = useCallback(() => {
+    setExtra({ ...extraRef.current });
+    setPrint({ ...printRef.current });
+    setDirectFields({ ...directFieldsRef.current });
+  }, []);
+
+  const scheduleUiSync = useCallback(() => {
+    if (uiSyncTimerRef.current) clearTimeout(uiSyncTimerRef.current);
+    uiSyncTimerRef.current = setTimeout(() => {
+      uiSyncTimerRef.current = null;
+      flushUiFromRefs();
+    }, 320);
+  }, [flushUiFromRefs]);
 
   const persistDraft = useCallback(async (opts?: { keepalive?: boolean }) => {
     const sid = activeStudentIdRef.current;
@@ -198,13 +221,15 @@ function LCContent() {
       if (!res.ok) throw new Error("Save failed");
       if (activeStudentIdRef.current === sid && !pendingSaveRef.current && !opts?.keepalive) {
         setSaveState("saved");
+        // Keep sidebar in sync after a successful save without thrashing mid-keystroke.
+        if (!uiSyncTimerRef.current) flushUiFromRefs();
       }
     } catch {
       if (activeStudentIdRef.current === sid && !opts?.keepalive) {
         setSaveState("error");
       }
     }
-  }, []);
+  }, [flushUiFromRefs]);
 
   const scheduleAutoSave = useCallback(() => {
     if (!activeStudentIdRef.current) return;
@@ -218,10 +243,16 @@ function LCContent() {
 
   const flushAutoSave = useCallback(
     (keepalive = false) => {
-      if (!pendingSaveRef.current || !activeStudentIdRef.current) return;
+      if (!activeStudentIdRef.current) return;
+      if (uiSyncTimerRef.current) {
+        clearTimeout(uiSyncTimerRef.current);
+        uiSyncTimerRef.current = null;
+        flushUiFromRefs();
+      }
+      if (!pendingSaveRef.current) return;
       void persistDraft({ keepalive });
     },
-    [persistDraft],
+    [persistDraft, flushUiFromRefs],
   );
 
   useEffect(() => {
@@ -237,6 +268,7 @@ function LCContent() {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (uiSyncTimerRef.current) clearTimeout(uiSyncTimerRef.current);
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeprint", onBeforePrint);
@@ -258,30 +290,47 @@ function LCContent() {
         if (!printRef.current.reasonGu || printRef.current.reasonGu === prevAuto) {
           printPatch.reasonGu = lcGuText(next.reason);
         }
+        directFieldsRef.current = { ...directFieldsRef.current, reasonEn: next.reason };
       }
       if ("progress" in patch) {
         const prevAuto = lcGuText(prev.progress);
         if (!printRef.current.progressGu || printRef.current.progressGu === prevAuto) {
           printPatch.progressGu = lcGuText(next.progress);
         }
+        directFieldsRef.current = { ...directFieldsRef.current, progressEn: next.progress };
       }
       if ("conduct" in patch) {
         const prevAuto = lcGuText(prev.conduct);
         if (!printRef.current.conductGu || printRef.current.conductGu === prevAuto) {
           printPatch.conductGu = lcGuText(next.conduct);
         }
+        directFieldsRef.current = { ...directFieldsRef.current, conductEn: next.conduct };
       }
       if ("remarks" in patch) {
         const prevAuto = lcGuText(prev.remarks);
         if (!printRef.current.remarksGu || printRef.current.remarksGu === prevAuto) {
           printPatch.remarksGu = lcGuText(next.remarks);
         }
+        directFieldsRef.current = { ...directFieldsRef.current, remarksEn: next.remarks };
+      }
+      if ("leavingDate" in patch) {
+        directFieldsRef.current = { ...directFieldsRef.current, leaving: next.leavingDate };
+      }
+      if ("outwardNo" in patch) {
+        directFieldsRef.current = { ...directFieldsRef.current, outwardNo: next.outwardNo };
+      }
+      if ("sscExam" in patch) {
+        directFieldsRef.current = { ...directFieldsRef.current, sscExam: next.sscExam };
+      }
+      if ("sscSeatNo" in patch) {
+        directFieldsRef.current = { ...directFieldsRef.current, sscSeatNo: next.sscSeatNo };
       }
       if (Object.keys(printPatch).length > 0) {
         const nextPrint = { ...printRef.current, ...printPatch };
         printRef.current = nextPrint;
         setPrint(nextPrint);
       }
+      setDirectFields({ ...directFieldsRef.current });
 
       scheduleAutoSave();
     },
@@ -293,6 +342,23 @@ function LCContent() {
       const next = { ...printRef.current, [key]: value };
       printRef.current = next;
       setPrint(next);
+      // Mirror into fields draft so certificate reload always restores print edits.
+      const mirrorKey =
+        key === "religionCasteEn"
+          ? "casteEn"
+          : key === "religionCasteGu"
+            ? "casteGu"
+            : key === "birthPlaceEn"
+              ? "birthEn"
+              : key === "birthPlaceGu"
+                ? "birthGu"
+                : key === "lastSchoolEn"
+                  ? "lastEn"
+                  : key === "lastSchoolGu"
+                    ? "lastGu"
+                    : key;
+      directFieldsRef.current = { ...directFieldsRef.current, [mirrorKey]: value };
+      setDirectFields({ ...directFieldsRef.current });
       scheduleAutoSave();
     },
     [scheduleAutoSave],
@@ -300,28 +366,24 @@ function LCContent() {
 
   const handleDirectFieldChange = useCallback(
     (key: string, value: string) => {
+      // Always persist every certificate line in fieldsJson (labels + values).
+      const nextDirect = { ...directFieldsRef.current, [key]: value };
+      directFieldsRef.current = nextDirect;
+
       const printKey = DIRECT_TO_PRINT_KEY[key];
       if (printKey) {
-        const nextPrint = { ...printRef.current, [printKey]: value };
-        printRef.current = nextPrint;
-        setPrint(nextPrint);
-        scheduleAutoSave();
-        return;
+        printRef.current = { ...printRef.current, [printKey]: value };
       }
       const extraKey = DIRECT_TO_EXTRA_KEY[key];
       if (extraKey) {
-        const nextExtra = { ...extraRef.current, [extraKey]: value };
-        extraRef.current = nextExtra;
-        setExtra(nextExtra);
-        scheduleAutoSave();
-        return;
+        extraRef.current = { ...extraRef.current, [extraKey]: value };
       }
-      const nextDirect = { ...directFieldsRef.current, [key]: value };
-      directFieldsRef.current = nextDirect;
-      setDirectFields(nextDirect);
+
+      // Debounce React state that flows back as props — prevents full LC remount/jump.
+      scheduleUiSync();
       scheduleAutoSave();
     },
-    [scheduleAutoSave],
+    [scheduleAutoSave, scheduleUiSync],
   );
 
   const handleResetSaved = useCallback(async () => {
@@ -330,6 +392,10 @@ function LCContent() {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
+    }
+    if (uiSyncTimerRef.current) {
+      clearTimeout(uiSyncTimerRef.current);
+      uiSyncTimerRef.current = null;
     }
     pendingSaveRef.current = false;
     const baseExtra: ExtraFields = { ...DEFAULT_EXTRA };
@@ -444,7 +510,8 @@ function LCContent() {
         apaarId: s.apaarId || "",
       });
       setSource("live");
-      if (sid) setFilters((f) => ({ ...f, studentId: sid }));
+      // Keep student dropdown in sync (class load → first student, or locked/picked id).
+      setFilters((f) => (f.studentId === s.id ? f : { ...f, studentId: s.id }));
     }
   }, [
     filters.classId,
@@ -475,12 +542,12 @@ function LCContent() {
       onPreview={showPreview}
       onExitPreview={() => setSource(lcData ? "live" : "none")}
       canPrint={!!displayData}
-      printMargin={packId === "24261004403" || packId === "24261004404" ? "5mm" : "6mm"}
-      packId={packId}
+      printMargin={stablePackId === "24261004403" || stablePackId === "24261004404" ? "5mm" : "6mm"}
+      packId={stablePackId}
     >
       <p className="no-print text-xs text-violet-700 mb-2 font-medium">
-        Format pack: <span className="font-mono">{packId}</span>
-        {packId === "24261004403" || packId === "24261004404"
+        Format pack: <span className="font-mono">{stablePackId}</span>
+        {stablePackId === "24261004403" || stablePackId === "24261004404"
           ? " · Upper Primary LC (scan layout)"
           : null}
       </p>
@@ -662,7 +729,7 @@ function LCContent() {
       ) : null}
       {displayData ? (
         <LeavingCertificateView
-          key={`lc-${packId}`}
+          key={`lc-${stablePackId}-${activeStudentId || "preview"}`}
           data={
             source === "preview"
               ? { ...SAMPLE_LC, print }
@@ -681,7 +748,13 @@ function LCContent() {
           }
           directOverrides={source === "live" ? directFields : undefined}
           onDirectFieldChange={source === "live" ? handleDirectFieldChange : undefined}
-          onDirectFieldCommit={source === "live" ? () => flushAutoSave(false) : undefined}
+          onDirectFieldCommit={
+            source === "live"
+              ? () => {
+                  flushAutoSave(false);
+                }
+              : undefined
+          }
           onResetAll={source === "live" ? () => void handleResetSaved() : undefined}
         />
       ) : (

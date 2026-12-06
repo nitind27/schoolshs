@@ -80,7 +80,7 @@ function CharacterContent() {
     if (s) {
       setLiveStudent(s);
       setSource("live");
-      if (sid) setFilters((f) => ({ ...f, studentId: sid }));
+      setFilters((f) => (f.studentId === s.id ? f : { ...f, studentId: s.id }));
     }
   }, [filters.classId, filters.standard, filters.section, filters.studentId, lockedStudentId]);
 

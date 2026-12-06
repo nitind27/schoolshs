@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useCertificateBrand } from "@/components/certificates/certificate-brand-context";
 import { CertEdit, CertFontScope, CertFontTools, useSheetState } from "@/components/certificates/inline-cert-edit";
 import { dateToWords, studentFullName } from "@/lib/certificates/date-to-words";
+import { uploadApiUrl } from "@/lib/student-documents";
 
 /** Official border & ink color (matches bonafide-border-frame.svg) */
 export const BONAFIDE_MAGENTA = "#e63974";
@@ -29,6 +30,13 @@ export interface CertStudent {
   standard?: string | null;
   section?: string | null;
   gender: string;
+  photoPath?: string | null;
+  idPhotoProcessedPath?: string | null;
+}
+
+function studentPhotoSrc(student: CertStudent): string | null {
+  const path = student.idPhotoProcessedPath || student.photoPath;
+  return uploadApiUrl(path);
 }
 
 function splitNameLines(name: string, firstLineMax = 38): [string, string] {
@@ -112,6 +120,10 @@ function BonafideBorderFrame({ children }: { children: React.ReactNode }) {
           print-color-adjust: exact;
           -webkit-print-color-adjust: exact;
         }
+        .bf-photo-img {
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
         @media print {
           @page {
             size: A4 landscape;
@@ -128,6 +140,11 @@ function BonafideBorderFrame({ children }: { children: React.ReactNode }) {
             box-shadow: none !important;
             border: none !important;
             outline: none !important;
+          }
+          .bf-photo {
+            border-color: ${BONAFIDE_MAGENTA} !important;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
           }
         }
       `}</style>
@@ -221,6 +238,7 @@ export function BonafideCertificateView({
   const name = studentFullName(student);
   const [nameLine1, nameLine2] = splitNameLines(name);
   const dobWords = dateToWords(student.dateOfBirth, "en");
+  const photoSrc = studentPhotoSrc(student);
   const seed = useMemo(
     () => ({
       schoolName: school.nameEn,
@@ -259,47 +277,90 @@ export function BonafideCertificateView({
       <CertFontTools onReset={reset} />
       <BonafideBorderFrame>
       <div>
-        <h1
+        <div
+          className="bf-top"
           style={{
-            textAlign: "center",
-            fontSize: "21px",
-            fontWeight: 700,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
-            color: BONAFIDE_MAGENTA,
-            margin: "0 0 3px",
-            lineHeight: 1.15,
+            display: "grid",
+            gridTemplateColumns: "24mm 1fr 24mm",
+            alignItems: "start",
+            gap: "6px",
+            marginBottom: "6px",
           }}
         >
-          <CertEdit label sizeKey="bfSchool" value={f.schoolName} onChange={set("schoolName")} />
-        </h1>
-        <p
-          style={{
-            textAlign: "center",
-            fontSize: "11px",
-            color: BONAFIDE_MAGENTA,
-            margin: "0 0 14px",
-            letterSpacing: "0.02em",
-            lineHeight: 1.35,
-          }}
-        >
-          <CertEdit label sizeKey="bfAddress" value={f.address} onChange={set("address")} />
-        </p>
-        <h2
-          style={{
-            textAlign: "center",
-            fontSize: "14px",
-            fontWeight: 700,
-            textDecoration: "underline",
-            textDecorationThickness: "1.5px",
-            textUnderlineOffset: "3px",
-            color: BONAFIDE_MAGENTA,
-            margin: "0 0 18px",
-            letterSpacing: "0.08em",
-          }}
-        >
-          <CertEdit label sizeKey="bfTitle" value={f.title} onChange={set("title")} />
-        </h2>
+          <span aria-hidden />
+          <div style={{ textAlign: "center", paddingTop: "2px" }}>
+            <h1
+              style={{
+                textAlign: "center",
+                fontSize: "20px",
+                fontWeight: 700,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                color: BONAFIDE_MAGENTA,
+                margin: "0 0 3px",
+                lineHeight: 1.15,
+              }}
+            >
+              <CertEdit label sizeKey="bfSchool" value={f.schoolName} onChange={set("schoolName")} />
+            </h1>
+            <p
+              style={{
+                textAlign: "center",
+                fontSize: "11px",
+                color: BONAFIDE_MAGENTA,
+                margin: "0 0 10px",
+                letterSpacing: "0.02em",
+                lineHeight: 1.35,
+              }}
+            >
+              <CertEdit label sizeKey="bfAddress" value={f.address} onChange={set("address")} />
+            </p>
+            <h2
+              style={{
+                textAlign: "center",
+                fontSize: "14px",
+                fontWeight: 700,
+                textDecoration: "underline",
+                textDecorationThickness: "1.5px",
+                textUnderlineOffset: "3px",
+                color: BONAFIDE_MAGENTA,
+                margin: "0",
+                letterSpacing: "0.08em",
+              }}
+            >
+              <CertEdit label sizeKey="bfTitle" value={f.title} onChange={set("title")} />
+            </h2>
+          </div>
+          <div
+            className="bf-photo"
+            aria-label="Student photo"
+            style={{
+              width: "24mm",
+              height: "30mm",
+              border: `1.5px solid ${BONAFIDE_MAGENTA}`,
+              boxSizing: "border-box",
+              overflow: "hidden",
+              background: "#fff",
+              justifySelf: "end",
+            }}
+          >
+            {photoSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={photoSrc}
+                alt=""
+                className="bf-photo-img"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  objectPosition: "center top",
+                  display: "block",
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
 
         <div
           style={{

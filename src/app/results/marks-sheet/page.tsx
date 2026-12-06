@@ -355,33 +355,53 @@ function MarksSheetContent() {
 
       <style jsx global>{`
         @media print {
-          body * {
-            visibility: hidden;
-          }
-          .print-area,
-          .print-area * {
-            visibility: visible;
+          html,
+          body {
+            width: 210mm !important;
+            height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #fff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            /* Keep self-hosted Gujarati face — visibility:hidden breaks Indic matras (રુ→રૂ) */
+            font-family: var(--font-noto-gujarati), "Noto Sans Gujarati",
+              "Nirmala UI", Shruti, sans-serif !important;
+            font-synthesis: none !important;
+            letter-spacing: 0 !important;
           }
           .print-area {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
+            position: relative !important;
+            left: auto !important;
+            top: auto !important;
+            width: 100% !important;
+            max-width: 200mm !important;
+            margin: 0 auto !important;
             border: none !important;
             padding: 0 !important;
-            margin: 0 !important;
+            box-shadow: none !important;
+            background: #fff !important;
+            font-family: var(--font-noto-gujarati), "Noto Sans Gujarati",
+              "Nirmala UI", Shruti, sans-serif !important;
+            font-synthesis: none !important;
+            letter-spacing: 0 !important;
           }
           .no-print {
             display: none !important;
           }
           aside,
           nav,
-          header {
+          header,
+          footer,
+          .sidebar,
+          [data-sidebar] {
             display: none !important;
           }
           main {
             padding: 0 !important;
             margin: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
           }
           .lg\\:pl-\\[260px\\] {
             padding-left: 0 !important;
@@ -389,7 +409,7 @@ function MarksSheetContent() {
         }
         @page {
           size: A4 portrait;
-          margin: 5mm;
+          margin: 5mm 5mm;
         }
       `}</style>
     </div>

@@ -307,6 +307,29 @@ html.locale-gu .text-2xl {
   font-family: var(--font-noto-gujarati), var(--font-geist-sans), system-ui, sans-serif;
 }
 
+/* Print: never fake-bold Gujarati — synthetic bold distorts matras (રુ looks like રૂ). */
+@media print {
+  html,
+  body {
+    font-synthesis: none !important;
+    letter-spacing: 0 !important;
+    word-spacing: 0 !important;
+  }
+  html.locale-gu body,
+  html.locale-gu .print-area,
+  html.locale-gu .print-area * {
+    font-family: var(--font-noto-gujarati), "Noto Sans Gujarati", "Nirmala UI",
+      Shruti, sans-serif !important;
+    font-synthesis: none !important;
+    letter-spacing: 0 !important;
+  }
+  html.locale-gu strong,
+  html.locale-gu b {
+    font-weight: 600 !important;
+    font-synthesis: none !important;
+  }
+}
+
 html.locale-en body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }

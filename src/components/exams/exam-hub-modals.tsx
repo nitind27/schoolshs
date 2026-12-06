@@ -520,17 +520,26 @@ export function ExamWizardModal({
                   }
                 }}
               />
-              <Input
-                label={t("examsHub.passOutOf")}
-                type="number"
-                min={0}
-                max={draftEntryOutOf}
-                value={draftPassMarks}
-                onChange={(e) => {
-                  setDraftPassTouched(true);
-                  setDraftPassMarks(Math.max(0, Number(e.target.value) || 0));
-                }}
-              />
+              <div>
+                <Input
+                  label={t("examsHub.passOutOf")}
+                  type="number"
+                  min={0}
+                  max={draftEntryOutOf}
+                  value={draftPassMarks}
+                  onChange={(e) => {
+                    setDraftPassTouched(true);
+                    setDraftPassMarks(Math.max(0, Number(e.target.value) || 0));
+                  }}
+                />
+                <p className="mt-1 text-[11px] font-medium text-slate-500">
+                  {t("examsHub.passOutOfHint")} · અહીંથી{" "}
+                  <span className="font-bold text-emerald-700">
+                    {draftPassMarks}/{draftEntryOutOf}
+                  </span>{" "}
+                  પાસ
+                </p>
+              </div>
             </div>
 
             {draftMarksDisplay === "paper" ? (

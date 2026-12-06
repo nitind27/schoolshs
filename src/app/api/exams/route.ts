@@ -289,19 +289,42 @@ export async function PUT(request: NextRequest) {
     const classes = await prisma.schoolClass.findMany({
       where: { schoolId: session.schoolId, id: { in: classIds } },
     });
+    const schoolRow = await prisma.school.findUnique({
+      where: { id: session.schoolId },
+      select: { code: true, udiseCode: true },
+    });
+    const schoolCode = (schoolRow?.code || schoolRow?.udiseCode || "").trim();
+    const upperPrimary404 = schoolCode === "24261004404";
 
     let applied = 0;
     for (const schoolClass of classes) {
-      // COMP only for secondary / upper-primary — not 11–12
+      // COMP only for secondary / upper-primary — not 11–12.
+      // Use per-exam max (100), never year-sum First+Second=200.
       await ensureComputerSubjectNumeric(schoolClass.id, {
-        maxMarks: totalTermMaxFromMeta(base) || 100,
+        maxMarks: resolveExamSubjectMaxMarks(base) || 100,
         standard: schoolClass.standard,
       });
 
       const { exam } = await ensureClassExam(session.schoolId, schoolClass);
       const prev = parseExamTermMeta(exam.termMeta);
 
-      const nextTerms: ExamTermDef[] = base.terms.map((term) => {
+      const sourceTerms = upperPrimary404
+        ? base.terms
+            .filter((t) => t.subjectScope !== "computer")
+            .slice(0, 2)
+            .map((term, idx, arr) => ({
+              ...term,
+              key: idx === arr.length - 1 ? "final" : "mid1",
+              role: (idx === arr.length - 1 ? "final" : "component") as ExamTermDef["role"],
+              fieldKey: idx === arr.length - 1 ? "annual" : "mid1",
+              maxMarks: term.totalMax || term.maxMarks || 100,
+              internalMax: 0,
+              totalMax: term.totalMax || term.maxMarks || 100,
+              marksDisplay: "paper" as const,
+            }))
+        : base.terms;
+
+      const nextTerms: ExamTermDef[] = sourceTerms.map((term) => {
         const older = getTerm(prev, term.key);
         return {
           ...term,
@@ -328,7 +351,9 @@ export async function PUT(request: NextRequest) {
         schoolClass.stream,
         session.schoolId,
       );
-      const nextNumericMax = resolveExamSubjectMaxMarks(next);
+      const nextNumericMax = upperPrimary404
+        ? Math.min(100, resolveExamSubjectMaxMarks(next) || 100)
+        : resolveExamSubjectMaxMarks(next);
       await syncExamSubjects(exam.id, sheetCfg.subjects, nextNumericMax);
 
       await prisma.exam.update({
@@ -484,6 +509,24 @@ async function applySingleExam(
   const nextCatalog = mergeExamTermIntoMeta(catalog, normalized, { createdBy });
   await saveSchoolExamTemplate(schoolId, serializeExamTermMeta(nextCatalog));
 
+  const schoolRow = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: { code: true, udiseCode: true },
+  });
+  const schoolCode = (schoolRow?.code || schoolRow?.udiseCode || "").trim();
+  const upperPrimary404 = schoolCode === "24261004404";
+
+  // 404: force paper-only /100 on create (ignore wizard 80+20 leftovers).
+  const examTermForMerge: ExamTermTemplateInput = upperPrimary404
+    ? {
+        ...normalized,
+        maxMarks: normalized.totalMax || normalized.maxMarks || 100,
+        internalMax: 0,
+        totalMax: normalized.totalMax || normalized.maxMarks || 100,
+        marksDisplay: "paper",
+      }
+    : normalized;
+
   let applied = 0;
   for (const schoolClass of classes) {
     const existing = examByClass.get(
@@ -492,14 +535,99 @@ async function applySingleExam(
 
     // COMP only for secondary / upper-primary — not 11–12
     await ensureComputerSubjectNumeric(schoolClass.id, {
-      maxMarks: normalized.totalMax || 100,
+      maxMarks:
+        (upperPrimary404 ? 100 : examTermForMerge.totalMax) || 100,
       standard: schoolClass.standard,
     });
 
     const { exam } = await ensureClassExam(schoolId, schoolClass);
     const prev = parseExamTermMeta(exam.termMeta);
-    const startFresh = !existing;
-    const next = mergeExamTermIntoMeta(prev, normalized, { startFresh, createdBy });
+    // Never wipe 404 First+Second starter on first create — merge so the exam
+    // created from /exams (with its pass marks) actually sticks on the class.
+    const startFresh = !existing && !upperPrimary404;
+    let next = mergeExamTermIntoMeta(prev, examTermForMerge, {
+      startFresh,
+      createdBy,
+    });
+
+    // Ensure the just-applied term keeps the pass marks typed on /exams.
+    if (examTermForMerge.passMarks != null) {
+      const applyKey =
+        examTermForMerge.role === "final" || examTermForMerge.key === "final"
+          ? "final"
+          : examTermForMerge.key || next.terms[next.terms.length - 1]?.key;
+      next = {
+        ...next,
+        terms: next.terms.map((term) => {
+          if (term.key !== applyKey && !(applyKey === "final" && term.role === "final")) {
+            return term;
+          }
+          const outOf =
+            term.marksDisplay === "total"
+              ? term.totalMax || term.maxMarks
+              : term.maxMarks;
+          return {
+            ...term,
+            passMarks: Math.min(
+              Math.max(0, Number(examTermForMerge.passMarks) || 0),
+              outOf || 100,
+            ),
+          };
+        }),
+      };
+    }
+
+    // 404 scheme is First + Second(final) only. A third "Final" used to demote
+    // Second → component and make subject max look like /200. Collapse extras.
+    if (upperPrimary404) {
+      const generals = next.terms.filter((t) => t.subjectScope !== "computer");
+      if (generals.length > 2) {
+        const first =
+          generals.find((t) => t.key === "mid1") ||
+          generals.find((t) => t.role === "component") ||
+          generals[0]!;
+        const lastFinal =
+          generals.find((t) => t.role === "final") ||
+          generals[generals.length - 1]!;
+        const incomingIsFinal =
+          examTermForMerge.role === "final" || examTermForMerge.key === "final";
+        next = {
+          version: 2,
+          terms: [
+            {
+              ...first,
+              key: "mid1",
+              role: "component",
+              fieldKey: first.fieldKey || "mid1",
+              maxMarks: first.totalMax || first.maxMarks || 100,
+              internalMax: 0,
+              totalMax: first.totalMax || first.maxMarks || 100,
+              marksDisplay: "paper",
+              passMarks:
+                !incomingIsFinal && examTermForMerge.passMarks != null
+                  ? Number(examTermForMerge.passMarks)
+                  : first.passMarks,
+            },
+            {
+              ...lastFinal,
+              key: "final",
+              role: "final",
+              fieldKey: "annual",
+              maxMarks: lastFinal.totalMax || lastFinal.maxMarks || 100,
+              internalMax: 0,
+              totalMax: lastFinal.totalMax || lastFinal.maxMarks || 100,
+              marksDisplay: "paper",
+              passMarks:
+                incomingIsFinal && examTermForMerge.passMarks != null
+                  ? Number(examTermForMerge.passMarks)
+                  : lastFinal.passMarks,
+            },
+          ],
+          midExamCount: 1,
+          ...(next.termAttendance ? { termAttendance: next.termAttendance } : {}),
+        };
+      }
+    }
 
     const sheetCfg = await getClassMarksSheetConfig(
       schoolClass.id,
@@ -522,14 +650,23 @@ async function applySingleExam(
           }
         })
       : false;
-    const nextNumericMax =
-      normalized.role === "final" || !hasFinalScores
-        ? normalized.totalMax || resolveExamSubjectMaxMarks(next)
-        : resolveExamSubjectMaxMarks(next);
+    const resolvedMax = resolveExamSubjectMaxMarks(next);
+    const nextNumericMax = upperPrimary404
+      ? Math.min(100, resolvedMax || 100)
+      : normalized.role === "final" || !hasFinalScores
+        ? examTermForMerge.totalMax || resolvedMax
+        : resolvedMax;
+    // Prefer the pass marks just set on /exams for this term; fall back to scheme.
+    const appliedTerm =
+      next.terms.find((t) =>
+        examTermForMerge.role === "final" || examTermForMerge.key === "final"
+          ? t.role === "final"
+          : t.key === (examTermForMerge.key || t.key),
+      ) || next.terms.find((t) => t.role === "final") || next.terms[0];
     const nextPassingMarks =
-      normalized.role === "final" || !hasFinalScores
-        ? normalized.passMarks ?? resolveExamPassingMarks(next)
-        : resolveExamPassingMarks(next);
+      appliedTerm?.passMarks ??
+      examTermForMerge.passMarks ??
+      resolveExamPassingMarks(next);
     await syncExamSubjects(exam.id, sheetCfg.subjects, nextNumericMax);
 
     await prisma.exam.update({
