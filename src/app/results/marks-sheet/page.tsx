@@ -28,6 +28,7 @@ type LoadedData = {
     stream?: string | null;
     academicYear: string;
   };
+  schoolCode?: string;
   exam: { id: string; isPublished: boolean };
   config: MarksSheetConfig;
   students: MarksSheetStudent[];
@@ -340,6 +341,7 @@ function MarksSheetContent() {
             config={data.config}
             standard={data.class.standard}
             section={data.class.section}
+            schoolCode={data.schoolCode}
             editable={!data.exam.isPublished}
             onStudentsChange={setStudents}
             visibleStudentIds={visibleStudentIds}

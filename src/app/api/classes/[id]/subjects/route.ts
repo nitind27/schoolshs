@@ -37,10 +37,21 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const seedParam = _request.nextUrl.searchParams.get("seed");
     // Hub assign UI passes seed=0 so empty classes stay empty until user picks subjects
     if (!subjects.length && seedParam !== "0") {
-      subjects = await seedClassSubjects(id, schoolClass.standard, schoolClass.stream);
+      subjects = await seedClassSubjects(
+        id,
+        schoolClass.standard,
+        schoolClass.stream,
+        null,
+        schoolClass.section,
+      );
     }
 
-    const defaults = defaultSubjectsForClass(schoolClass.standard, schoolClass.stream);
+    const defaults = defaultSubjectsForClass(
+      schoolClass.standard,
+      schoolClass.stream,
+      null,
+      schoolClass.section,
+    );
 
     return NextResponse.json({
       class: schoolClass,

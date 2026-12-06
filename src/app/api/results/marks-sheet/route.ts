@@ -59,6 +59,12 @@ export async function GET(request: NextRequest) {
     });
     if (!schoolClass) return NextResponse.json({ error: "Class not found" }, { status: 404 });
 
+    const schoolRow = await prisma.school.findUnique({
+      where: { id: session.schoolId },
+      select: { code: true, udiseCode: true },
+    });
+    const schoolCode = (schoolRow?.code || schoolRow?.udiseCode || "").trim();
+
     schoolClass.students.sort(
       (a, b) =>
         compareRollNumbers(a.rollNumber, b.rollNumber) ||
@@ -189,6 +195,7 @@ export async function GET(request: NextRequest) {
         stream: schoolClass.stream,
         academicYear: schoolClass.academicYear,
       },
+      schoolCode,
       exam: { id: exam.id, isPublished: exam.isPublished },
       config: {
         ...sheetConfig,

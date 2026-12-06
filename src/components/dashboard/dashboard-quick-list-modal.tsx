@@ -9,6 +9,7 @@ import { TablePagination } from "@/components/ui/table-pagination";
 import { useT } from "@/i18n/locale-provider";
 import { PAGE_SIZE } from "@/lib/pagination";
 import { cachedGetJson, peekCachedJson } from "@/lib/client-fetch-cache";
+import { shapeGujaratiForDisplay } from "@/lib/gujarati/gujarati-script";
 import { studentListName } from "@/lib/student-names";
 
 export type QuickListKind = "admission" | "staff";
@@ -287,7 +288,11 @@ export function DashboardQuickListModal({ open, onClose, kind, value, label }: P
                     <td>{s.employeeId || "—"}</td>
                     <td>
                       <Link href={`/staff/${s.id}/edit`} className="ops-drill-name">
-                        {[s.firstNameGu || s.firstName, s.lastNameGu || s.lastName].filter(Boolean).join(" ")}
+                        {shapeGujaratiForDisplay(
+                          [s.firstNameGu || s.firstName, s.lastNameGu || s.lastName]
+                            .filter(Boolean)
+                            .join(" "),
+                        )}
                       </Link>
                     </td>
                     <td>{s.designation || "—"}</td>

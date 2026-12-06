@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { InfoModal } from "@/components/ui/info-modal";
 import { Spinner } from "@/components/ui/loader";
 import { getStaffRoleWork } from "@/lib/constants";
+import { shapeGujaratiForDisplay } from "@/lib/gujarati/gujarati-script";
 import { staffPhotoPublicUrl } from "@/lib/staff-photo";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +79,9 @@ export function StaffQuickPreviewModal({
   if (!staff) return null;
   const row = detail?.id === staff.id ? detail : staff;
   const fullNameEn = [row.firstName, row.lastName].filter(Boolean).join(" ").trim();
-  const fullNameGu = [row.firstNameGu, row.lastNameGu].filter(Boolean).join(" ").trim();
+  const fullNameGu = shapeGujaratiForDisplay(
+    [row.firstNameGu, row.lastNameGu].filter(Boolean).join(" ").trim(),
+  );
   const displayName = fullNameGu || fullNameEn || "Staff Member";
   const initial = (row.firstName || row.lastName || "S").charAt(0).toUpperCase();
   const photoSrc = staffPhotoPublicUrl(row.photoPath);

@@ -1,4 +1,5 @@
 import { isGujaratiScript, transliterateToGujarati } from "@/lib/gujarati/transliterate-core";
+import { shapeGujaratiForDisplay } from "@/lib/gujarati/gujarati-script";
 import { studentFullNameGu, type StudentNameLike } from "@/lib/student-names";
 import { studentFullName } from "@/lib/certificates/date-to-words";
 
@@ -329,24 +330,28 @@ function safeTransliterate(en: string): string {
 /** Prefer stored Gujarati; else map known English; else transliterate. Never show mixed-script junk. */
 export function lcGuText(en?: string | null, gu?: string | null): string {
   const stored = String(gu || "").trim();
-  if (stored && looksLikeGujarati(stored)) return stored;
-  if (stored && isGujaratiScript(stored) && !/[A-Za-z]/.test(stored)) return stored;
+  if (stored && looksLikeGujarati(stored)) return shapeGujaratiForDisplay(stored);
+  if (stored && isGujaratiScript(stored) && !/[A-Za-z]/.test(stored)) {
+    return shapeGujaratiForDisplay(stored);
+  }
 
   const raw = String(en || "").trim();
   if (!raw) return "";
-  if (looksLikeGujarati(raw)) return raw;
+  if (looksLikeGujarati(raw)) return shapeGujaratiForDisplay(raw);
 
   const phrase = mappedGu(raw);
-  if (phrase) return phrase;
+  if (phrase) return shapeGujaratiForDisplay(phrase);
 
-  return raw
-    .split(/(\s+|\/|,|\(|\)|\.|-)/g)
-    .map((part) => {
-      if (!part.trim() || /^[\s/,().-]+$/.test(part)) return part;
-      return safeTransliterate(part) || part;
-    })
-    .join("")
-    .replace(/\s+\.$/, "");
+  return shapeGujaratiForDisplay(
+    raw
+      .split(/(\s+|\/|,|\(|\)|\.|-)/g)
+      .map((part) => {
+        if (!part.trim() || /^[\s/,().-]+$/.test(part)) return part;
+        return safeTransliterate(part) || part;
+      })
+      .join("")
+      .replace(/\s+\.$/, ""),
+  );
 }
 
 const CATEGORY_CODE: Record<string, string> = {

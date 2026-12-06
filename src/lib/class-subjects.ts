@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import {
   getMarksSheetConfig,
+  isStd10SectionA,
   SONGADH_UPPER_PRIMARY_SUBJECTS,
   SONGADH_PRIMARY_CODE,
   songadhPrimarySubjectsForStandard,
@@ -59,8 +60,9 @@ export function defaultSubjectsForClass(
   standard: string,
   stream?: string | null,
   schoolCode?: string | null,
+  section?: string | null,
 ): MarksSheetSubjectDef[] {
-  return getMarksSheetConfig(standard, stream, schoolCode).subjects;
+  return getMarksSheetConfig(standard, stream, schoolCode, section).subjects;
 }
 
 export function classSubjectsToMarksSheetConfig(
@@ -96,11 +98,21 @@ export async function seedClassSubjects(
   standard: string,
   stream?: string | null,
   schoolCode?: string | null,
+  section?: string | null,
 ): Promise<ClassSubjectRecord[]> {
   const existing = await prisma.classSubject.count({ where: { classId } });
   if (existing > 0) return listClassSubjects(classId);
 
-  const defaults = defaultSubjectsForClass(standard, stream, schoolCode);
+  let sec = section;
+  if (sec == null) {
+    const cls = await prisma.schoolClass.findUnique({
+      where: { id: classId },
+      select: { section: true },
+    });
+    sec = cls?.section ?? null;
+  }
+
+  const defaults = defaultSubjectsForClass(standard, stream, schoolCode, sec);
   await prisma.classSubject.createMany({
     data: defaults.map((s, i) => ({
       classId,
@@ -115,6 +127,102 @@ export async function seedClassSubjects(
   });
 
   return listClassSubjects(classId);
+}
+
+/**
+ * Std 10 language elective:
+ * - Section A → keep Hindi, drop Sanskrit from results sheet
+ * - Other sections → keep Sanskrit, drop Hindi
+ */
+export async function ensureStd10LanguageElective(
+  classId: string,
+  standard?: string | null,
+  section?: string | null,
+): Promise<boolean> {
+  let std = String(standard || "").trim().replace(/^0+/, "");
+  let sec = section ?? null;
+  if (!std || sec == null) {
+    const cls = await prisma.schoolClass.findUnique({
+      where: { id: classId },
+      select: { standard: true, section: true },
+    });
+    if (!cls) return false;
+    std = String(cls.standard || "").trim().replace(/^0+/, "");
+    sec = cls.section;
+  }
+  if (std !== "10") return false;
+
+  const keepHin = isStd10SectionA(sec);
+  const keepCode = keepHin ? "HIN" : "SAN";
+  const dropCode = keepHin ? "SAN" : "HIN";
+  const keepDef: MarksSheetSubjectDef = keepHin
+    ? { name: "હિન્દી", shortName: "હિ", type: "numeric", code: "HIN" }
+    : { name: "સંસ્કૃત", shortName: "સં", type: "numeric", code: "SAN" };
+
+  const existing = await listClassSubjects(classId);
+  let changed = false;
+
+  const drop = existing.filter(
+    (s) =>
+      s.code.toUpperCase() === dropCode ||
+      (dropCode === "HIN" && /હિન્દી|hindi/i.test(s.name)) ||
+      (dropCode === "SAN" && /સંસ્કૃત|sanskrit/i.test(s.name)),
+  );
+  for (const s of drop) {
+    if (s.isActive) {
+      await prisma.classSubject.update({
+        where: { id: s.id },
+        data: { isActive: false },
+      });
+      changed = true;
+    }
+  }
+
+  const keep =
+    existing.find((s) => s.code.toUpperCase() === keepCode) ||
+    existing.find(
+      (s) =>
+        (keepCode === "HIN" && /હિન્દી|hindi/i.test(s.name)) ||
+        (keepCode === "SAN" && /સંસ્કૃત|sanskrit/i.test(s.name)),
+    );
+
+  if (!keep) {
+    const order = existing.reduce((max, s) => Math.max(max, s.sortOrder), -1) + 1;
+    // Insert language after English when possible
+    const eng = existing.find((s) => s.code.toUpperCase() === "ENG");
+    await prisma.classSubject.create({
+      data: {
+        classId,
+        name: keepDef.name,
+        code: keepDef.code,
+        shortName: keepDef.shortName,
+        type: keepDef.type,
+        maxMarks: 100,
+        sortOrder: eng ? eng.sortOrder + 1 : order,
+        isActive: true,
+      },
+    });
+    changed = true;
+  } else if (
+    !keep.isActive ||
+    keep.code !== keepDef.code ||
+    keep.name !== keepDef.name
+  ) {
+    await prisma.classSubject.update({
+      where: { id: keep.id },
+      data: {
+        isActive: true,
+        code: keepDef.code,
+        name: keepDef.name,
+        shortName: keepDef.shortName,
+        type: "numeric",
+        maxMarks: keep.maxMarks > 0 ? keep.maxMarks : 100,
+      },
+    });
+    changed = true;
+  }
+
+  return changed;
 }
 
 const SONGADH_UPPER_PRIMARY_CODE = "24261004404";
@@ -251,8 +359,24 @@ export async function getClassMarksSheetConfig(
   let subjects = await listClassSubjects(classId);
   const active = subjects.filter((s) => s.isActive);
 
+  let section: string | null = null;
+  {
+    const cls = await prisma.schoolClass.findUnique({
+      where: { id: classId },
+      select: { section: true, standard: true },
+    });
+    section = cls?.section ?? null;
+    if (!standard && cls?.standard) standard = cls.standard;
+  }
+
   if (active.length === 0 && standard) {
-    subjects = await seedClassSubjects(classId, standard, stream, schoolCode);
+    subjects = await seedClassSubjects(
+      classId,
+      standard,
+      stream,
+      schoolCode,
+      section,
+    );
   }
 
   if (schoolId) {
@@ -260,11 +384,26 @@ export async function getClassMarksSheetConfig(
     const changed404 = await ensureSongadhUpperPrimarySubjects(schoolId, classId);
     // School 24261004403 — ensure class-wise subjects are correct
     const changed403 = await ensureSongadhPrimarySubjects(schoolCode, classId, standard);
-    if (changed404 || changed403) subjects = await listClassSubjects(classId);
+    // Std 10: A → Hindi; other sections → Sanskrit
+    const changedLang = await ensureStd10LanguageElective(
+      classId,
+      standard,
+      section,
+    );
+    if (changed404 || changed403 || changedLang) {
+      subjects = await listClassSubjects(classId);
+    }
+  } else {
+    const changedLang = await ensureStd10LanguageElective(
+      classId,
+      standard,
+      section,
+    );
+    if (changedLang) subjects = await listClassSubjects(classId);
   }
 
   if (subjects.filter((s) => s.isActive).length === 0) {
-    return getMarksSheetConfig(standard || "10", stream, schoolCode);
+    return getMarksSheetConfig(standard || "10", stream, schoolCode, section);
   }
 
   const config = classSubjectsToMarksSheetConfig(subjects);
@@ -589,6 +728,10 @@ export async function ensureClassExam(
     if (!standardAllowsComputerSubject(schoolClass.standard)) {
       await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
     }
+    // Std 10: drop the other language (Hindi↔Sanskrit) so sheet matches section
+    if (normalizedStd === "10") {
+      await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
+    }
     exam = await prisma.exam.findFirst({
       where: { id: exam.id },
       include: { subjects: { orderBy: { sortOrder: "asc" } } },
@@ -828,6 +971,7 @@ export async function resetClassSubjectsToDefaults(
     schoolClass.standard,
     schoolClass.stream,
     schoolCode,
+    schoolClass.section,
   );
   await ensureClassExam(schoolId, schoolClass);
   return subjects;

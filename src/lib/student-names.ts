@@ -38,7 +38,7 @@ function isWeakPart(value: string | null | undefined): boolean {
 
 function pickGu(gu: string | null | undefined, en: string | null | undefined): string {
   const g = normalizeNamePartGu(gu);
-  if (g && !isWeakPart(g)) return g;
+  if (g && !isWeakPart(g)) return shapeGujaratiForDisplay(g);
   const e = normalizeNamePartEn(en);
   return e && !isWeakPart(e) ? e : "";
 }
@@ -48,10 +48,14 @@ function gujaratiNamePart(
   fallback: string | null | undefined,
 ): string {
   const storedGujarati = normalizeNamePartGu(gu);
-  if (storedGujarati && !isWeakPart(storedGujarati)) return storedGujarati;
+  if (storedGujarati && !isWeakPart(storedGujarati)) {
+    return shapeGujaratiForDisplay(storedGujarati);
+  }
   const en = normalizeNamePartEn(fallback);
   if (!en || isWeakPart(en)) return "";
-  return normalizeNamePartGu(transliterateToGujarati(en));
+  return shapeGujaratiForDisplay(
+    normalizeNamePartGu(transliterateToGujarati(en)),
+  );
 }
 
 /** Middle for display — use father name when middle is empty (First Father Surname). */

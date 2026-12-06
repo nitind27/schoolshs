@@ -7,6 +7,7 @@ import {
   schoolDateKey,
   schoolDayStartUtc,
 } from "@/lib/school-timezone";
+import { shapeGujaratiForDisplay } from "@/lib/gujarati/gujarati-script";
 import { studentFullNameEn, studentFullNameGu } from "@/lib/student-names";
 
 export type BirthdayPerson = {
@@ -106,8 +107,9 @@ function personName(
     .filter((p) => String(p || "").trim() && !/^[—\-]+$/.test(String(p).trim()))
     .join(" ")
     .trim();
-  const gu = [firstGu, lastGu].filter((p) => String(p || "").trim()).join(" ").trim();
-  return { en, gu: gu || null };
+  const guRaw = [firstGu, lastGu].filter((p) => String(p || "").trim()).join(" ").trim();
+  const gu = guRaw ? shapeGujaratiForDisplay(guRaw) : null;
+  return { en, gu };
 }
 
 /** Fetch students + staff whose birthday is today for this school only. */

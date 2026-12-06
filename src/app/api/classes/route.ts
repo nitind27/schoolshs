@@ -219,6 +219,8 @@ export async function POST(request: NextRequest) {
       where: { id: session.schoolId },
       select: {
         name: true,
+        code: true,
+        udiseCode: true,
         district: true,
         settings: { select: { schoolName: true } },
       },
@@ -244,7 +246,13 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    await seedClassSubjects(schoolClass.id, schoolClass.standard, schoolClass.stream);
+    await seedClassSubjects(
+      schoolClass.id,
+      schoolClass.standard,
+      schoolClass.stream,
+      school?.code || school?.udiseCode || null,
+      schoolClass.section,
+    );
 
     return NextResponse.json(schoolClass, { status: 201 });
   } catch (error) {

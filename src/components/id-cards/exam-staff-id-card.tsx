@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
 import { cn } from "@/lib/utils";
 import { buildPublicExamIdScanUrl } from "@/lib/id-card-public-url";
+import { shapeGujaratiForDisplay } from "@/lib/gujarati/gujarati-script";
 import QRCode from "qrcode";
 import "./exam-staff-id-card.css";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
@@ -48,7 +49,9 @@ export const EXAM_CARD_H_MM = 54;
 
 function staffName(s: ExamStaffCardPerson, preferGu = false) {
   if (preferGu && (s.firstNameGu || s.lastNameGu)) {
-    return [s.firstNameGu, s.lastNameGu].filter(Boolean).join(" ");
+    return shapeGujaratiForDisplay(
+      [s.firstNameGu, s.lastNameGu].filter(Boolean).join(" "),
+    );
   }
   return [s.firstName, s.lastName].filter(Boolean).join(" ");
 }

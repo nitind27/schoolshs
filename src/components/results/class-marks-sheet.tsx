@@ -404,6 +404,7 @@ function StudentMarksBlock({
   config,
   standard,
   section,
+  schoolCode,
   editable,
   onChange,
 }: {
@@ -411,6 +412,7 @@ function StudentMarksBlock({
   config: MarksSheetConfig;
   standard: string;
   section: string;
+  schoolCode?: string | null;
   editable: boolean;
   onChange: (student: MarksSheetStudent) => void;
 }) {
@@ -462,9 +464,21 @@ function StudentMarksBlock({
   const hasFinalRow = config.examRows.some((r) => r.kind === "final");
   const lastExamRowKey = config.examRows[config.examRows.length - 1]?.key;
   const examRowCount = config.examRows.length;
-  /** A4: compact = 4/page; standard = 3/page (sab schools / Std 1–12) */
-  const printDensity: "compact" | "standard" =
-    examRowCount <= 4 ? "compact" : "standard";
+  const subjectCount = config.subjects.length;
+  /**
+   * A4 pack:
+   * - compact = 4/page (few exam rows)
+   * - standard = 3/page
+   * School 24261004405 (esp. Std 11–12): many subject columns + different row
+   * scheme — never use ultra-compact 4/page; keep 3 equal blocks.
+   */
+  const isSongadhHs = schoolCode === "24261004405";
+  const hsWide =
+    isSongadhHs &&
+    (["11", "12"].includes(String(standard || "").replace(/^0+/, "")) ||
+      subjectCount >= 8);
+  const printDensity: "compact" | "standard" | "hs" =
+    hsWide ? "hs" : examRowCount <= 4 ? "compact" : "standard";
   const isCompactSheet = printDensity === "compact";
 
   const subjectResultKinds = new Set([
@@ -877,6 +891,7 @@ export function ClassMarksSheetView({
   config,
   standard,
   section,
+  schoolCode,
   editable = true,
   onStudentsChange,
   visibleStudentIds,
@@ -885,6 +900,7 @@ export function ClassMarksSheetView({
   config: MarksSheetConfig;
   standard: string;
   section: string;
+  schoolCode?: string | null;
   editable?: boolean;
   onStudentsChange?: (students: MarksSheetStudent[]) => void;
   /**
@@ -931,6 +947,7 @@ export function ClassMarksSheetView({
             config={config}
             standard={standard}
             section={section}
+            schoolCode={schoolCode}
             editable={editable}
             onChange={(updated) => handleStudentChange(idx, updated)}
           />
@@ -1080,6 +1097,47 @@ export function ClassMarksSheetView({
           }
           .marks-sheet-block--compact .marks-sheet-input {
             font-size: 7.5px !important;
+          }
+
+          /* 24261004405 (Std 9–12): 3 equal A4 slots — room for wide subject grid */
+          .marks-sheet-block--hs {
+            height: 92mm !important;
+            max-height: 92mm !important;
+            margin: 0 0 2.5mm !important;
+          }
+          .marks-sheet-block--hs:nth-child(3n) {
+            break-after: page !important;
+            page-break-after: always !important;
+            margin-bottom: 0 !important;
+          }
+          .marks-sheet-block--hs:last-child {
+            break-after: auto !important;
+            page-break-after: auto !important;
+          }
+          .marks-sheet-block--hs .marks-sheet-info-table td,
+          .marks-sheet-block--hs .marks-sheet-footer-table td {
+            height: 12px !important;
+            padding: 0 2px !important;
+            font-size: 7.5px !important;
+            line-height: 1.05 !important;
+          }
+          .marks-sheet-block--hs .marks-sheet-table td {
+            height: 11px !important;
+            padding: 0 1px !important;
+            font-size: 7px !important;
+            line-height: 1 !important;
+          }
+          .marks-sheet-block--hs .marks-sheet-table tr:first-child td {
+            height: 40px !important;
+            padding: 0 !important;
+          }
+          .marks-sheet-block--hs .marks-sheet-vertical-label {
+            height: 36px !important;
+            font-size: 6px !important;
+            line-height: 1 !important;
+          }
+          .marks-sheet-block--hs .marks-sheet-input {
+            font-size: 7px !important;
           }
         }
       `}</style>

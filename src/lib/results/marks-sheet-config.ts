@@ -101,6 +101,36 @@ export const SECONDARY_MARKS_SHEET_SUBJECTS: MarksSheetSubjectDef[] = [
   { name: "કોમ્પ્યુટર", shortName: "કોમ્પ", type: "numeric", code: "COMP" },
 ];
 
+/** Std 10 language elective: 10-A → Hindi only; other 10 sections → Sanskrit only. */
+export function normalizeClassSectionLetter(section?: string | null): string {
+  const raw = String(section || "").trim().toUpperCase();
+  if (!raw) return "";
+  // "A", "10-A", "10 A", "એ" → A
+  const m = raw.match(/([A-Z])\s*$/);
+  if (m) return m[1]!;
+  if (/^એ\b/.test(raw) || raw === "એ") return "A";
+  return raw.replace(/[^A-Z]/g, "").slice(-1);
+}
+
+export function isStd10SectionA(section?: string | null): boolean {
+  return normalizeClassSectionLetter(section) === "A";
+}
+
+/** Secondary subjects with Hindi/Sanskrit split for Std 10 by section. */
+export function secondarySubjectsForClass(
+  standard: string,
+  section?: string | null,
+): MarksSheetSubjectDef[] {
+  const std = String(standard || "").trim().replace(/^0+/, "");
+  if (std !== "10") return SECONDARY_MARKS_SHEET_SUBJECTS;
+  const keepHin = isStd10SectionA(section);
+  return SECONDARY_MARKS_SHEET_SUBJECTS.filter((s) => {
+    if (s.code === "SAN") return !keepHin;
+    if (s.code === "HIN") return keepHin;
+    return true;
+  });
+}
+
 /** Upper primary result extras for school 24261004404 (standards 6–8). */
 export const SONGADH_UPPER_PRIMARY_SUBJECTS: MarksSheetSubjectDef[] = [
   { name: "કોમ્પ્યુટર", shortName: "કમ્પ્યુ", type: "numeric", code: "COMP" },
@@ -195,8 +225,14 @@ function buildConfig(subjects: MarksSheetSubjectDef[]): MarksSheetConfig {
   };
 }
 
-export function getMarksSheetConfig(standard: string, stream?: string | null, schoolCode?: string | null): MarksSheetConfig {
+export function getMarksSheetConfig(
+  standard: string,
+  stream?: string | null,
+  schoolCode?: string | null,
+  section?: string | null,
+): MarksSheetConfig {
   const code = (schoolCode || "").trim();
+  const std = String(standard || "").trim().replace(/^0+/, "");
 
   // School 24261004403 — બાલવાટિકા Primary, Songadh
   if (code === "24261004403" || code === SONGADH_PRIMARY_CODE) {
@@ -204,13 +240,14 @@ export function getMarksSheetConfig(standard: string, stream?: string | null, sc
     if (defs) return buildConfig(defs);
   }
 
-  if (["11", "12"].includes(standard) && stream === "Commerce") {
+  if (["11", "12"].includes(std) && stream === "Commerce") {
     return buildConfig(COMMERCE_MARKS_SHEET_SUBJECTS);
   }
-  if (["11", "12"].includes(standard)) {
+  if (["11", "12"].includes(std)) {
     return buildConfig(ARTS_MARKS_SHEET_SUBJECTS);
   }
-  return buildConfig(SECONDARY_MARKS_SHEET_SUBJECTS);
+  // Std 10: section A → Hindi; other sections → Sanskrit (405 / secondary)
+  return buildConfig(secondarySubjectsForClass(std, section));
 }
 
 function cleanAbsentMap(value: unknown): Record<string, boolean> {
