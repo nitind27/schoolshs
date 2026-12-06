@@ -199,16 +199,43 @@ function buildRegisterSpreads(
   });
 }
 
-/** Fit Legal portrait body: shrink row/header heights when packing many lines. */
-function registerLayoutMm(studentRows: number, withSummary: boolean) {
-  const slots = Math.max(1, studentRows + (withSummary ? REGISTER_SUMMARY_EXTRA : 0));
-  const colHdr = slots >= 58 ? 28 : slots >= 52 ? 30 : slots >= 45 ? 32 : 36;
-  const meta = 6.5;
-  const foot = 4.5;
+const REGISTER_ROW_H_MM = 5.8;
+const REGISTER_COLHDR_MM = 36;
+const REGISTER_META_MM = 7;
+const REGISTER_FOOT_MM = 5;
+
+/**
+ * Stable Legal density: few rows (e.g. 5) keep normal 5.8mm height — never stretch.
+ * Only shrink when packing more lines than the page capacity.
+ */
+function registerLayoutMm(
+  studentRows: number,
+  withSummary: boolean,
+  capacityRows: number = PATRAK_REGISTER_ROWS_DEFAULT,
+) {
+  const capacity = Math.max(1, capacityRows);
+  const summaryExtra = withSummary ? REGISTER_SUMMARY_EXTRA : 0;
+  const needSlots = Math.max(1, studentRows + summaryExtra);
+  const densitySlots = capacity + summaryExtra;
+  const meta = REGISTER_META_MM;
+  const foot = REGISTER_FOOT_MM;
   const markers = 6;
   const pads = 6;
+
+  // Under capacity → fixed school-form size (no tall empty rows)
+  if (needSlots <= densitySlots) {
+    return {
+      rowH: REGISTER_ROW_H_MM,
+      colHdr: REGISTER_COLHDR_MM,
+      meta,
+      foot,
+    };
+  }
+
+  // Overflow only: shrink headers + rows to fit Legal page
+  const colHdr = needSlots >= 62 ? 28 : needSlots >= 56 ? 30 : 32;
   const usable = 349.6 - pads - markers - meta - colHdr - foot;
-  const rowH = Math.max(3.9, Math.min(6.2, usable / slots));
+  const rowH = Math.max(3.9, Math.min(REGISTER_ROW_H_MM, usable / needSlots));
   return {
     rowH: Math.round(rowH * 100) / 100,
     colHdr,
@@ -503,6 +530,7 @@ function RegisterSpread({
   admissions = [],
   leavers = [],
   dayMessages = {},
+  capacityRows = PATRAK_REGISTER_ROWS_DEFAULT,
 }: {
   rows: ClassRegisterRow[];
   variant: "sheet2" | "sheet3";
@@ -518,10 +546,12 @@ function RegisterSpread({
   admissions?: AdmissionReportRow[];
   leavers?: LeaverReportRow[];
   dayMessages?: Record<number, string>;
+  /** Target students/page — keeps row height stable when sheet has fewer lines. */
+  capacityRows?: number;
 }) {
   const isSheet3 = variant === "sheet3";
   const leftCols = isSheet3 ? LEFT_SHEET3_COLS : LEFT_SHEET2_COLS;
-  const layout = registerLayoutMm(rows.length, isSheet3);
+  const layout = registerLayoutMm(rows.length, isSheet3, capacityRows);
   const pageStyle = {
     ["--patrak-row-h" as string]: `${layout.rowH}mm`,
     ["--patrak-colhdr-h" as string]: `${layout.colHdr}mm`,
@@ -1447,6 +1477,7 @@ export function MonthlyAttendancePatrakView({
           admissions={spread.isLast ? admissions : undefined}
           leavers={spread.isLast ? leavers : undefined}
           dayMessages={dayMessages}
+          capacityRows={rowsPerPage}
         />
       ))}
 
@@ -1888,10 +1919,16 @@ export function MonthlyAttendancePatrakView({
         }
         .patrak-root .patrak-unified {
           width: 100%;
-          flex: 1 1 auto;
+          /* Do not flex-grow — few rows must keep fixed mm height (no stretch). */
+          flex: 0 0 auto;
+          height: auto;
           border: 2.5px double ${INK};
           table-layout: fixed;
           border-collapse: collapse;
+        }
+        .patrak-root .patrak-unified tbody tr {
+          height: var(--patrak-row-h);
+          max-height: var(--patrak-row-h);
         }
         .patrak-root .patrak-fold {
           display: none;
