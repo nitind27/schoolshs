@@ -15,7 +15,12 @@ import type {
   AdmissionReportRow,
   LeaverReportRow,
 } from "@/lib/certificates/types";
-import { emptyPatrakClassification, emptyPatrakMovementRow, PATRAK_TYPE_ROWS } from "@/lib/certificates/types";
+import {
+  emptyPatrakClassification,
+  emptyPatrakMovementRow,
+  isSongadhHsPatrak,
+  PATRAK_TYPE_ROWS,
+} from "@/lib/certificates/types";
 import { communityCasteKind } from "@/lib/certificates/lc-bilingual";
 
 function countByGender(students: { gender: string }[]) {
@@ -30,14 +35,37 @@ function normCategory(category: string | null | undefined): string {
   return String(category || "").toUpperCase().replace(/[\s._\-/]/g, "");
 }
 
-function categoryToPatrakRow(category: string, religion: string): PatrakRowKey {
+function categoryToPatrakRow(
+  category: string,
+  religion: string,
+  hs1112 = false,
+): PatrakRowKey {
   const c = normCategory(category);
   if (c === "SC") return "govtSc";
   if (c === "ST") return "govtSt";
+  if (c === "EWS") return "baxiEconomic";
+  if (c === "OBC" || c === "SEBC" || c === "BC" || c === "BAXI" || c === "BAKSHI") {
+    return "baxiSocial";
+  }
+  // 405 Std 11–12: fold NT/DNT/minority into General; OPEN → આખી ફી આપનાર
+  if (hs1112) {
+    if (c === "OPEN" || c === "GENERAL" || c === "GEN" || !c) {
+      return MINORITY_RELIGIONS.has(religion.toUpperCase()) ? "other" : "fullFee";
+    }
+    if (
+      c === "DNT" ||
+      c === "VJ" ||
+      c === "NTDNT" ||
+      c === "NT" ||
+      c === "NOMADIC" ||
+      c === "MINORITY"
+    ) {
+      return "other";
+    }
+    return "other";
+  }
   if (c === "DNT" || c === "VJ") return "denotifiedTribe";
   if (c === "NTDNT" || c === "NT" || c === "NOMADIC") return "nomadicTribe";
-  if (c === "OBC" || c === "SEBC" || c === "BC") return "baxiSocial";
-  if (c === "EWS") return "baxiEconomic";
   if (c === "MINORITY") return "minorityReligious";
   if (c === "OPEN" || c === "GENERAL" || c === "GEN" || !c) {
     return MINORITY_RELIGIONS.has(religion.toUpperCase()) ? "minorityReligious" : "fullFee";
@@ -61,14 +89,16 @@ function isMuslimStudent(student: { religion?: string | null; caste?: string | n
 function buildPatrak(
   students: { gender: string; category: string; religion: string; caste?: string | null }[],
   meta: { month: string; year: string; standard: string; section: string; classTeacher: string },
+  opts?: { schoolCode?: string | null },
 ): MonthlyPatrakData {
+  const hs1112 = isSongadhHsPatrak(meta.standard, opts?.schoolCode);
   const total = countByGender(students);
   const movement = Object.fromEntries(
     PATRAK_TYPE_ROWS.map((r) => [r.key, emptyPatrakMovementRow()]),
   ) as MonthlyPatrakData["movement"];
 
   for (const s of students) {
-    const key = categoryToPatrakRow(s.category, s.religion || "");
+    const key = categoryToPatrakRow(s.category, s.religion || "", hs1112);
     if (s.gender === "Male") {
       movement[key].opening.boys++;
       movement[key].closing.boys++;
@@ -248,8 +278,18 @@ export async function GET(request: NextRequest) {
         holidays,
         saved: cleanAttendanceDayNotes(settings?.attendanceDayNotesJson),
       });
+      const schoolRow = await prisma.school.findUnique({
+        where: { id: session.schoolId },
+        select: { code: true, udiseCode: true },
+      });
+      const schoolCode = (schoolRow?.code || schoolRow?.udiseCode || "").trim();
       return NextResponse.json({
-        patrak: buildPatrak(counted, { month, year, standard: std, section: sec, classTeacher: "" }),
+        patrak: buildPatrak(
+          counted,
+          { month, year, standard: std, section: sec, classTeacher: "" },
+          { schoolCode },
+        ),
+        schoolCode,
         registerRows: buildClassRegisterFromAttendance(registerStudents, saved),
         dayColumns,
         scholarship: buildScholarshipRows(counted),

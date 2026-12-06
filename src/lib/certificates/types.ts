@@ -55,6 +55,32 @@ export const PATRAK_TYPE_ROWS: { key: PatrakRowKey; label: string; isGovtWaiver?
 
 export const PATRAK_GOVT_WAIVER_COUNT = PATRAK_TYPE_ROWS.filter((r) => r.isGovtWaiver).length;
 
+/**
+ * School 24261004405 · Std 11–12 first page (physical form markup):
+ * - Remove શાળા તરફથી માફી / સરકાર તરફથી માફી side headers
+ * - Category labels: ST, SC, EWS, BAXI, General
+ */
+export const PATRAK_HS_1112_TYPE_ROWS: {
+  key: PatrakRowKey;
+  label: string;
+}[] = [
+  { key: "fullFee", label: "આખી ફી આપનાર" },
+  { key: "govtSt", label: "અનુસૂચિત જનજાતિ (ST)" },
+  { key: "govtSc", label: "અનુસૂચિત જાતિ (SC)" },
+  { key: "baxiEconomic", label: "આર્થિક રીતે પછાત (EWS)" },
+  { key: "baxiSocial", label: "બક્ષીપંચ (BAXI)" },
+  { key: "other", label: "અન્ય (General)" },
+  { key: "total", label: "કુલ" },
+];
+
+export const SONGADH_HS_PATRAK_CODE = "24261004405";
+
+export function isSongadhHsPatrak(standard?: string | null, schoolCode?: string | null): boolean {
+  const code = String(schoolCode || "").trim();
+  const std = String(standard || "").trim().replace(/^0+/, "");
+  return code === SONGADH_HS_PATRAK_CODE && (std === "11" || std === "12");
+}
+
 export function emptyPatrakMovementRow(): PatrakMovementRow {
   const z = { boys: 0, girls: 0 };
   return {

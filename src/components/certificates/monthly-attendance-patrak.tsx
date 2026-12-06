@@ -7,6 +7,8 @@ import { toGujaratiDigits } from "@/lib/certificates/gujarati-date";
 import {
   GUJARATI_MONTHS,
   PATRAK_GOVT_WAIVER_COUNT,
+  isSongadhHsPatrak,
+  PATRAK_HS_1112_TYPE_ROWS,
   PATRAK_TYPE_ROWS,
   type AdmissionReportRow,
   type ClassRegisterRow,
@@ -74,6 +76,18 @@ function MovementCells({ row }: { row: PatrakMovementRow }) {
   );
 }
 
+/** Default / clamp range for register student rows per left+right spread. */
+export const PATRAK_REGISTER_ROWS_DEFAULT = 50;
+export const PATRAK_REGISTER_ROWS_MIN = 30;
+export const PATRAK_REGISTER_ROWS_MAX = 60;
+
+const REGISTER_SUMMARY_EXTRA = 10; // 8 day-summary labels + 2 attendance-total rows
+
+function clampRegisterRowsPerPage(n: number): number {
+  const v = Math.round(Number(n) || PATRAK_REGISTER_ROWS_DEFAULT);
+  return Math.min(PATRAK_REGISTER_ROWS_MAX, Math.max(PATRAK_REGISTER_ROWS_MIN, v));
+}
+
 function padRegister(rows: ClassRegisterRow[], start: number, count: number): ClassRegisterRow[] {
   const map = new Map(rows.map((r) => [r.serial, r]));
   return Array.from({ length: count }, (_, i) => {
@@ -99,6 +113,47 @@ function padRegister(rows: ClassRegisterRow[], start: number, count: number): Cl
       }
     );
   });
+}
+
+type RegisterSpreadPage = {
+  start: number;
+  count: number;
+  isLast: boolean;
+  leftPageNo: number;
+  rightPageNo: number;
+};
+
+/** Build register spreads: N students per page (padded), last page carries summary rows. */
+function buildRegisterSpreads(rows: ClassRegisterRow[], perPage: number): RegisterSpreadPage[] {
+  const size = clampRegisterRowsPerPage(perPage);
+  const maxSerial = rows.reduce((m, r) => Math.max(m, r.serial || 0), 0);
+  const total = Math.max(maxSerial, rows.length, size);
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  return Array.from({ length: pageCount }, (_, i) => ({
+    start: i * size + 1,
+    count: size,
+    isLast: i === pageCount - 1,
+    leftPageNo: 2 + i * 2,
+    rightPageNo: 3 + i * 2,
+  }));
+}
+
+/** Fit Legal portrait body: shrink row/header heights when packing many lines. */
+function registerLayoutMm(studentRows: number, withSummary: boolean) {
+  const slots = Math.max(1, studentRows + (withSummary ? REGISTER_SUMMARY_EXTRA : 0));
+  const colHdr = slots >= 58 ? 28 : slots >= 52 ? 30 : slots >= 45 ? 32 : 36;
+  const meta = 6.5;
+  const foot = 4.5;
+  const markers = 6;
+  const pads = 6;
+  const usable = 349.6 - pads - markers - meta - colHdr - foot;
+  const rowH = Math.max(3.9, Math.min(6.2, usable / slots));
+  return {
+    rowH: Math.round(rowH * 100) / 100,
+    colHdr,
+    meta,
+    foot,
+  };
 }
 
 function padAdmission(rows: AdmissionReportRow[], n: number): AdmissionReportRow[] {
@@ -133,8 +188,10 @@ const PATRAK_SUCHNA = [
   "પત્રક અસલ દસ્તાવેજી નોંધ હોય તે ભરવામાં ખુબ કાળજી અને સ્વચ્છતા રાખવી.",
 ];
 
-function patrakDivision(standard: string): string {
+function patrakDivision(standard: string, schoolCode?: string | null): string {
   const n = parseInt(standard, 10);
+  // 24261004405 Std 11–12 physical form header
+  if (isSongadhHsPatrak(standard, schoolCode)) return "મા. વિભાગ, ઉ. મા. વિભાગ";
   if (n >= 11) return "ઉચ્ચતર માધ્યમિક વિભાગ";
   if (n >= 9) return "માધ્યમિક વિભાગ";
   return "પ્રાથમિક વિભાગ";
@@ -403,6 +460,14 @@ function RegisterSpread({
 }) {
   const isSheet3 = variant === "sheet3";
   const leftCols = isSheet3 ? LEFT_SHEET3_COLS : LEFT_SHEET2_COLS;
+  const layout = registerLayoutMm(rows.length, isSheet3);
+  const pageStyle = {
+    ["--patrak-row-h" as string]: `${layout.rowH}mm`,
+    ["--patrak-colhdr-h" as string]: `${layout.colHdr}mm`,
+    ["--patrak-meta-h" as string]: `${layout.meta}mm`,
+    ["--patrak-foot-h" as string]: `${layout.foot}mm`,
+    ["--patrak-hdr-h" as string]: `calc(${layout.meta}mm + ${layout.colHdr}mm)`,
+  } as CSSProperties;
   const { monthDays, setMonthDays, prevDays, setPrevDays, cumDays, setCumDays } =
     useAttendanceDayBlanks(rows, month, year);
 
@@ -424,7 +489,7 @@ function RegisterSpread({
   return (
     <div className="patrak-spread-wrap">
       <div className="patrak-screen-label no-print">
-        {"\u0AAA\u0ABE\u0AA8\u0AC1\u0A82"} {g(leftPageNo)}–{g(rightPageNo)} — જોડેલું (ડાબું | જમણું) · પ્રિન્ટમાં અલગ પાનાં
+        {"\u0AAA\u0ABE\u0AA8\u0AC1\u0A82"} {g(leftPageNo)}–{g(rightPageNo)} — જોડેલું (ડાબું | જમણું) · {g(rows.length)} પંક્તિ · પ્રિન્ટમાં અલગ પાનાં
       </div>
       <div className="patrak-day-edit no-print">
         <label>
@@ -443,7 +508,10 @@ function RegisterSpread({
 
       <div className="patrak-spread-join">
       {/* ── LEFT page (student / fee columns) ── */}
-      <div className="patrak-sheet patrak-portrait patrak-reg-page patrak-reg-left-sheet">
+      <div
+        className="patrak-sheet patrak-portrait patrak-reg-page patrak-reg-left-sheet"
+        style={pageStyle}
+      >
         <div className="patrak-spread-markers patrak-spread-markers-single">
           <PageMarker n={leftPageNo} centered />
         </div>
@@ -547,7 +615,10 @@ function RegisterSpread({
       <div className="patrak-join-fold" aria-hidden />
 
       {/* ── RIGHT page (attendance days) ── */}
-      <div className="patrak-sheet patrak-portrait patrak-reg-page patrak-reg-right-sheet">
+      <div
+        className="patrak-sheet patrak-portrait patrak-reg-page patrak-reg-right-sheet"
+        style={pageStyle}
+      >
         <div className="patrak-spread-markers patrak-spread-markers-single">
           <PageMarker n={rightPageNo} centered />
         </div>
@@ -798,6 +869,8 @@ export function MonthlyAttendancePatrakView({
   leavers = [],
   fonts,
   printMode = "attendance",
+  schoolCode,
+  registerRowsPerPage = PATRAK_REGISTER_ROWS_DEFAULT,
 }: {
   data: MonthlyPatrakData;
   registerRows?: ClassRegisterRow[];
@@ -806,9 +879,14 @@ export function MonthlyAttendancePatrakView({
   fonts?: Record<PatrakFontKey, number>;
   /** `blank` = empty day marks / totals for handwritten fill; print uses same. */
   printMode?: "attendance" | "blank";
+  schoolCode?: string | null;
+  /** Student detail rows per register spread (left+right). Default 50. */
+  registerRowsPerPage?: number;
 }) {
   const resolvedFonts = fonts || defaultPatrakFonts();
   const fontVars = patrakFontCssVars(resolvedFonts);
+  const hs1112Form = isSongadhHsPatrak(data.standard, schoolCode);
+  const typeRows = hs1112Form ? PATRAK_HS_1112_TYPE_ROWS : PATRAK_TYPE_ROWS;
   /** Force live sizes — plain CSS vars were losing to later !important rules. */
   const liveFontCss = `
 .patrak-root[data-patrak-fonts="1"]{
@@ -853,8 +931,11 @@ export function MonthlyAttendancePatrakView({
   const yearShort = data.year.slice(-2);
   const cls = data.classification;
   const govtRows = PATRAK_TYPE_ROWS.filter((r) => r.isGovtWaiver);
-  const sheet2Rows = padRegister(registerRows, 1, 40);
-  const sheet3Rows = padRegister(registerRows, 41, 32);
+  const rowsPerPage = clampRegisterRowsPerPage(registerRowsPerPage);
+  const registerSpreads = useMemo(
+    () => buildRegisterSpreads(registerRows, rowsPerPage),
+    [registerRows, rowsPerPage],
+  );
   const adm = padAdmission(admissions, 6);
   const t = useT();
   const [dayColumns, setDayColumns] = useState<DayColumn[]>([]);
@@ -1098,7 +1179,7 @@ export function MonthlyAttendancePatrakView({
           <div className="patrak-head-school">સાર્વજનિક હાઈસ્કુલ – ફોર્ટ-સોનગઢ</div>
           <div className="patrak-head-row">
             <span />
-            <span className="patrak-head-div">{patrakDivision(data.standard)}</span>
+            <span className="patrak-head-div">{patrakDivision(data.standard, schoolCode)}</span>
             <span className="patrak-head-comp">
               કોમ્પ્યુટર નંબર :-{" "}
               <input
@@ -1152,8 +1233,34 @@ export function MonthlyAttendancePatrakView({
             </tr>
           </thead>
           <tbody>
-            {PATRAK_TYPE_ROWS.map((def) => {
-              const row = data.movement[def.key];
+            {typeRows.map((def) => {
+              const row = data.movement[def.key] || {
+                opening: { boys: 0, girls: 0 },
+                admittedNew: 0,
+                transferPaid: 0,
+                transferUnpaid: 0,
+                schoolPaid: 0,
+                schoolUnpaid: 0,
+                classPaid: 0,
+                classUnpaid: 0,
+                closing: { boys: 0, girls: 0 },
+                note: "",
+              };
+              // 405 Std 11–12: no school/govt waiver side column — flat labels with ST/SC/EWS/BAXI/General
+              if (hs1112Form) {
+                return (
+                  <tr
+                    key={def.key}
+                    className={def.key === "total" ? "patrak-total-row" : undefined}
+                  >
+                    <td colSpan={2}>{def.label}</td>
+                    <MovementCells row={row} />
+                    <td>{row.note}</td>
+                  </tr>
+                );
+              }
+              const isGovt =
+                "isGovtWaiver" in def && Boolean((def as { isGovtWaiver?: boolean }).isGovtWaiver);
               if (def.key === "fullFee") {
                 return (
                   <tr key={def.key}>
@@ -1163,7 +1270,7 @@ export function MonthlyAttendancePatrakView({
                   </tr>
                 );
               }
-              if (def.isGovtWaiver && def.key === govtRows[0].key) {
+              if (isGovt && def.key === govtRows[0]?.key) {
                 return (
                   <tr key={def.key}>
                     <td rowSpan={PATRAK_GOVT_WAIVER_COUNT} className="patrak-vhdr patrak-waiver-side">
@@ -1175,7 +1282,7 @@ export function MonthlyAttendancePatrakView({
                   </tr>
                 );
               }
-              if (def.isGovtWaiver) {
+              if (isGovt) {
                 return (
                   <tr key={def.key}>
                     <td>{def.label}</td>
@@ -1249,38 +1356,26 @@ export function MonthlyAttendancePatrakView({
         </div>
       </div>
 
-            {/* PDF pages 2-3: open-book spread students 1-40 */}
-      <RegisterSpread
-        rows={sheet2Rows}
-        variant="sheet2"
-        leftPageNo={2}
-        rightPageNo={3}
-        monthName={monthName}
-        standard={data.standard}
-        section={data.section}
-        yearShort={yearShort}
-        month={data.month}
-        year={data.year}
-        dayMessages={dayMessages}
-      />
-
-      {/* PDF pages 4-5: open-book spread students 41-72 */}
-      <RegisterSpread
-        rows={sheet3Rows}
-        variant="sheet3"
-        leftPageNo={4}
-        rightPageNo={5}
-        monthName={monthName}
-        standard={data.standard}
-        section={data.section}
-        yearShort={yearShort}
-        month={data.month}
-        year={data.year}
-        summaryStudents={registerRows}
-        admissions={admissions}
-        leavers={leavers}
-        dayMessages={dayMessages}
-      />
+      {/* Register spreads: N students/page (manageable). Last spread = summary rows. */}
+      {registerSpreads.map((spread) => (
+        <RegisterSpread
+          key={`reg-${spread.start}-${spread.count}`}
+          rows={padRegister(registerRows, spread.start, spread.count)}
+          variant={spread.isLast ? "sheet3" : "sheet2"}
+          leftPageNo={spread.leftPageNo}
+          rightPageNo={spread.rightPageNo}
+          monthName={monthName}
+          standard={data.standard}
+          section={data.section}
+          yearShort={yearShort}
+          month={data.month}
+          year={data.year}
+          summaryStudents={spread.isLast ? registerRows : undefined}
+          admissions={spread.isLast ? admissions : undefined}
+          leavers={spread.isLast ? leavers : undefined}
+          dayMessages={dayMessages}
+        />
+      ))}
 
       {/* ── Last page: reports (legal portrait) ───────────────── */}
       <div className="patrak-screen-label no-print">છેલ્લું પાનું — અહેવાલ · Legal portrait</div>
@@ -1677,6 +1772,7 @@ export function MonthlyAttendancePatrakView({
         }
 
         .patrak-root .patrak-reg-page {
+          /* Defaults; each RegisterSpread overrides via inline style for N-row fit. */
           --patrak-meta-h: 7mm;
           --patrak-colhdr-h: 36mm;
           --patrak-hdr-h: calc(var(--patrak-meta-h) + var(--patrak-colhdr-h));
@@ -2451,7 +2547,8 @@ export function MonthlyAttendancePatrakView({
           }
           .patrak-root .patrak-screen-label { display: none !important; }
 
-          .patrak-root .patrak-reg-page {
+          /* Keep fallbacks only — per-spread inline --patrak-row-h / colhdr override these. */
+          .patrak-root .patrak-reg-page:not([style*="--patrak-row-h"]) {
             --patrak-meta-h: 7mm;
             --patrak-colhdr-h: 36mm;
             --patrak-row-h: 5.8mm;

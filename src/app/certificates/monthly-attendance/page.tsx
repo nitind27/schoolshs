@@ -4,7 +4,12 @@ import { useState, useCallback, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { CertificatePrintShell } from "@/components/certificates/certificate-print-shell";
 import { CertificateFilters } from "@/components/certificates/certificate-filters";
-import { MonthlyAttendancePatrakView } from "@/components/certificates/monthly-attendance-patrak";
+import {
+  MonthlyAttendancePatrakView,
+  PATRAK_REGISTER_ROWS_DEFAULT,
+  PATRAK_REGISTER_ROWS_MAX,
+  PATRAK_REGISTER_ROWS_MIN,
+} from "@/components/certificates/monthly-attendance-patrak";
 import { PatrakFontEditor } from "@/components/certificates/patrak-font-editor";
 import {
   SAMPLE_PATRAK,
@@ -19,8 +24,11 @@ import type {
   LeaverReportRow,
 } from "@/lib/certificates/types";
 import { defaultPatrakFonts, type PatrakFontKey } from "@/lib/certificates/patrak-fonts";
+import { useSchoolFeatures } from "@/components/school/use-school-features";
 import { useT } from "@/i18n/locale-provider";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
+
+const REGISTER_ROWS_OPTIONS = [30, 35, 40, 45, 50, 55, 60] as const;
 
 export type PatrakPrintMode = "attendance" | "blank";
 
@@ -37,6 +45,8 @@ function blankRegisterRows(rows: ClassRegisterRow[]): ClassRegisterRow[] {
 function MonthlyAttendanceContent() {
   const t = useT();
   const searchParams = useSearchParams();
+  const { letterhead } = useSchoolFeatures();
+  const letterheadCode = (letterhead?.code || letterhead?.udiseCode || "").trim();
   const [filters, setFilters] = useState({
     classId: "", standard: "", section: "", academicYear: DEFAULT_ACADEMIC_YEAR,
     studentId: "", month: String(new Date().getMonth() + 1), year: String(new Date().getFullYear()),
@@ -48,9 +58,20 @@ function MonthlyAttendanceContent() {
   const [admissions, setAdmissions] = useState<AdmissionReportRow[]>([]);
   const [leavers, setLeavers] = useState<LeaverReportRow[]>([]);
   const [printMode, setPrintMode] = useState<PatrakPrintMode>("attendance");
+  const [registerRowsPerPage, setRegisterRowsPerPage] = useState(PATRAK_REGISTER_ROWS_DEFAULT);
+  const [schoolCode, setSchoolCode] = useState("");
   const [patrakFonts, setPatrakFonts] = useState<Record<PatrakFontKey, number>>(() => defaultPatrakFonts());
   const onPatrakFontsChange = useCallback((next: Record<PatrakFontKey, number>) => {
     setPatrakFonts(next);
+  }, []);
+  const resolvedSchoolCode = schoolCode || letterheadCode;
+
+  const onRowsPerPageChange = useCallback((raw: string) => {
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return;
+    setRegisterRowsPerPage(
+      Math.min(PATRAK_REGISTER_ROWS_MAX, Math.max(PATRAK_REGISTER_ROWS_MIN, n)),
+    );
   }, []);
 
   const showPreview = useCallback(() => setSource("preview"), []);
@@ -80,6 +101,7 @@ function MonthlyAttendanceContent() {
     setRegisterRows(data.registerRows || []);
     setAdmissions(data.admissions || []);
     setLeavers(data.leavers || []);
+    setSchoolCode(String(data.schoolCode || "").trim());
     setSource("live");
   }, [filters, t]);
 
@@ -145,6 +167,41 @@ function MonthlyAttendanceContent() {
         </p>
       </div>
 
+      <div className="no-print mb-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <p className="mb-2 text-sm font-semibold text-slate-800">
+          {t("certificates.patrakRowsPerPage")}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-sm text-slate-600" htmlFor="patrak-rows-per-page">
+            {t("certificates.patrakRowsPerPageLabel")}
+          </label>
+          <select
+            id="patrak-rows-per-page"
+            value={registerRowsPerPage}
+            onChange={(e) => onRowsPerPageChange(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm"
+          >
+            {REGISTER_ROWS_OPTIONS.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            min={PATRAK_REGISTER_ROWS_MIN}
+            max={PATRAK_REGISTER_ROWS_MAX}
+            value={registerRowsPerPage}
+            onChange={(e) => onRowsPerPageChange(e.target.value)}
+            className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm font-semibold text-slate-800 shadow-sm"
+            aria-label={t("certificates.patrakRowsPerPageLabel")}
+          />
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          {t("certificates.patrakRowsPerPageHint")}
+        </p>
+      </div>
+
       <div className="no-print mb-3">
         <PatrakFontEditor fonts={patrakFonts} onChange={onPatrakFontsChange} />
       </div>
@@ -159,6 +216,8 @@ function MonthlyAttendanceContent() {
           leavers={displayLeavers}
           fonts={patrakFonts}
           printMode={printMode}
+          schoolCode={resolvedSchoolCode}
+          registerRowsPerPage={registerRowsPerPage}
         />
       ) : (
         <p className="no-print text-slate-500 text-center py-12">{t("certificates.previewOrLoad")}</p>
