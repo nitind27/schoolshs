@@ -80,12 +80,21 @@ function MovementCells({ row }: { row: PatrakMovementRow }) {
 export const PATRAK_REGISTER_ROWS_DEFAULT = 50;
 export const PATRAK_REGISTER_ROWS_MIN = 30;
 export const PATRAK_REGISTER_ROWS_MAX = 60;
+/** Blank lines after last student (late admission / handwriting). */
+export const PATRAK_EMPTY_ROWS_DEFAULT = 5;
+export const PATRAK_EMPTY_ROWS_MIN = 0;
+export const PATRAK_EMPTY_ROWS_MAX = 40;
 
 const REGISTER_SUMMARY_EXTRA = 10; // 8 day-summary labels + 2 attendance-total rows
 
 function clampRegisterRowsPerPage(n: number): number {
   const v = Math.round(Number(n) || PATRAK_REGISTER_ROWS_DEFAULT);
   return Math.min(PATRAK_REGISTER_ROWS_MAX, Math.max(PATRAK_REGISTER_ROWS_MIN, v));
+}
+
+function clampEmptyRows(n: number): number {
+  const v = Math.round(Number(n) || 0);
+  return Math.min(PATRAK_EMPTY_ROWS_MAX, Math.max(PATRAK_EMPTY_ROWS_MIN, v));
 }
 
 function padRegister(rows: ClassRegisterRow[], start: number, count: number): ClassRegisterRow[] {
@@ -123,19 +132,71 @@ type RegisterSpreadPage = {
   rightPageNo: number;
 };
 
-/** Build register spreads: N students per page (padded), last page carries summary rows. */
-function buildRegisterSpreads(rows: ClassRegisterRow[], perPage: number): RegisterSpreadPage[] {
-  const size = clampRegisterRowsPerPage(perPage);
+export type RegisterSpreadOptions = {
+  perPage: number;
+  /** Extra blank lines after the last real student (default 5). */
+  emptyRows?: number;
+  /**
+   * If true, every page (incl. last) pads to full `perPage` lines.
+   * If false, last page = remaining students + `emptyRows` only (no huge empty block).
+   */
+  fillPage?: boolean;
+};
+
+function registerStudentCount(rows: ClassRegisterRow[]): number {
   const maxSerial = rows.reduce((m, r) => Math.max(m, r.serial || 0), 0);
-  const total = Math.max(maxSerial, rows.length, size);
-  const pageCount = Math.max(1, Math.ceil(total / size));
-  return Array.from({ length: pageCount }, (_, i) => ({
-    start: i * size + 1,
-    count: size,
-    isLast: i === pageCount - 1,
-    leftPageNo: 2 + i * 2,
-    rightPageNo: 3 + i * 2,
-  }));
+  return Math.max(maxSerial, rows.length, 0);
+}
+
+/**
+ * Build register spreads from real students + managed empty rows.
+ * Middle pages: full `perPage`. Last page: remaining + emptyRows (or full page if fillPage).
+ */
+function buildRegisterSpreads(
+  rows: ClassRegisterRow[],
+  opts: number | RegisterSpreadOptions,
+): RegisterSpreadPage[] {
+  const options: RegisterSpreadOptions =
+    typeof opts === "number" ? { perPage: opts } : opts;
+  const size = clampRegisterRowsPerPage(options.perPage);
+  const emptyRows = clampEmptyRows(options.emptyRows ?? PATRAK_EMPTY_ROWS_DEFAULT);
+  const fillPage = options.fillPage === true;
+  const students = registerStudentCount(rows);
+
+  // Blank form / no students → one manageable empty sheet
+  if (students === 0) {
+    const count = fillPage ? size : Math.max(emptyRows, Math.min(size, 20));
+    return [
+      {
+        start: 1,
+        count,
+        isLast: true,
+        leftPageNo: 2,
+        rightPageNo: 3,
+      },
+    ];
+  }
+
+  const lineCount = students + emptyRows;
+  let totalLines = lineCount;
+  if (fillPage) {
+    totalLines = Math.max(size, Math.ceil(lineCount / size) * size);
+  }
+
+  const pageCount = Math.max(1, Math.ceil(totalLines / size));
+  return Array.from({ length: pageCount }, (_, i) => {
+    const start = i * size + 1;
+    const isLast = i === pageCount - 1;
+    const remaining = totalLines - i * size;
+    const count = isLast ? Math.min(size, Math.max(1, remaining)) : size;
+    return {
+      start,
+      count,
+      isLast,
+      leftPageNo: 2 + i * 2,
+      rightPageNo: 3 + i * 2,
+    };
+  });
 }
 
 /** Fit Legal portrait body: shrink row/header heights when packing many lines. */
@@ -871,6 +932,8 @@ export function MonthlyAttendancePatrakView({
   printMode = "attendance",
   schoolCode,
   registerRowsPerPage = PATRAK_REGISTER_ROWS_DEFAULT,
+  registerEmptyRows = PATRAK_EMPTY_ROWS_DEFAULT,
+  registerFillPage = false,
 }: {
   data: MonthlyPatrakData;
   registerRows?: ClassRegisterRow[];
@@ -882,6 +945,10 @@ export function MonthlyAttendancePatrakView({
   schoolCode?: string | null;
   /** Student detail rows per register spread (left+right). Default 50. */
   registerRowsPerPage?: number;
+  /** Blank lines after last student on the last sheet. */
+  registerEmptyRows?: number;
+  /** Pad every sheet (incl. last) to full rows-per-page. */
+  registerFillPage?: boolean;
 }) {
   const resolvedFonts = fonts || defaultPatrakFonts();
   const fontVars = patrakFontCssVars(resolvedFonts);
@@ -932,9 +999,15 @@ export function MonthlyAttendancePatrakView({
   const cls = data.classification;
   const govtRows = PATRAK_TYPE_ROWS.filter((r) => r.isGovtWaiver);
   const rowsPerPage = clampRegisterRowsPerPage(registerRowsPerPage);
+  const emptyRows = clampEmptyRows(registerEmptyRows);
   const registerSpreads = useMemo(
-    () => buildRegisterSpreads(registerRows, rowsPerPage),
-    [registerRows, rowsPerPage],
+    () =>
+      buildRegisterSpreads(registerRows, {
+        perPage: rowsPerPage,
+        emptyRows,
+        fillPage: registerFillPage,
+      }),
+    [registerRows, rowsPerPage, emptyRows, registerFillPage],
   );
   const adm = padAdmission(admissions, 6);
   const t = useT();

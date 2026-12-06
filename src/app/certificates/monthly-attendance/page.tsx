@@ -6,6 +6,9 @@ import { CertificatePrintShell } from "@/components/certificates/certificate-pri
 import { CertificateFilters } from "@/components/certificates/certificate-filters";
 import {
   MonthlyAttendancePatrakView,
+  PATRAK_EMPTY_ROWS_DEFAULT,
+  PATRAK_EMPTY_ROWS_MAX,
+  PATRAK_EMPTY_ROWS_MIN,
   PATRAK_REGISTER_ROWS_DEFAULT,
   PATRAK_REGISTER_ROWS_MAX,
   PATRAK_REGISTER_ROWS_MIN,
@@ -29,6 +32,7 @@ import { useT } from "@/i18n/locale-provider";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 
 const REGISTER_ROWS_OPTIONS = [30, 35, 40, 45, 50, 55, 60] as const;
+const EMPTY_ROWS_OPTIONS = [0, 5, 10, 15, 20, 25, 30, 40] as const;
 
 export type PatrakPrintMode = "attendance" | "blank";
 
@@ -59,6 +63,8 @@ function MonthlyAttendanceContent() {
   const [leavers, setLeavers] = useState<LeaverReportRow[]>([]);
   const [printMode, setPrintMode] = useState<PatrakPrintMode>("attendance");
   const [registerRowsPerPage, setRegisterRowsPerPage] = useState(PATRAK_REGISTER_ROWS_DEFAULT);
+  const [registerEmptyRows, setRegisterEmptyRows] = useState(PATRAK_EMPTY_ROWS_DEFAULT);
+  const [registerFillPage, setRegisterFillPage] = useState(false);
   const [schoolCode, setSchoolCode] = useState("");
   const [patrakFonts, setPatrakFonts] = useState<Record<PatrakFontKey, number>>(() => defaultPatrakFonts());
   const onPatrakFontsChange = useCallback((next: Record<PatrakFontKey, number>) => {
@@ -71,6 +77,14 @@ function MonthlyAttendanceContent() {
     if (!Number.isFinite(n)) return;
     setRegisterRowsPerPage(
       Math.min(PATRAK_REGISTER_ROWS_MAX, Math.max(PATRAK_REGISTER_ROWS_MIN, n)),
+    );
+  }, []);
+
+  const onEmptyRowsChange = useCallback((raw: string) => {
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return;
+    setRegisterEmptyRows(
+      Math.min(PATRAK_EMPTY_ROWS_MAX, Math.max(PATRAK_EMPTY_ROWS_MIN, n)),
     );
   }, []);
 
@@ -171,34 +185,74 @@ function MonthlyAttendanceContent() {
         <p className="mb-2 text-sm font-semibold text-slate-800">
           {t("certificates.patrakRowsPerPage")}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm text-slate-600" htmlFor="patrak-rows-per-page">
-            {t("certificates.patrakRowsPerPageLabel")}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-sm text-slate-600" htmlFor="patrak-rows-per-page">
+              {t("certificates.patrakRowsPerPageLabel")}
+            </label>
+            <select
+              id="patrak-rows-per-page"
+              value={registerRowsPerPage}
+              onChange={(e) => onRowsPerPageChange(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm"
+            >
+              {REGISTER_ROWS_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={PATRAK_REGISTER_ROWS_MIN}
+              max={PATRAK_REGISTER_ROWS_MAX}
+              value={registerRowsPerPage}
+              onChange={(e) => onRowsPerPageChange(e.target.value)}
+              className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm font-semibold text-slate-800 shadow-sm"
+              aria-label={t("certificates.patrakRowsPerPageLabel")}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-sm text-slate-600" htmlFor="patrak-empty-rows">
+              {t("certificates.patrakEmptyRowsLabel")}
+            </label>
+            <select
+              id="patrak-empty-rows"
+              value={registerEmptyRows}
+              onChange={(e) => onEmptyRowsChange(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm"
+            >
+              {EMPTY_ROWS_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={PATRAK_EMPTY_ROWS_MIN}
+              max={PATRAK_EMPTY_ROWS_MAX}
+              value={registerEmptyRows}
+              onChange={(e) => onEmptyRowsChange(e.target.value)}
+              className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm font-semibold text-slate-800 shadow-sm"
+              aria-label={t("certificates.patrakEmptyRowsLabel")}
+            />
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={registerFillPage}
+              onChange={(e) => setRegisterFillPage(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-blue-600"
+            />
+            {t("certificates.patrakFillPageLabel")}
           </label>
-          <select
-            id="patrak-rows-per-page"
-            value={registerRowsPerPage}
-            onChange={(e) => onRowsPerPageChange(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm"
-          >
-            {REGISTER_ROWS_OPTIONS.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            min={PATRAK_REGISTER_ROWS_MIN}
-            max={PATRAK_REGISTER_ROWS_MAX}
-            value={registerRowsPerPage}
-            onChange={(e) => onRowsPerPageChange(e.target.value)}
-            className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm font-semibold text-slate-800 shadow-sm"
-            aria-label={t("certificates.patrakRowsPerPageLabel")}
-          />
         </div>
         <p className="mt-2 text-xs text-slate-500">
           {t("certificates.patrakRowsPerPageHint")}
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          {t("certificates.patrakEmptyRowsHint")}
         </p>
       </div>
 
@@ -218,6 +272,8 @@ function MonthlyAttendanceContent() {
           printMode={printMode}
           schoolCode={resolvedSchoolCode}
           registerRowsPerPage={registerRowsPerPage}
+          registerEmptyRows={registerEmptyRows}
+          registerFillPage={registerFillPage}
         />
       ) : (
         <p className="no-print text-slate-500 text-center py-12">{t("certificates.previewOrLoad")}</p>

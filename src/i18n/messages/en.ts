@@ -5138,10 +5138,14 @@ const en = {
       "Print includes saved P/A marks and month totals. Screen preview matches print.",
     patrakPrintBlankHint:
       "Print empty day grid + totals (names/GR stay) — for handwritten fill. Screen preview matches print.",
-    patrakRowsPerPage: "Register rows per page",
+    patrakRowsPerPage: "Register row manage",
     patrakRowsPerPageLabel: "Students / page",
     patrakRowsPerPageHint:
-      "Default 50. Each register sheet (left + right) shows this many student rows; extra students continue on the next sheet. Row height adjusts to fit Legal paper.",
+      "Default 50 per sheet. Extra students go to the next sheet. Row height adjusts to fit Legal paper.",
+    patrakEmptyRowsLabel: "Empty rows (after last student)",
+    patrakEmptyRowsHint:
+      "Only these blank lines are added after the last student — no long empty block. Turn on “Fill full page” if you want every sheet padded to Students/page.",
+    patrakFillPageLabel: "Fill full page (pad empty to Students/page)",
     dayNotesTitle: "Sunday and holiday columns",
     dayNotesHint: "Sundays load automatically. Add any other date as a holiday — text prints in that column.",
     dayNotesSunday: "Sunday",
