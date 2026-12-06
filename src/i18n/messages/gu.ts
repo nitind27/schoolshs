@@ -5071,6 +5071,13 @@ const gu: Messages = {
     lcTitle: "શાળા છોડ્યાનું પ્રમાણપત્ર (LC)",
     characterTitle: "ચારિત્ર્ય / ટ્રાયલ / બોનાફાઇડ પ્રમાણપત્ર",
     patrakTitle: "માસિક હાજરી પત્રક",
+    patrakPrintMode: "પ્રિન્ટ મોડ",
+    patrakPrintWithAttendance: "હાજરી સાથે",
+    patrakPrintBlank: "ખાલી (બ્લેન્ક)",
+    patrakPrintWithHint:
+      "સેવ થયેલ P/A માર્ક્સ અને મહિનાના કુલ સાથે પ્રિન્ટ. સ્ક્રીન પ્રિવ્યૂ = પ્રિન્ટ.",
+    patrakPrintBlankHint:
+      "દિવસની ગ્રીડ અને કુલ ખાલી (નામ/GR રહે) — હાથથી ભરવા. સ્ક્રીન પ્રિવ્યૂ = પ્રિન્ટ.",
     dayNotesTitle: "રવિવાર અને રજાની કૉલમ",
     dayNotesHint: "રવિવાર આપોઆપ આવે છે. કોઈ પણ તારીખ પસંદ કરીને મેન્યુઅલ રજા ઉમેરો — કૉલમમાં છપાશે.",
     dayNotesSunday: "રવિવાર",

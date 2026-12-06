@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, Suspense } from "react";
+import { useState, useCallback, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { CertificatePrintShell } from "@/components/certificates/certificate-print-shell";
 import { CertificateFilters } from "@/components/certificates/certificate-filters";
@@ -22,6 +22,18 @@ import { defaultPatrakFonts, type PatrakFontKey } from "@/lib/certificates/patra
 import { useT } from "@/i18n/locale-provider";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 
+export type PatrakPrintMode = "attendance" | "blank";
+
+function blankRegisterRows(rows: ClassRegisterRow[]): ClassRegisterRow[] {
+  return rows.map((row) => ({
+    ...row,
+    attendance: Array(31).fill(null),
+    monthTotal: "",
+    prevTotal: "",
+    cumulative: "",
+  }));
+}
+
 function MonthlyAttendanceContent() {
   const t = useT();
   const searchParams = useSearchParams();
@@ -35,6 +47,7 @@ function MonthlyAttendanceContent() {
   const [registerRows, setRegisterRows] = useState<ClassRegisterRow[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionReportRow[]>([]);
   const [leavers, setLeavers] = useState<LeaverReportRow[]>([]);
+  const [printMode, setPrintMode] = useState<PatrakPrintMode>("attendance");
   const [patrakFonts, setPatrakFonts] = useState<Record<PatrakFontKey, number>>(() => defaultPatrakFonts());
   const onPatrakFontsChange = useCallback((next: Record<PatrakFontKey, number>) => {
     setPatrakFonts(next);
@@ -76,6 +89,15 @@ function MonthlyAttendanceContent() {
   const displayAdmissions = isPreview ? SAMPLE_ADMISSIONS : admissions;
   const displayLeavers = isPreview ? SAMPLE_LEAVERS : leavers;
 
+  /** Selected mode drives both screen preview and print output. */
+  const printRegister = useMemo(
+    () =>
+      printMode === "blank"
+        ? blankRegisterRows(displayRegister)
+        : displayRegister,
+    [displayRegister, printMode],
+  );
+
   return (
     <CertificatePrintShell
       title={t("certificates.patrakTitle")}
@@ -87,6 +109,42 @@ function MonthlyAttendanceContent() {
       printMargin="3mm"
     >
       <CertificateFilters value={filters} onChange={setFilters} onLoad={load} showMonth />
+
+      <div className="no-print mb-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <p className="mb-2 text-sm font-semibold text-slate-800">
+          {t("certificates.patrakPrintMode")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setPrintMode("attendance")}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+              printMode === "attendance"
+                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            {t("certificates.patrakPrintWithAttendance")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPrintMode("blank")}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+              printMode === "blank"
+                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            {t("certificates.patrakPrintBlank")}
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          {printMode === "blank"
+            ? t("certificates.patrakPrintBlankHint")
+            : t("certificates.patrakPrintWithHint")}
+        </p>
+      </div>
+
       <div className="no-print mb-3">
         <PatrakFontEditor fonts={patrakFonts} onChange={onPatrakFontsChange} />
       </div>
@@ -96,10 +154,11 @@ function MonthlyAttendanceContent() {
       {displayData ? (
         <MonthlyAttendancePatrakView
           data={displayData}
-          registerRows={displayRegister}
+          registerRows={printRegister}
           admissions={displayAdmissions}
           leavers={displayLeavers}
           fonts={patrakFonts}
+          printMode={printMode}
         />
       ) : (
         <p className="no-print text-slate-500 text-center py-12">{t("certificates.previewOrLoad")}</p>

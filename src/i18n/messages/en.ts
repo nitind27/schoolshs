@@ -5131,6 +5131,13 @@ const en = {
     lcTitle: "School Leaving Certificate (LC)",
     characterTitle: "Character / Trial / Bonafide Certificate",
     patrakTitle: "Monthly Attendance Patrak (માસિક હાજરી પત્રક)",
+    patrakPrintMode: "Print mode",
+    patrakPrintWithAttendance: "With attendance",
+    patrakPrintBlank: "Blank (empty marks)",
+    patrakPrintWithHint:
+      "Print includes saved P/A marks and month totals. Screen preview matches print.",
+    patrakPrintBlankHint:
+      "Print empty day grid + totals (names/GR stay) — for handwritten fill. Screen preview matches print.",
     dayNotesTitle: "Sunday and holiday columns",
     dayNotesHint: "Sundays load automatically. Add any other date as a holiday — text prints in that column.",
     dayNotesSunday: "Sunday",

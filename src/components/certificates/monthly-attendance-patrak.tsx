@@ -797,12 +797,15 @@ export function MonthlyAttendancePatrakView({
   admissions = [],
   leavers = [],
   fonts,
+  printMode = "attendance",
 }: {
   data: MonthlyPatrakData;
   registerRows?: ClassRegisterRow[];
   admissions?: AdmissionReportRow[];
   leavers?: LeaverReportRow[];
   fonts?: Record<PatrakFontKey, number>;
+  /** `blank` = empty day marks / totals for handwritten fill; print uses same. */
+  printMode?: "attendance" | "blank";
 }) {
   const resolvedFonts = fonts || defaultPatrakFonts();
   const fontVars = patrakFontCssVars(resolvedFonts);
@@ -1077,8 +1080,15 @@ export function MonthlyAttendancePatrakView({
       </div>
 
       <p className="patrak-print-hint no-print">
-        સ્ક્રીન પર જોડેલું દેખાય છે. Print: <strong>Legal 8.5×14 in · Portrait</strong> —
-        ડાબું પાનું, પછી જમણું (જોડી શકાય). Fit to page બંધ (100%).
+        Print mode:{" "}
+        <strong>
+          {printMode === "blank"
+            ? "Blank (empty attendance)"
+            : "With attendance"}
+        </strong>
+        {" · "}
+        Legal 8.5×14 in · Portrait — ડાબું પાનું, પછી જમણું. Scale 100% · Fit to page
+        OFF.
       </p>
 
       {/* ── Sheet 1: summary (legal portrait) ───────────────── */}
