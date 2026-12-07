@@ -7,7 +7,11 @@ import {
   subjectFinalMarks,
 } from "@/lib/results/calculations";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
-import { parseTermRemarks, type MarksSheetTermData } from "@/lib/results/marks-sheet-config";
+import {
+  isStd10SectionA,
+  parseTermRemarks,
+  type MarksSheetTermData,
+} from "@/lib/results/marks-sheet-config";
 import {
   combineStoredTermMarks,
   computerTerms,
@@ -28,6 +32,7 @@ import {
   secondaryStd9TermMeta,
   type ExamTermDef,
 } from "@/lib/results/exam-terms";
+import { ensureStd10ExamLanguageForSection } from "@/lib/class-subjects";
 import type { Student } from "@/generated/prisma/client";
 import { compareRollNumbers } from "@/lib/attendance";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
@@ -465,7 +470,7 @@ export async function buildExamPrintPayload(opts: {
     },
   });
 
-  const exam = await prisma.exam.findFirst({
+  let exam = await prisma.exam.findFirst({
     where: { id: examId, schoolId },
     include: { subjects: { orderBy: { sortOrder: "asc" } } },
   });
@@ -474,6 +479,27 @@ export async function buildExamPrintPayload(opts: {
   const examStd = String(exam.standard || "")
     .trim()
     .replace(/^0+/, "");
+
+  // Std 10 A–E: keep correct language (A→SAN, else HIN) and migrate marks
+  // instead of wiping them when the elective was flipped.
+  let std10KeepLang: "HIN" | "SAN" | null = null;
+  if (examStd === "10") {
+    let sectionForLang = exam.section;
+    if (classId) {
+      const cls = await prisma.schoolClass.findFirst({
+        where: { id: classId, schoolId },
+        select: { section: true, standard: true },
+      });
+      if (cls?.section) sectionForLang = cls.section;
+    }
+    std10KeepLang = await ensureStd10ExamLanguageForSection(examId, sectionForLang);
+    exam = await prisma.exam.findFirst({
+      where: { id: examId, schoolId },
+      include: { subjects: { orderBy: { sortOrder: "asc" } } },
+    });
+    if (!exam) return null;
+  }
+
   let termMeta = parseExamTermMeta(exam.termMeta);
   if (examStd === "9" || examStd === "10") {
     const scheme =
@@ -765,12 +791,44 @@ export async function buildExamPrintPayload(opts: {
           };
       const studentResults = results.filter((r) => r.studentId === student.id);
       const rc = reportCards.find((r) => r.studentId === student.id);
-      const printSubjects = exam.subjects.filter(
-        (sub) => !isComputerSubject(sub.code, sub.name) || computerSubjectHasData,
-      );
+      const printSubjects = exam.subjects.filter((sub) => {
+        if (isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
+          return false;
+        }
+        // Std 10: only print the section language (10-A Sanskrit, else Hindi)
+        if (std10KeepLang) {
+          const code = String(sub.code || "").trim().toUpperCase();
+          const name = String(sub.name || "");
+          const isHin = code === "HIN" || /હિન્દી|hindi/i.test(name);
+          const isSan = code === "SAN" || /સંસ્કૃત|sanskrit/i.test(name);
+          if (isHin || isSan) {
+            if (std10KeepLang === "SAN") return isSan;
+            return isHin;
+          }
+        }
+        return true;
+      });
 
       const subjectRows = printSubjects.map((sub) => {
-        const r = studentResults.find((x) => x.subjectId === sub.id);
+        let r = studentResults.find((x) => x.subjectId === sub.id);
+        // Fallback: marks still on the other language subjectId after elective flip
+        if (
+          std10KeepLang &&
+          (!r ||
+            (r.marksObtained == null &&
+              !r.remarks &&
+              !r.isAbsent &&
+              !(Number(r.achievementMarks) > 0) &&
+              !(Number(r.graceMarks) > 0)))
+        ) {
+          const sibling = studentResults.find((x) => {
+            if (x.subjectId === sub.id) return false;
+            const c = String(x.subject?.code || "").trim().toUpperCase();
+            const n = String(x.subject?.name || "");
+            return c === "HIN" || c === "SAN" || /હિન્દી|hindi|સંસ્કૃત|sanskrit/i.test(n);
+          });
+          if (sibling) r = sibling;
+        }
         const term = parseTermRemarks(r?.remarks);
         const scoreMap = term.scores || {};
         const pickScore = (...keys: string[]) => {

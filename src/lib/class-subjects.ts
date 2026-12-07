@@ -225,6 +225,16 @@ export async function ensureStd10LanguageElective(
   return changed;
 }
 
+/** Align exam HIN/SAN rows to class section and keep existing marks. */
+export async function ensureStd10ExamLanguageForSection(
+  examId: string,
+  section?: string | null,
+): Promise<"HIN" | "SAN" | null> {
+  const keepCode: "HIN" | "SAN" = isStd10SectionA(section) ? "SAN" : "HIN";
+  await rematerializeStd10LanguageExamSubject(examId, keepCode);
+  return keepCode;
+}
+
 const SONGADH_UPPER_PRIMARY_CODE = "24261004404";
 
 function matchesUpperPrimarySubject(
@@ -535,6 +545,116 @@ export async function ensureComputerSubjectNumeric(
   return false;
 }
 
+function isStd10LanguageCode(code?: string | null): boolean {
+  const c = String(code || "").trim().toUpperCase();
+  return c === "HIN" || c === "SAN";
+}
+
+function isStd10LanguageSubject(code?: string | null, name?: string | null): boolean {
+  if (isStd10LanguageCode(code)) return true;
+  return /હિન્દી|hindi|સંસ્કૃત|sanskrit/i.test(String(name || ""));
+}
+
+function std10LanguageDef(keepCode: "HIN" | "SAN"): MarksSheetSubjectDef {
+  return keepCode === "SAN"
+    ? { name: "સંસ્કૃત", shortName: "સં", type: "numeric", code: "SAN" }
+    : { name: "હિન્દી", shortName: "હિ", type: "numeric", code: "HIN" };
+}
+
+/**
+ * Preserve Std 10 Hindi↔Sanskrit marks: rename or move ExamResult rows
+ * instead of deleteMany when the elective language changes for a section.
+ */
+export async function rematerializeStd10LanguageExamSubject(
+  examId: string,
+  keepCode: "HIN" | "SAN",
+): Promise<void> {
+  const dropCode = keepCode === "SAN" ? "HIN" : "SAN";
+  const keepDef = std10LanguageDef(keepCode);
+  const subjects = await prisma.examSubject.findMany({ where: { examId } });
+  const keepSubs = subjects.filter((s) => {
+    const c = String(s.code || "").trim().toUpperCase();
+    return c === keepCode || (c !== dropCode && isStd10LanguageSubject(c, s.name) &&
+      ((keepCode === "SAN" && /સંસ્કૃત|sanskrit/i.test(s.name)) ||
+        (keepCode === "HIN" && /હિન્દી|hindi/i.test(s.name))));
+  });
+  const dropSubs = subjects.filter((s) => {
+    const c = String(s.code || "").trim().toUpperCase();
+    if (keepSubs.some((k) => k.id === s.id)) return false;
+    return c === dropCode || isStd10LanguageSubject(c, s.name);
+  });
+
+  let keep = keepSubs[0] || null;
+
+  // No keep row yet — rename first drop row in place (keeps subjectId + marks).
+  if (!keep && dropSubs[0]) {
+    keep = await prisma.examSubject.update({
+      where: { id: dropSubs[0].id },
+      data: {
+        code: keepDef.code,
+        name: keepDef.name,
+        maxMarks: dropSubs[0].maxMarks > 0 ? dropSubs[0].maxMarks : 80,
+      },
+    });
+    dropSubs.shift();
+  }
+
+  if (!keep) return;
+
+  // Ensure keep row has correct label/code.
+  if (keep.code !== keepDef.code || keep.name !== keepDef.name) {
+    keep = await prisma.examSubject.update({
+      where: { id: keep.id },
+      data: { code: keepDef.code, name: keepDef.name },
+    });
+  }
+
+  for (const drop of dropSubs) {
+    const dropResults = await prisma.examResult.findMany({
+      where: { examId, subjectId: drop.id },
+    });
+    for (const r of dropResults) {
+      const existing = await prisma.examResult.findFirst({
+        where: { examId, studentId: r.studentId, subjectId: keep.id },
+      });
+      const dropHasMarks =
+        r.marksObtained != null ||
+        Boolean(r.remarks) ||
+        r.isAbsent ||
+        (r.achievementMarks ?? 0) > 0 ||
+        (r.graceMarks ?? 0) > 0;
+      if (!existing) {
+        await prisma.examResult.update({
+          where: { id: r.id },
+          data: { subjectId: keep.id },
+        });
+        continue;
+      }
+      const keepHasMarks =
+        existing.marksObtained != null ||
+        Boolean(existing.remarks) ||
+        existing.isAbsent ||
+        (existing.achievementMarks ?? 0) > 0 ||
+        (existing.graceMarks ?? 0) > 0;
+      if (dropHasMarks && !keepHasMarks) {
+        await prisma.examResult.update({
+          where: { id: existing.id },
+          data: {
+            marksObtained: r.marksObtained,
+            remarks: r.remarks,
+            grade: r.grade,
+            isAbsent: r.isAbsent,
+            achievementMarks: r.achievementMarks,
+            graceMarks: r.graceMarks,
+          },
+        });
+      }
+      await prisma.examResult.delete({ where: { id: r.id } });
+    }
+    await prisma.examSubject.delete({ where: { id: drop.id } });
+  }
+}
+
 /** Remove exam subjects that are not in the active class sheet (used for HS cleanup). */
 export async function pruneExamSubjectsNotInConfig(
   examId: string,
@@ -544,6 +664,17 @@ export async function pruneExamSubjectsNotInConfig(
     configSubjects.map((s) => s.code.trim().toUpperCase()).filter(Boolean),
   );
   const keepNames = new Set(configSubjects.map((s) => s.name.trim()).filter(Boolean));
+
+  // Std 10 elective: migrate HIN↔SAN marks before any delete.
+  const keepLang = keepCodes.has("SAN")
+    ? ("SAN" as const)
+    : keepCodes.has("HIN")
+      ? ("HIN" as const)
+      : null;
+  if (keepLang) {
+    await rematerializeStd10LanguageExamSubject(examId, keepLang);
+  }
+
   const existing = await prisma.examSubject.findMany({ where: { examId } });
   const toRemove = existing.filter((s) => {
     const code = String(s.code || "").trim().toUpperCase();
@@ -556,6 +687,10 @@ export async function pruneExamSubjectsNotInConfig(
     return true;
   });
   for (const sub of toRemove) {
+    // Language rows should already be rematerialized; never wipe remaining elective marks.
+    if (isStd10LanguageSubject(sub.code, sub.name)) {
+      continue;
+    }
     await prisma.examResult.deleteMany({ where: { subjectId: sub.id } });
     await prisma.examSubject.delete({ where: { id: sub.id } });
   }
@@ -581,6 +716,16 @@ export async function syncExamSubjects(
     const aliasHit = existing.find(
       (s) => !used.has(s.id) && subjectNamesMatch(def, s.name, s.code || ""),
     );
+    // Std 10: reuse the other language row in place so marks stay on same subjectId.
+    const langSwapHit =
+      isStd10LanguageCode(def.code)
+        ? existing.find(
+            (s) =>
+              !used.has(s.id) &&
+              isStd10LanguageSubject(s.code, s.name) &&
+              String(s.code || "").trim().toUpperCase() !== def.code.trim().toUpperCase(),
+          )
+        : null;
     // Prefer exam-scheme max only for real paper schemes (e.g. Std 10 → 80).
     // Never let a year-sum default (First+Second=200) overwrite class subject 100.
     const schemeLooksLikeYearSum =
@@ -598,7 +743,7 @@ export async function syncExamSubjects(
             ? defaultNumericMax
             : (def.maxMarks ?? defaultNumericMax);
     const found =
-      [byCode.get(def.code), byName.get(def.name), aliasHit].find(
+      [byCode.get(def.code), byName.get(def.name), aliasHit, langSwapHit].find(
         (s): s is NonNullable<typeof s> => {
           if (!s) return false;
           return !used.has(s.id);
