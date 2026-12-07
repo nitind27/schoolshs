@@ -130,9 +130,9 @@ export async function seedClassSubjects(
 }
 
 /**
- * Std 10 language elective:
- * - Section A → keep Hindi, drop Sanskrit from results sheet
- * - Other sections → keep Sanskrit, drop Hindi
+ * Std 10 language elective (24261004405):
+ * - Section A → keep Sanskrit, drop Hindi from results sheet
+ * - Other sections → keep Hindi, drop Sanskrit
  */
 export async function ensureStd10LanguageElective(
   classId: string,
@@ -152,12 +152,12 @@ export async function ensureStd10LanguageElective(
   }
   if (std !== "10") return false;
 
-  const keepHin = isStd10SectionA(sec);
-  const keepCode = keepHin ? "HIN" : "SAN";
-  const dropCode = keepHin ? "SAN" : "HIN";
-  const keepDef: MarksSheetSubjectDef = keepHin
-    ? { name: "હિન્દી", shortName: "હિ", type: "numeric", code: "HIN" }
-    : { name: "સંસ્કૃત", shortName: "સં", type: "numeric", code: "SAN" };
+  const keepSan = isStd10SectionA(sec);
+  const keepCode = keepSan ? "SAN" : "HIN";
+  const dropCode = keepSan ? "HIN" : "SAN";
+  const keepDef: MarksSheetSubjectDef = keepSan
+    ? { name: "સંસ્કૃત", shortName: "સં", type: "numeric", code: "SAN" }
+    : { name: "હિન્દી", shortName: "હિ", type: "numeric", code: "HIN" };
 
   const existing = await listClassSubjects(classId);
   let changed = false;
@@ -384,7 +384,7 @@ export async function getClassMarksSheetConfig(
     const changed404 = await ensureSongadhUpperPrimarySubjects(schoolId, classId);
     // School 24261004403 — ensure class-wise subjects are correct
     const changed403 = await ensureSongadhPrimarySubjects(schoolCode, classId, standard);
-    // Std 10: A → Hindi; other sections → Sanskrit
+    // Std 10: A → Sanskrit; other sections → Hindi
     const changedLang = await ensureStd10LanguageElective(
       classId,
       standard,

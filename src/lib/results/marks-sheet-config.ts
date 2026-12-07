@@ -101,7 +101,7 @@ export const SECONDARY_MARKS_SHEET_SUBJECTS: MarksSheetSubjectDef[] = [
   { name: "કોમ્પ્યુટર", shortName: "કોમ્પ", type: "numeric", code: "COMP" },
 ];
 
-/** Std 10 language elective: 10-A → Hindi only; other 10 sections → Sanskrit only. */
+/** Std 10 language elective (24261004405): 10-A → Sanskrit only; other 10 sections → Hindi only. */
 export function normalizeClassSectionLetter(section?: string | null): string {
   const raw = String(section || "").trim().toUpperCase();
   if (!raw) return "";
@@ -123,10 +123,11 @@ export function secondarySubjectsForClass(
 ): MarksSheetSubjectDef[] {
   const std = String(standard || "").trim().replace(/^0+/, "");
   if (std !== "10") return SECONDARY_MARKS_SHEET_SUBJECTS;
-  const keepHin = isStd10SectionA(section);
+  // 10-A → Sanskrit; 10-B/C/... → Hindi
+  const keepSan = isStd10SectionA(section);
   return SECONDARY_MARKS_SHEET_SUBJECTS.filter((s) => {
-    if (s.code === "SAN") return !keepHin;
-    if (s.code === "HIN") return keepHin;
+    if (s.code === "SAN") return keepSan;
+    if (s.code === "HIN") return !keepSan;
     return true;
   });
 }
@@ -246,7 +247,7 @@ export function getMarksSheetConfig(
   if (["11", "12"].includes(std)) {
     return buildConfig(ARTS_MARKS_SHEET_SUBJECTS);
   }
-  // Std 10: section A → Hindi; other sections → Sanskrit (405 / secondary)
+  // Std 10: section A → Sanskrit; other sections → Hindi (405 / secondary)
   return buildConfig(secondarySubjectsForClass(std, section));
 }
 
