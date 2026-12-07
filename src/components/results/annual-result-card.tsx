@@ -142,7 +142,10 @@ function ResultFront({ data }: { data: ResultCardData }) {
       <div className="rc-header">
         <div className="rc-school">{RESULT_SCHOOL.nameGu}</div>
         <div className="rc-title">
-          વાર્ષિક પરીક્ષાનું પરિણામ પત્રક સને{" "}
+          {["9", "10"].includes(String(st.standard || "").replace(/^0+/, ""))
+            ? "પ્રથમ પરીક્ષા પરિણામ પત્રક"
+            : "વાર્ષિક પરીક્ષાનું પરિણામ પત્રક"}{" "}
+          સને{" "}
           <Dot w={28} val={toGuDigits(yStart)} /> -{" "}
           <Dot w={28} val={toGuDigits(yEnd)} />
         </div>

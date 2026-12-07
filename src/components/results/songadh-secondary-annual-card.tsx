@@ -145,7 +145,7 @@ function SongadhSecondaryCard({
       <header className="ss-ann-header">
         <p className="ss-ann-school">{SCHOOL_NAME_GU}</p>
         <p className="ss-ann-title">
-          વાર્ષિક પરીક્ષાનું પરિણામ પત્રક સને ૨૦
+          પ્રથમ પરીક્ષા પરિણામ પત્રક સને ૨૦
           <span className="ss-ann-dot ss-ann-dot-yr">
             {yStart ? <strong>{toGuDigits(yStart)}</strong> : "\u00A0"}
           </span>{" "}
