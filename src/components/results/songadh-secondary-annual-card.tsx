@@ -236,35 +236,52 @@ function SongadhSecondaryCard({
           </tr>
         </thead>
         <tbody>
-          {subjectRows.map((sub, i) => (
+          {subjectRows.map((sub, i) => {
+            const isGrade =
+              Boolean(sub) &&
+              Number(sub?.maxMarks || 0) <= 0 &&
+              !/કોમ્પ્યુટર|કમ્પ્યુટર|computer/i.test(String(sub?.name || ""));
+            const gradeLetter = String(sub?.letterGrade || sub?.grade || "").trim();
+            return (
             <tr className="ss-ann-row" key={i}>
               <td className="ss-ann-sub">
                 {sub ? canonicalSubjectLabel(sub.name) : ""}
               </td>
-              <td>{sub && sub.maxMarks > 0 ? toGuDigits(sub.maxMarks) : ""}</td>
+              <td>
+                {sub && !isGrade && sub.maxMarks > 0
+                  ? toGuDigits(sub.maxMarks)
+                  : ""}
+              </td>
               <td className="ss-ann-val">
                 {sub?.isAbsent
                   ? "AB"
-                  : sub && sub.marksObtained != null
-                    ? toGuDigits(sub.marksObtained)
-                    : ""}
+                  : isGrade
+                    ? gradeLetter
+                    : sub && sub.marksObtained != null
+                      ? toGuDigits(sub.marksObtained)
+                      : ""}
               </td>
               <td className="ss-ann-val">
-                {sub?.achievementMarks ? toGuDigits(sub.achievementMarks) : ""}
+                {!isGrade && sub?.achievementMarks
+                  ? toGuDigits(sub.achievementMarks)
+                  : ""}
               </td>
               <td className="ss-ann-val">
-                {sub?.graceMarks ? toGuDigits(sub.graceMarks) : ""}
+                {!isGrade && sub?.graceMarks ? toGuDigits(sub.graceMarks) : ""}
               </td>
               <td className="ss-ann-val ss-ann-bold">
                 {sub?.isAbsent
                   ? "AB"
-                  : sub?.finalMarks != null
-                    ? toGuDigits(sub.finalMarks)
-                    : ""}
+                  : isGrade
+                    ? gradeLetter
+                    : sub?.finalMarks != null
+                      ? toGuDigits(sub.finalMarks)
+                      : ""}
               </td>
               <td />
             </tr>
-          ))}
+            );
+          })}
           <tr className="ss-ann-total">
             <td className="ss-ann-total-lbl">કુલ માર્ક</td>
             <td className="ss-ann-bold">

@@ -63,6 +63,9 @@ export type ResultCardData = {
     graceMarks?: number;
     finalMarks: number | null;
     isAbsent?: boolean;
+    /** Grade-only subjects (PE / Drawing) */
+    grade?: string | null;
+    letterGrade?: string | null;
   }[];
   totals?: {
     totalObtained: number;

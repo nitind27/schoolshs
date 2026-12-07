@@ -4,12 +4,12 @@ import { requireSchoolAuth, AuthError } from "@/lib/auth";
 import {
   ensureClassExam,
   getClassMarksSheetConfig,
+  matchExamSubject,
   syncExamSubjects,
 } from "@/lib/class-subjects";
 import {
   parseTermRemarks,
   serializeTermRemarks,
-  type MarksSheetSubjectDef,
 } from "@/lib/results/marks-sheet-config";
 import {
   assignSheetRanks,
@@ -27,17 +27,6 @@ import { mergeSheetAbsent } from "@/lib/results/exam-terms";
 import { compareRollNumbers } from "@/lib/attendance";
 import { studentFullNameGu } from "@/lib/student-names";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
-
-function matchSubject(
-  def: MarksSheetSubjectDef,
-  examSubjects: { id: string; name: string; code: string | null }[],
-) {
-  return (
-    examSubjects.find((s) => s.code === def.code) ||
-    examSubjects.find((s) => s.name === def.name) ||
-    null
-  );
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -111,7 +100,7 @@ export async function GET(request: NextRequest) {
       const rc = reportCards.find((r) => r.studentId === st.id);
       const seatNumber = seatByStudent.get(st.id) || null;
       const subjectInputs: SubjectMarksInput[] = sheetConfig.subjects.map((def) => {
-        const examSub = matchSubject(def, examSubjects);
+        const examSub = matchExamSubject(def, examSubjects);
         const result = examSub
           ? results.find((r) => r.studentId === st.id && r.subjectId === examSub.id)
           : null;
@@ -277,7 +266,7 @@ export async function POST(request: NextRequest) {
         const def = sheetConfig.subjects.find((s) => s.code === sub.subjectCode);
         if (!def) continue;
         if (allowedSet && !allowedSet.has(def.code.toUpperCase())) continue;
-        const examSub = matchSubject(def, examSubjects);
+        const examSub = matchExamSubject(def, examSubjects);
         if (!examSub) continue;
 
         const before = beforeByKey.get(`${st.studentId}:${examSub.id}`);

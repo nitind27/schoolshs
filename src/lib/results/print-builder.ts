@@ -32,7 +32,11 @@ import {
   secondaryStd9TermMeta,
   type ExamTermDef,
 } from "@/lib/results/exam-terms";
-import { ensureStd10ExamLanguageForSection } from "@/lib/class-subjects";
+import {
+  ensureSecondaryGradeExamSubjects,
+  ensureStd10ExamLanguageForSection,
+  subjectsShareIdentity,
+} from "@/lib/class-subjects";
 import type { Student } from "@/generated/prisma/client";
 import { compareRollNumbers } from "@/lib/attendance";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
@@ -483,16 +487,20 @@ export async function buildExamPrintPayload(opts: {
   // Std 10 A–E: keep correct language (A→SAN, else HIN) and migrate marks
   // instead of wiping them when the elective was flipped.
   let std10KeepLang: "HIN" | "SAN" | null = null;
-  if (examStd === "10") {
-    let sectionForLang = exam.section;
-    if (classId) {
-      const cls = await prisma.schoolClass.findFirst({
-        where: { id: classId, schoolId },
-        select: { section: true, standard: true },
-      });
-      if (cls?.section) sectionForLang = cls.section;
+  if (examStd === "9" || examStd === "10") {
+    if (examStd === "10") {
+      let sectionForLang = exam.section;
+      if (classId) {
+        const cls = await prisma.schoolClass.findFirst({
+          where: { id: classId, schoolId },
+          select: { section: true, standard: true },
+        });
+        if (cls?.section) sectionForLang = cls.section;
+      }
+      std10KeepLang = await ensureStd10ExamLanguageForSection(examId, sectionForLang);
     }
-    std10KeepLang = await ensureStd10ExamLanguageForSection(examId, sectionForLang);
+    // PE + Drawing must appear on secondary print (esp. 10-A board-code sheets)
+    await ensureSecondaryGradeExamSubjects(examId);
     exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
       include: { subjects: { orderBy: { sortOrder: "asc" } } },
@@ -791,35 +799,63 @@ export async function buildExamPrintPayload(opts: {
           };
       const studentResults = results.filter((r) => r.studentId === student.id);
       const rc = reportCards.find((r) => r.studentId === student.id);
-      const printSubjects = exam.subjects.filter((sub) => {
-        if (isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
-          return false;
-        }
-        // Std 10: only print the section language (10-A Sanskrit, else Hindi)
-        if (std10KeepLang) {
-          const code = String(sub.code || "").trim().toUpperCase();
-          const name = String(sub.name || "");
-          const isHin = code === "HIN" || /હિન્દી|hindi/i.test(name);
-          const isSan = code === "SAN" || /સંસ્કૃત|sanskrit/i.test(name);
-          if (isHin || isSan) {
-            if (std10KeepLang === "SAN") return isSan;
-            return isHin;
+      const secondaryTailRank = (s: {
+        code: string | null;
+        name: string;
+        sortOrder: number;
+      }) => {
+        const key = String(s.code || "").toUpperCase();
+        if (key === "PE" || /શા\.?\s*શિક્ષણ|physical/i.test(s.name)) return 800;
+        if (key === "ART" || /ચિત્ર/i.test(s.name)) return 810;
+        if (isComputerSubject(s.code, s.name)) return 820;
+        return s.sortOrder;
+      };
+      const printSubjects = [...exam.subjects]
+        .filter((sub) => {
+          if (isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
+            return false;
           }
-        }
-        return true;
-      });
+          // Std 10: only print the section language (10-A Sanskrit, else Hindi)
+          if (std10KeepLang) {
+            const code = String(sub.code || "").trim().toUpperCase();
+            const name = String(sub.name || "");
+            const isHin = code === "HIN" || /હિન્દી|hindi/i.test(name);
+            const isSan = code === "SAN" || /સંસ્કૃત|sanskrit/i.test(name);
+            if (isHin || isSan) {
+              if (std10KeepLang === "SAN") return isSan;
+              return isHin;
+            }
+          }
+          return true;
+        })
+        .sort((a, b) => secondaryTailRank(a) - secondaryTailRank(b));
+
+      const resultLooksEmpty = (row: (typeof studentResults)[number] | undefined) =>
+        !row ||
+        (row.marksObtained == null &&
+          !row.remarks &&
+          !row.isAbsent &&
+          !(Number(row.achievementMarks) > 0) &&
+          !(Number(row.graceMarks) > 0));
 
       const subjectRows = printSubjects.map((sub) => {
         let r = studentResults.find((x) => x.subjectId === sub.id);
-        // Fallback: marks still on the other language subjectId after elective flip
+        // Fallback: same subject under board code / alias (SCI↔15, SS↔12, HIN↔SAN…)
+        if (resultLooksEmpty(r)) {
+          const sibling = studentResults.find((x) => {
+            if (x.subjectId === sub.id) return false;
+            if (resultLooksEmpty(x)) return false;
+            return subjectsShareIdentity(
+              { code: sub.code, name: sub.name },
+              { code: x.subject?.code, name: x.subject?.name },
+            );
+          });
+          if (sibling) r = sibling;
+        }
+        // Language elective fallback after Hindi↔Sanskrit flip
         if (
           std10KeepLang &&
-          (!r ||
-            (r.marksObtained == null &&
-              !r.remarks &&
-              !r.isAbsent &&
-              !(Number(r.achievementMarks) > 0) &&
-              !(Number(r.graceMarks) > 0)))
+          resultLooksEmpty(r)
         ) {
           const sibling = studentResults.find((x) => {
             if (x.subjectId === sub.id) return false;

@@ -235,6 +235,133 @@ export async function ensureStd10ExamLanguageForSection(
   return keepCode;
 }
 
+/** Std 9–10 grade subjects that must appear on Songadh secondary result sheet. */
+export const SECONDARY_GRADE_SUBJECTS: MarksSheetSubjectDef[] = [
+  { name: "શા. શિક્ષણ", shortName: "શા.શિ", type: "grade", code: "PE" },
+  { name: "ચિત્રકામ", shortName: "ચિ", type: "grade", code: "ART" },
+];
+
+/**
+ * Ensure PE + Drawing exist on Std 9–10 class sheets (active, type=grade).
+ * 10-A was missing these after board-code subject lists were used.
+ */
+export async function ensureSecondaryGradeSubjects(
+  classId: string,
+  standard?: string | null,
+): Promise<boolean> {
+  let std = String(standard || "").trim().replace(/^0+/, "");
+  if (!std) {
+    const cls = await prisma.schoolClass.findUnique({
+      where: { id: classId },
+      select: { standard: true },
+    });
+    std = String(cls?.standard || "").trim().replace(/^0+/, "");
+  }
+  if (std !== "9" && std !== "10") return false;
+
+  const existing = await listClassSubjects(classId);
+  let order = existing.reduce((max, s) => Math.max(max, s.sortOrder), -1);
+  let changed = false;
+
+  for (const def of SECONDARY_GRADE_SUBJECTS) {
+    const found =
+      existing.find((s) => subjectsShareIdentity(def, s)) ||
+      existing.find((s) => s.code.toUpperCase() === def.code) ||
+      existing.find((s) => s.name === def.name);
+
+    if (!found) {
+      order += 1;
+      await prisma.classSubject.create({
+        data: {
+          classId,
+          name: def.name,
+          code: def.code,
+          shortName: def.shortName,
+          type: "grade",
+          maxMarks: 0,
+          sortOrder: order,
+          isActive: true,
+        },
+      });
+      changed = true;
+      continue;
+    }
+
+    if (
+      !found.isActive ||
+      found.type !== "grade" ||
+      found.code !== def.code ||
+      found.name !== def.name ||
+      found.maxMarks !== 0
+    ) {
+      await prisma.classSubject.update({
+        where: { id: found.id },
+        data: {
+          isActive: true,
+          type: "grade",
+          code: def.code,
+          name: def.name,
+          shortName: def.shortName || found.shortName,
+          maxMarks: 0,
+        },
+      });
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+/** Ensure PE + Drawing exam subject rows exist (maxMarks 0 = grade). */
+export async function ensureSecondaryGradeExamSubjects(examId: string): Promise<boolean> {
+  const existing = await prisma.examSubject.findMany({
+    where: { examId },
+    orderBy: { sortOrder: "asc" },
+  });
+  let order = existing.reduce((max, s) => Math.max(max, s.sortOrder), -1);
+  let changed = false;
+
+  for (const def of SECONDARY_GRADE_SUBJECTS) {
+    const found =
+      existing.find((s) => subjectsShareIdentity(def, s)) ||
+      existing.find((s) => String(s.code || "").toUpperCase() === def.code) ||
+      existing.find((s) => s.name === def.name);
+
+    if (!found) {
+      order += 1;
+      await prisma.examSubject.create({
+        data: {
+          examId,
+          name: def.name,
+          code: def.code,
+          maxMarks: 0,
+          sortOrder: order,
+        },
+      });
+      changed = true;
+      continue;
+    }
+
+    if (
+      found.code !== def.code ||
+      found.name !== def.name ||
+      found.maxMarks !== 0
+    ) {
+      await prisma.examSubject.update({
+        where: { id: found.id },
+        data: {
+          code: def.code,
+          name: def.name,
+          maxMarks: 0,
+        },
+      });
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
 const SONGADH_UPPER_PRIMARY_CODE = "24261004404";
 
 function matchesUpperPrimarySubject(
@@ -400,7 +527,9 @@ export async function getClassMarksSheetConfig(
       standard,
       section,
     );
-    if (changed404 || changed403 || changedLang) {
+    // Std 9–10: PE + Drawing grade rows (missing on some 10-A board-code sheets)
+    const changedPeArt = await ensureSecondaryGradeSubjects(classId, standard);
+    if (changed404 || changed403 || changedLang || changedPeArt) {
       subjects = await listClassSubjects(classId);
     }
   } else {
@@ -409,7 +538,8 @@ export async function getClassMarksSheetConfig(
       standard,
       section,
     );
-    if (changedLang) subjects = await listClassSubjects(classId);
+    const changedPeArt = await ensureSecondaryGradeSubjects(classId, standard);
+    if (changedLang || changedPeArt) subjects = await listClassSubjects(classId);
   }
 
   if (subjects.filter((s) => s.isActive).length === 0) {
@@ -436,11 +566,19 @@ function foldSubjectName(value: string) {
 }
 
 const EXAM_SUBJECT_ALIASES: Record<string, string[]> = {
-  GUJ: ["ગુજરાતી", "ગુજરાતી (ભાષા)", "gujarati", "guj", "ભાષા"],
-  ENG: ["અંગ્રેજી", "english", "eng"],
+  GUJ: ["ગુજરાતી", "ગુજરાતી (ભાષા)", "gujarati", "guj", "ભાષા", "001"],
+  ENG: ["અંગ્રેજી", "english", "eng", "013"],
   HIN: ["હિન્દી", "hindi", "hin"],
-  MATH: ["ગણિત", "math", "maths", "mathematics"],
-  SCI: ["વિજ્ઞાન", "science", "sci"],
+  MATH: ["ગણિત", "math", "maths", "mathematics", "14", "014"],
+  SCI: [
+    "વિજ્ઞાન",
+    "વિજ્ઞાન અને ટેક્નોલોજી",
+    "science",
+    "scienceandtechnology",
+    "sci",
+    "15",
+    "015",
+  ],
   SAN: ["સંસ્કૃત", "sanskrit", "san"],
   COMP: ["કોમ્પ્યુટર", "કમ્પ્યુટર", "computer"],
   PE: [
@@ -453,17 +591,113 @@ const EXAM_SUBJECT_ALIASES: Record<string, string[]> = {
   ],
   PT: ["p.t.", "pt", "શારીરિક શિક્ષણ"],
   GK: ["સામાન્ય જ્ઞાન", "સામ.જ", "general knowledge", "gk"],
-  SS: ["સામાજિક જ્ઞાન", "સમાજશાસ્ત્ર", "સામાજ", "social science", "સા.વિજ્ઞાન"],
+  SS: [
+    "સામાજિક વિજ્ઞાન",
+    "સામાજીક વિજ્ઞાન",
+    "સામાજિક જ્ઞાન",
+    "સમાજશાસ્ત્ર",
+    "સામાજ",
+    "social science",
+    "સા.વિજ્ઞાન",
+    "12",
+    "012",
+  ],
   CURR: ["અભ્યાસક્રમ", "curriculum"],
   NYAYA: ["ન્યાયશાસ્ત્ર"],
   ENV: ["પર્યાવરણ", "પર્યાવ", "environment"],
 };
 
+/** Board numeric codes used on Songadh HS class subjects ↔ canonical keys. */
+const BOARD_CODE_TO_IDENTITY: Record<string, string> = {
+  "001": "GUJ",
+  "013": "ENG",
+  "014": "MATH",
+  "14": "MATH",
+  "015": "SCI",
+  "15": "SCI",
+  "012": "SS",
+  "12": "SS",
+};
+
+/**
+ * Stable identity for matching ExamSubject ↔ ClassSubject / sheet defs.
+ * Prevents SCI↔15 / SS↔12 recreate+delete that wiped Std 10 marks.
+ */
+export function subjectIdentityKey(
+  code?: string | null,
+  name?: string | null,
+): string | null {
+  const c = String(code || "").trim().toUpperCase();
+  const n = foldSubjectName(String(name || ""));
+  if (!c && !n) return null;
+
+  if (BOARD_CODE_TO_IDENTITY[c]) return BOARD_CODE_TO_IDENTITY[c];
+  if (c === "GUJ" || n.includes("ગુજરાતી") || n === "gujarati") return "GUJ";
+  if (c === "ENG" || n.includes("અંગ્રેજી") || n === "english") return "ENG";
+  if (c === "MATH" || n.includes("ગણિત") || n.startsWith("math")) return "MATH";
+  // SS before SCI — "સામાજિક વિજ્ઞાન" contains વિજ્ઞાન
+  if (
+    c === "SS" ||
+    n.includes("સામાજિક") ||
+    n.includes("સામાજીક") ||
+    n.includes("socialscience") ||
+    n.includes("સા.વિજ્ઞાન") ||
+    n.includes("સાવિજ્ઞાન")
+  ) {
+    return "SS";
+  }
+  if (
+    c === "SCI" ||
+    n.includes("વિજ્ઞાનઅનેટેક્નોલોજી") ||
+    n.includes("scienceandtechnology") ||
+    (n.includes("વિજ્ઞાન") && !n.includes("સામાજ")) ||
+    n === "science" ||
+    n === "sci"
+  ) {
+    return "SCI";
+  }
+  if (c === "HIN" || n.includes("હિન્દી") || n === "hindi") return "HIN";
+  if (c === "SAN" || n.includes("સંસ્કૃત") || n === "sanskrit") return "SAN";
+  if (c === "COMP" || n.includes("કોમ્પ્યુટર") || n.includes("કમ્પ્યુટર") || n.includes("computer")) {
+    return "COMP";
+  }
+  if (c === "PE" || c === "PT" || n.includes("શારીરિક") || n.includes("શાશિક્ષણ") || n.includes("physical")) {
+    return "PE";
+  }
+  if (c === "ART" || n.includes("ચિત્ર")) return "ART";
+  if (c === "GK" || n.includes("સામાન્યજ્ઞાન") || n === "gk") return "GK";
+  if (c === "ENV" || n.includes("પર્યાવરણ")) return "ENV";
+  return c || null;
+}
+
+export function subjectsShareIdentity(
+  a: { code?: string | null; name?: string | null },
+  b: { code?: string | null; name?: string | null },
+): boolean {
+  const ka = subjectIdentityKey(a.code, a.name);
+  const kb = subjectIdentityKey(b.code, b.name);
+  return Boolean(ka && kb && ka === kb);
+}
+
 function subjectNamesMatch(def: MarksSheetSubjectDef, name: string, code: string) {
-  const aliases = EXAM_SUBJECT_ALIASES[def.code];
+  if (subjectsShareIdentity(def, { code, name })) return true;
+  const aliases = EXAM_SUBJECT_ALIASES[def.code] || EXAM_SUBJECT_ALIASES[subjectIdentityKey(def.code, def.name) || ""];
   if (!aliases) return false;
   const folded = new Set(aliases.map(foldSubjectName));
   return folded.has(foldSubjectName(name)) || folded.has(foldSubjectName(code));
+}
+
+/** Match sheet/class subject def to an exam subject row (board code or alias safe). */
+export function matchExamSubject<T extends { id: string; name: string; code: string | null }>(
+  def: MarksSheetSubjectDef,
+  examSubjects: T[],
+): T | null {
+  return (
+    examSubjects.find((s) => s.code === def.code) ||
+    examSubjects.find((s) => s.name === def.name) ||
+    examSubjects.find((s) => subjectsShareIdentity(def, s)) ||
+    null
+  );
 }
 
 /**
@@ -676,12 +910,27 @@ export async function pruneExamSubjectsNotInConfig(
   }
 
   const existing = await prisma.examSubject.findMany({ where: { examId } });
+  const keepIdentity = new Set(
+    configSubjects
+      .map((s) => subjectIdentityKey(s.code, s.name))
+      .filter((k): k is string => Boolean(k)),
+  );
+  const keepByIdentity = new Map<string, (typeof existing)[number]>();
+  for (const s of existing) {
+    const key = subjectIdentityKey(s.code, s.name);
+    if (!key || !keepIdentity.has(key)) continue;
+    if (!keepByIdentity.has(key)) keepByIdentity.set(key, s);
+  }
+
   const toRemove = existing.filter((s) => {
     const code = String(s.code || "").trim().toUpperCase();
     const name = String(s.name || "").trim();
     if (code && keepCodes.has(code)) return false;
     if (name && keepNames.has(name)) return false;
-    // Always drop Computer on prune
+    const key = subjectIdentityKey(s.code, s.name);
+    // Same subject under board code vs SCI/SS/GUJ — keep, sync will rename.
+    if (key && keepIdentity.has(key)) return false;
+    // Always drop Computer on prune when not in config
     if (code === "COMP" || /કોમ્પ્યુટર|કમ્પ્યુટર|computer|ict/i.test(name)) return true;
     // Drop stock Arts extras that don't belong on this class sheet
     return true;
@@ -689,6 +938,70 @@ export async function pruneExamSubjectsNotInConfig(
   for (const sub of toRemove) {
     // Language rows should already be rematerialized; never wipe remaining elective marks.
     if (isStd10LanguageSubject(sub.code, sub.name)) {
+      continue;
+    }
+    const key = subjectIdentityKey(sub.code, sub.name);
+    const keep = key ? keepByIdentity.get(key) : null;
+    if (keep && keep.id !== sub.id) {
+      // Migrate marks onto the kept identity row, then drop duplicate.
+      const dropResults = await prisma.examResult.findMany({
+        where: { examId, subjectId: sub.id },
+      });
+      for (const r of dropResults) {
+        const existingRow = await prisma.examResult.findFirst({
+          where: { examId, studentId: r.studentId, subjectId: keep.id },
+        });
+        if (!existingRow) {
+          await prisma.examResult.update({
+            where: { id: r.id },
+            data: { subjectId: keep.id },
+          });
+          continue;
+        }
+        const dropHas =
+          r.marksObtained != null ||
+          Boolean(r.remarks) ||
+          r.isAbsent ||
+          Number(r.achievementMarks) > 0 ||
+          Number(r.graceMarks) > 0;
+        const keepHas =
+          existingRow.marksObtained != null ||
+          Boolean(existingRow.remarks) ||
+          existingRow.isAbsent ||
+          Number(existingRow.achievementMarks) > 0 ||
+          Number(existingRow.graceMarks) > 0;
+        if (dropHas && !keepHas) {
+          await prisma.examResult.update({
+            where: { id: existingRow.id },
+            data: {
+              marksObtained: r.marksObtained,
+              remarks: r.remarks,
+              grade: r.grade,
+              isAbsent: r.isAbsent,
+              achievementMarks: r.achievementMarks,
+              graceMarks: r.graceMarks,
+            },
+          });
+        }
+        await prisma.examResult.delete({ where: { id: r.id } });
+      }
+      await prisma.examSubject.delete({ where: { id: sub.id } });
+      continue;
+    }
+
+    // Safety: never wipe a subject that still has marks if it wasn't remapped.
+    const marked = await prisma.examResult.count({
+      where: {
+        subjectId: sub.id,
+        OR: [
+          { remarks: { not: null } },
+          { isAbsent: true },
+          { achievementMarks: { gt: 0 } },
+          { graceMarks: { gt: 0 } },
+        ],
+      },
+    });
+    if (marked > 0) {
       continue;
     }
     await prisma.examResult.deleteMany({ where: { subjectId: sub.id } });
@@ -715,6 +1028,9 @@ export async function syncExamSubjects(
     const def = configSubjects[i]!;
     const aliasHit = existing.find(
       (s) => !used.has(s.id) && subjectNamesMatch(def, s.name, s.code || ""),
+    );
+    const identityHit = existing.find(
+      (s) => !used.has(s.id) && subjectsShareIdentity(def, s),
     );
     // Std 10: reuse the other language row in place so marks stay on same subjectId.
     const langSwapHit =
@@ -743,7 +1059,7 @@ export async function syncExamSubjects(
             ? defaultNumericMax
             : (def.maxMarks ?? defaultNumericMax);
     const found =
-      [byCode.get(def.code), byName.get(def.name), aliasHit, langSwapHit].find(
+      [byCode.get(def.code), byName.get(def.name), identityHit, aliasHit, langSwapHit].find(
         (s): s is NonNullable<typeof s> => {
           if (!s) return false;
           return !used.has(s.id);
