@@ -570,8 +570,15 @@ export async function buildExamPrintPayload(opts: {
       (compTermsForCtx[1].internalMax || 0) > 0)
       ? compTermsForCtx[1]
       : finTermForCtx;
-  const effectiveTermKey =
-    normalizedSem === "sem1"
+  // Std 9–10 card title is પ્રથમ પરીક્ષા — default print = first exam (mid1) only,
+  // not annual marksObtained / final. Explicit ?term= / ?sem= still wins.
+  const forceFirstExamPrint =
+    (examStd === "9" || examStd === "10") &&
+    !termKeyParam &&
+    !normalizedSem;
+  const effectiveTermKey = forceFirstExamPrint
+    ? firstCompTerm?.key || "mid1"
+    : normalizedSem === "sem1"
       ? firstCompTerm?.key || "sem1"
       : normalizedSem === "sem2"
         ? secondCompTerm?.key || "sem2"
@@ -917,6 +924,12 @@ export async function buildExamPrintPayload(opts: {
           (sub.name ? classSubMaxByName.get(sub.name.trim()) : undefined) ??
           null;
 
+        // પ્રથમ પરીક્ષા card: only mid1 paper marks — no annual achievement/grace mix-in
+        const printAchievement = forceFirstExamPrint
+          ? 0
+          : r?.achievementMarks ?? 0;
+        const printGrace = forceFirstExamPrint ? 0 : r?.graceMarks ?? 0;
+
         const resolved = resolvePrintSubjectMarks({
           termMeta,
           termData: term,
@@ -925,8 +938,8 @@ export async function buildExamPrintPayload(opts: {
           classSubjectMax: classSubMax,
           selectedTermKey: effectiveTermKey || null,
           examContext,
-          achievementMarks: r?.achievementMarks ?? 0,
-          graceMarks: r?.graceMarks ?? 0,
+          achievementMarks: printAchievement,
+          graceMarks: printGrace,
           isAbsent: r?.isAbsent ?? false,
           subjectCode: sub.code,
           subjectName: sub.name,
@@ -938,14 +951,22 @@ export async function buildExamPrintPayload(opts: {
             ? 0
             : resolveExamSubjectMaxMarks(termMeta, sub.code, sub.name);
         const schemePass = resolveExamPassingMarks(termMeta, examRules);
-        const printMax =
-          resolved.maxMarks === 100 && schemeMax > 0 && schemeMax !== 100
+        // First exam out-of = mid1 max (80 for Std 10), not annual/year sum
+        const firstExamMax =
+          forceFirstExamPrint && firstCompTerm
+            ? termOutOf(firstCompTerm) || schemeMax
+            : 0;
+        const printMax = forceFirstExamPrint
+          ? firstExamMax ||
+            (resolved.maxMarks > 0 ? resolved.maxMarks : schemeMax)
+          : resolved.maxMarks === 100 && schemeMax > 0 && schemeMax !== 100
             ? schemeMax
             : resolved.maxMarks > 0
               ? resolved.maxMarks
               : schemeMax;
-        const printPass =
-          resolved.passMarks != null && Number(resolved.passMarks) > 0
+        const printPass = forceFirstExamPrint
+          ? firstCompTerm?.passMarks ?? schemePass
+          : resolved.passMarks != null && Number(resolved.passMarks) > 0
             ? resolved.passMarks
             : schemePass;
 
@@ -955,8 +976,8 @@ export async function buildExamPrintPayload(opts: {
           maxMarks: printMax,
           passMarks: printPass ?? null,
           marksObtained: resolved.marksObtained,
-          achievementMarks: r?.achievementMarks ?? 0,
-          graceMarks: r?.graceMarks ?? 0,
+          achievementMarks: printAchievement,
+          graceMarks: printGrace,
           finalMarks: resolved.finalMarks,
           grade: r?.grade ?? null,
           letterGrade: term.letterGrade ?? r?.grade ?? null,
