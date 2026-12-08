@@ -21,6 +21,7 @@ import { describeMarkChange, logMarkEdits, studentAuditLabel } from "@/lib/chang
 import { compareRollNumbers } from "@/lib/attendance";
 import {
   defaultExamTermMeta,
+  displayMarksFromRemarks,
   resolveExamPassingMarks,
   resolveExamSubjectMaxMarks,
   secondaryStd9TermMeta,
@@ -114,9 +115,20 @@ export async function GET(request: NextRequest) {
           a.firstName.localeCompare(b.firstName),
       );
 
+      let resultsForClient = exam.results.map((row) => {
+        const shown = displayMarksFromRemarks(row.remarks, row.marksObtained);
+        return {
+          ...row,
+          storedMarksObtained: row.marksObtained,
+          marksObtained: shown.marksObtained,
+          first: shown.first,
+          second: shown.second,
+        };
+      });
+
       if (supervisorClasses) {
         const allowed = new Set(supervisorClasses.map((cls) => cls.id));
-        exam.results = exam.results.filter((row) => row.student.classId && allowed.has(row.student.classId));
+        resultsForClient = resultsForClient.filter((row) => row.student.classId && allowed.has(row.student.classId));
         for (let i = reportCards.length - 1; i >= 0; i--) {
           const classId = reportCards[i]?.student.classId;
           if (!classId || !allowed.has(classId)) reportCards.splice(i, 1);
@@ -130,7 +142,14 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      return NextResponse.json({ exam, exams: visibleExams, reportCards, students, settings, template: ANNUAL_RESULT_SUBJECTS });
+      return NextResponse.json({
+        exam: { ...exam, results: resultsForClient },
+        exams: visibleExams,
+        reportCards,
+        students,
+        settings,
+        template: ANNUAL_RESULT_SUBJECTS,
+      });
     }
 
     const examIds = visibleExams.map((e) => e.id);

@@ -300,10 +300,30 @@ export async function GET(request: NextRequest) {
     }
     const subjectCount = exam?.subjects.length || sheetConfig.subjects.length;
 
+    const examMeta = exam ? parseExamTermMeta(exam.termMeta) : null;
+    const compTerms = examMeta ? orderedComponentTerms(examMeta) : [];
+    const enteredObtained = (r: (typeof results)[number]) => {
+      const stored = Number(r.marksObtained || 0);
+      if (stored > 0 || !compTerms.length) return stored;
+      const td = parseTermRemarks(r.remarks);
+      let sum = 0;
+      let any = false;
+      for (const term of compTerms) {
+        const comb = combineStoredTermMarks(
+          readTermScore(term, td, null),
+          readTermInternalScore(term, td),
+        );
+        if (comb == null) continue;
+        any = true;
+        sum += comb;
+      }
+      return any ? sum : stored;
+    };
+
     const students = schoolClass.students.map((st) => {
       const studentResults = results.filter((r) => r.studentId === st.id);
       const rc = reportCards.find((r) => r.studentId === st.id);
-      const filled = studentResults.filter((r) => r.marksObtained > 0 || r.isAbsent).length;
+      const filled = studentResults.filter((r) => enteredObtained(r) > 0 || r.isAbsent).length;
       let marksStatus: "pending" | "partial" | "complete" = "pending";
       if (filled >= subjectCount) marksStatus = "complete";
       else if (filled > 0) marksStatus = "partial";
@@ -311,7 +331,7 @@ export async function GET(request: NextRequest) {
       const totals = studentResults.length
         ? computeStudentTotals(
             studentResults.map((r) => ({
-              marksObtained: r.marksObtained,
+              marksObtained: enteredObtained(r),
               achievementMarks: r.achievementMarks,
               graceMarks: r.graceMarks,
               maxMarks: r.subject.maxMarks,
@@ -337,8 +357,14 @@ export async function GET(request: NextRequest) {
         marksStatus,
         marksFilled: filled,
         totalSubjects: subjectCount,
-        totalMarks: rc?.totalMarks ?? totals?.totalFinal ?? null,
-        percentage: rc?.percentage ?? totals?.percentage ?? null,
+        totalMarks:
+          rc?.totalMarks != null && Number(rc.totalMarks) > 0
+            ? rc.totalMarks
+            : totals?.totalFinal ?? rc?.totalMarks ?? null,
+        percentage:
+          rc?.percentage != null && Number(rc.percentage) > 0
+            ? rc.percentage
+            : totals?.percentage ?? rc?.percentage ?? null,
         grade: rc?.grade ?? totals?.grade ?? null,
         rank: rc?.rank ?? null,
         result: rc?.result ?? null,

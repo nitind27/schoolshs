@@ -1042,7 +1042,15 @@ export async function buildExamPrintPayload(opts: {
           code: sub.code,
           maxMarks: printMax,
           passMarks: printPass ?? null,
-          marksObtained: resolved.marksObtained,
+          marksObtained: r?.isAbsent
+            ? 0
+            : resolved.marksObtained != null && Number(resolved.marksObtained) > 0
+              ? resolved.marksObtained
+              : normalizedSem === "sem2"
+                ? (second ?? resolved.marksObtained)
+                : normalizedSem === "sem1"
+                  ? (first ?? resolved.marksObtained)
+                  : (first ?? second ?? resolved.marksObtained),
           achievementMarks: printAchievement,
           graceMarks: printGrace,
           finalMarks: resolved.finalMarks,

@@ -78,7 +78,7 @@ function ResultsEntryInner() {
         const ab: Record<MarkKey, boolean> = {};
         for (const r of d.exam?.results || []) {
           const key = `${r.studentId}-${r.subjectId}`;
-          m[key] = r.marksObtained;
+          m[key] = r.storedMarksObtained ?? r.marksObtained;
           a[key] = r.achievementMarks || 0;
           g[key] = r.graceMarks || 0;
           if (r.isAbsent) ab[key] = true;

@@ -216,7 +216,16 @@ export async function GET(request: NextRequest) {
           ...st,
           examSeatNumber: seatByStudentId.get(st.studentId) || null,
           verifyToken,
-          subjectMarks: filterByTeacherSubjects(st.subjectMarks, allowedCodes),
+          subjectMarks: filterByTeacherSubjects(st.subjectMarks, allowedCodes).map(
+            (mark) => ({
+              ...mark,
+              // App reads marksObtained. The entered mark is termValue (remarks),
+              // not the DB column which stays 0 until an annual total is saved.
+              marks: mark.termValue,
+              marksObtained: mark.termValue ?? 0,
+              obtained: mark.termValue ?? 0,
+            }),
+          ),
           obtained: summary.obtained,
           max: summary.max,
           percent: summary.percent,

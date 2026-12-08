@@ -1323,6 +1323,48 @@ export function readTermScore(
   return null;
 }
 
+function finiteMark(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Marks entered on the term sheet live in remarks (`first` / `scores.mid1`).
+ * `ExamResult.marksObtained` stays 0 until an annual total is saved, so mobile
+ * clients that read `marksObtained` would show 0 for every subject.
+ * Response-only: do not write this value back onto the annual column.
+ */
+export function displayMarksFromRemarks(
+  remarks: string | null | undefined,
+  stored?: number | null,
+): { marksObtained: number; first: number | null; second: number | null } {
+  const term = parseTermRemarks(remarks);
+  const scores = term.scores || {};
+  const first = finiteMark(term.first) ?? finiteMark(scores.mid1);
+  const second =
+    finiteMark(term.second) ?? finiteMark(scores.final) ?? finiteMark(scores.mid2);
+  const third = finiteMark(term.third) ?? finiteMark(scores.mid3);
+  const saved = Number(stored);
+  let shown: number | null =
+    first ??
+    second ??
+    third ??
+    (Number.isFinite(saved) && saved > 0 ? saved : null);
+  if (shown == null) {
+    for (const value of Object.values(scores)) {
+      const n = finiteMark(value);
+      if (n != null) {
+        shown = n;
+        break;
+      }
+    }
+  }
+  return {
+    marksObtained: shown ?? 0,
+    first,
+    second,
+  };
+}
+
 /** @deprecated use readTermScore */
 export function termMarksValue(
   term: ExamTermDef,
@@ -1738,6 +1780,10 @@ export function buildStudentTermRows(
           def.type !== "grade" &&
           !isAbsent &&
           (termValue != null || internalValue != null),
+        /** Alias for mobile clients that bind marksObtained (DB column is often 0). */
+        marksObtained: displayTermValue ?? 0,
+        obtained: displayTermValue ?? 0,
+        marks: displayTermValue,
         /** Alias for mobile clients */
         externalValue: displayTermValue,
         internalValue: showInternal ? internalValue : null,

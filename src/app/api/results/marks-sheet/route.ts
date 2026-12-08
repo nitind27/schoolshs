@@ -15,7 +15,6 @@ import {
   assignSheetRanks,
   buildSubjectInput,
   computeStudentMarksSheet,
-  type SubjectMarksInput,
 } from "@/lib/results/marks-sheet-calculations";
 import {
   assertTeacherMarksAccess,
@@ -23,7 +22,7 @@ import {
 } from "@/lib/teacher-scope";
 import { assertSupervisorClassAccess } from "@/lib/supervisor-scope";
 import { describeMarkChange, logMarkEdits, studentAuditLabel } from "@/lib/change-log";
-import { mergeSheetAbsent } from "@/lib/results/exam-terms";
+import { displayMarksFromRemarks, mergeSheetAbsent } from "@/lib/results/exam-terms";
 import { compareRollNumbers } from "@/lib/attendance";
 import { studentFullNameGu } from "@/lib/student-names";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
@@ -99,19 +98,24 @@ export async function GET(request: NextRequest) {
     const students = schoolClass.students.map((st, idx) => {
       const rc = reportCards.find((r) => r.studentId === st.id);
       const seatNumber = seatByStudent.get(st.id) || null;
-      const subjectInputs: SubjectMarksInput[] = sheetConfig.subjects.map((def) => {
+      const subjectInputs = sheetConfig.subjects.map((def) => {
         const examSub = matchExamSubject(def, examSubjects);
         const result = examSub
           ? results.find((r) => r.studentId === st.id && r.subjectId === examSub.id)
           : null;
         const term = parseTermRemarks(result?.remarks);
-        return buildSubjectInput(
-          def,
-          term,
-          result?.marksObtained ?? null,
-          result?.achievementMarks ?? null,
-          result?.graceMarks ?? null,
-        );
+        const shown = displayMarksFromRemarks(result?.remarks, result?.marksObtained);
+        return {
+          ...buildSubjectInput(
+            def,
+            term,
+            result?.marksObtained ?? null,
+            result?.achievementMarks ?? null,
+            result?.graceMarks ?? null,
+          ),
+          marksObtained: shown.marksObtained,
+          obtained: shown.marksObtained,
+        };
       });
 
       const computed = computeStudentMarksSheet(sheetConfig, subjectInputs);

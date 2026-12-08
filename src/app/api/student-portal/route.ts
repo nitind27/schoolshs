@@ -7,6 +7,7 @@ import {
   parseExamTermMeta,
   readTermAbsent,
   readTermInternalScore,
+  displayMarksFromRemarks,
   readTermScore,
   resolveTermInternalMax,
   termEntryMax,
@@ -191,6 +192,14 @@ export async function GET(request: NextRequest) {
           resultStatus: summary.result,
           pass: summary.result === "pass",
           fail: summary.result === "fail",
+          subjects: subjectMarks.map((subject) => ({
+            code: subject.code,
+            name: subject.name,
+            maxMarks: subject.maxMarks,
+            marks: subject.marks,
+            marksObtained: subject.marks ?? 0,
+            isAbsent: subject.isAbsent,
+          })),
         });
       }
     }
@@ -246,10 +255,22 @@ export async function GET(request: NextRequest) {
       }),
     );
 
+    const examResultsForApp = student.examResults.map((row) => {
+      const shown = displayMarksFromRemarks(row.remarks, row.marksObtained);
+      return {
+        ...row,
+        marksObtained: shown.marksObtained,
+        obtained: shown.marksObtained,
+        first: shown.first,
+        second: shown.second,
+      };
+    });
+
     return mobileJson(
       {
         student: {
           ...student,
+          examResults: examResultsForApp,
           reportCards: reportCardsWithVerify,
           examSeatAssignments,
           examSummary,

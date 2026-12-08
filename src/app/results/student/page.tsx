@@ -79,7 +79,7 @@ function StudentResultInner() {
             subjectId: sub.id,
             name: sub.name,
             maxMarks: sub.maxMarks,
-            marksObtained: r?.marksObtained ?? 0,
+            marksObtained: r?.storedMarksObtained ?? r?.marksObtained ?? 0,
             achievementMarks: r?.achievementMarks ?? 0,
             graceMarks: r?.graceMarks ?? 0,
           };
