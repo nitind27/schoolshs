@@ -39,6 +39,10 @@ import {
 import { assertSupervisorClassAccess } from "@/lib/supervisor-scope";
 import { describeMarkChange, logMarkEdits, studentAuditLabel } from "@/lib/change-log";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
+import {
+  summarizeUpperPrimary404Term,
+  upperPrimary404SessionForTerm,
+} from "@/lib/results/pragati-patrak";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { compareRollNumbers } from "@/lib/attendance";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
@@ -110,6 +114,11 @@ export async function GET(request: NextRequest) {
     );
 
     const { exam, sheetConfig } = await ensureClassExam(session.schoolId, schoolClass);
+    const schoolRow = await prisma.school.findUnique({
+      where: { id: session.schoolId },
+      select: { code: true, udiseCode: true },
+    });
+    const schoolCode = schoolRow?.code || schoolRow?.udiseCode || "";
     const meta = parseExamTermMeta(exam.termMeta);
     const results = await prisma.examResult.findMany({ where: { examId: exam.id } });
     const examRules = await loadSchoolExamRules(session.schoolId);
@@ -176,7 +185,27 @@ export async function GET(request: NextRequest) {
 
     const visibleStudents = await Promise.all(
       students.map(async (st) => {
-        const summary = summarizeTermMarks(st.subjectMarks, examRules, term.passMarks);
+        const upperSummary = summarizeUpperPrimary404Term({
+          schoolCode,
+          standard: schoolClass.standard,
+          session: upperPrimary404SessionForTerm(term),
+          subjects: st.subjectMarks.map((mark) => ({
+            code: mark.subjectCode,
+            name: mark.subjectName,
+            maxMarks: mark.subjectType === "grade" ? 0 : mark.paperMax,
+            marks: mark.termValue,
+            isAbsent: mark.isAbsent,
+          })),
+        });
+        const summary = upperSummary
+          ? {
+              obtained: upperSummary.obtained,
+              max: upperSummary.max,
+              percent: upperSummary.percent,
+              grade: upperSummary.grade,
+              result: upperSummary.result,
+            }
+          : summarizeTermMarks(st.subjectMarks, examRules, term.passMarks);
         const verifyToken = await createResultVerifyToken({
           schoolId: session.schoolId,
           examId: exam.id,

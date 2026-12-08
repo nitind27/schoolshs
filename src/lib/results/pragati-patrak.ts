@@ -1246,6 +1246,76 @@ export function upperPrimary404ResultLabel(
   return "પાસ";
 }
 
+export type UpperPrimary404TermResult = {
+  obtained: number;
+  max: number;
+  percent: number;
+  grade: string;
+  result: "pass" | "fail" | "pending";
+  resultGu: string;
+};
+
+/** First exam (mid1) is પ્રથમ / 800. Final exam is દ્વિતીય / 1000. */
+export function upperPrimary404SessionForTerm(term: {
+  key?: string | null;
+  role?: string | null;
+  fieldKey?: string | null;
+}): "sem1" | "sem2" {
+  const key = String(term.key || "");
+  const field = String(term.fieldKey || "");
+  if (term.role === "final" || key === "final" || field === "annual" || field === "second") {
+    return "sem2";
+  }
+  return "sem1";
+}
+
+/**
+ * Pass/fail for the Flutter app (`/api/student-portal` examSummary).
+ * Same rules as the web card: 800 / 1000, and 33 out of 100 per counted subject.
+ * Returns null for any other school or standard.
+ */
+export function summarizeUpperPrimary404Term(opts: {
+  schoolCode?: string | null;
+  standard?: string | null;
+  session: "sem1" | "sem2";
+  subjects: Array<{
+    code?: string | null;
+    name: string;
+    maxMarks?: number | null;
+    marks?: number | null;
+    isAbsent?: boolean;
+  }>;
+}): UpperPrimary404TermResult | null {
+  if (!isUpperPrimary404Standard(opts.schoolCode, opts.standard)) return null;
+  const inputs: PragatiSubjectInput[] = opts.subjects
+    .filter((s) => String(s.name || "").trim())
+    .map((s) => ({
+      name: s.name,
+      code: s.code,
+      maxMarks: s.maxMarks ?? 100,
+      first: opts.session === "sem1" ? (s.isAbsent ? 0 : s.marks ?? null) : null,
+      second: opts.session === "sem2" ? (s.isAbsent ? 0 : s.marks ?? null) : null,
+      absent1: opts.session === "sem1" && Boolean(s.isAbsent),
+      absent2: opts.session === "sem2" && Boolean(s.isAbsent),
+    }));
+  const rows = buildPragatiSubjectRows(inputs, {
+    schoolCode: opts.schoolCode,
+    standard: opts.standard,
+    examTerm: opts.session,
+  });
+  const totals = pragatiSessionTotals(rows, opts.session, opts.schoolCode, opts.standard);
+  const pending = totals.percentage == null;
+  const passed = totals.result === "પાસ";
+  return {
+    obtained: totals.obtained,
+    max: totals.max,
+    percent: totals.percentage ?? 0,
+    grade: pending ? "—" : totals.grade || "—",
+    result: pending ? "pending" : passed ? "pass" : "fail",
+    resultGu: pending ? "" : passed ? "પાસ થાય છે" : "નાપાસ થાય છે",
+  };
+}
+
 export function pragatiSessionTotals(
   rows: PragatiSubjectRow[],
   which: "sem1" | "sem2" | "annual",

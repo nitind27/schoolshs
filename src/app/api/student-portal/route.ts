@@ -5,6 +5,7 @@ import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import {
   combineStoredTermMarks,
   parseExamTermMeta,
+  readTermAbsent,
   readTermInternalScore,
   readTermScore,
   resolveTermInternalMax,
@@ -13,6 +14,10 @@ import {
 } from "@/lib/results/exam-terms";
 import { parseTermRemarks } from "@/lib/results/marks-sheet-config";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
+import {
+  summarizeUpperPrimary404Term,
+  upperPrimary404SessionForTerm,
+} from "@/lib/results/pragati-patrak";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { formatBoardSeatNumber } from "@/lib/exam-seat-series";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
@@ -123,12 +128,19 @@ export async function GET(request: NextRequest) {
         const showSplit = termShowsInternalSplit(term);
         const paperMax = termEntryMax(term);
         const internalMax = resolveTermInternalMax(term);
+        const schoolCode = student.school?.code || student.school?.udiseCode;
+        const sessionKey = upperPrimary404SessionForTerm(term);
         const subjectMarks = rows.map((row) => {
           const termData = parseTermRemarks(row.remarks);
           const paper = readTermScore(term, termData, row.marksObtained);
           const internal = readTermInternalScore(term, termData);
           return {
             subjectType: "numeric" as const,
+            code: row.subject?.code,
+            name: row.subject?.name || "",
+            maxMarks: row.subject?.maxMarks ?? paperMax,
+            marks: showSplit ? paper : combineStoredTermMarks(paper, internal),
+            isAbsent: readTermAbsent(term, termData) || row.isAbsent,
             termValue: showSplit
               ? paper
               : combineStoredTermMarks(paper, internal),
@@ -137,7 +149,21 @@ export async function GET(request: NextRequest) {
             internalMax,
           };
         });
-        const summary = summarizeTermMarks(subjectMarks, rules, term.passMarks);
+        const upperSummary = summarizeUpperPrimary404Term({
+          schoolCode,
+          standard: exam.standard || student.standard,
+          session: sessionKey,
+          subjects: subjectMarks,
+        });
+        const summary = upperSummary
+          ? {
+              obtained: upperSummary.obtained,
+              max: upperSummary.max,
+              percent: upperSummary.percent,
+              grade: upperSummary.grade,
+              result: upperSummary.result,
+            }
+          : summarizeTermMarks(subjectMarks, rules, term.passMarks);
         const verifyToken = student.schoolId
           ? await createResultVerifyToken({
               schoolId: student.schoolId,
@@ -176,10 +202,37 @@ export async function GET(request: NextRequest) {
 
     const reportCardsWithVerify = await Promise.all(
       (student.reportCards || []).map(async (rc) => {
-        const resStr = String(rc.result || "");
-        const isFailCard = resStr.includes("નાપાસ") || /\bfail\b/i.test(resStr);
+        const schoolCode = student.school?.code || student.school?.udiseCode;
+        const examRows = resultsByExam.get(rc.examId) || [];
+        const fresh = summarizeUpperPrimary404Term({
+          schoolCode,
+          standard: rc.standard || student.standard,
+          session: "sem1",
+          subjects: examRows.map((row) => {
+            const termData = parseTermRemarks(row.remarks);
+            const first =
+              termData.first ??
+              (typeof termData.scores?.mid1 === "number" ? termData.scores.mid1 : null);
+            return {
+              code: row.subject?.code,
+              name: row.subject?.name || "",
+              maxMarks: row.subject?.maxMarks,
+              marks: first,
+              isAbsent: Boolean(termData.absent?.mid1) || row.isAbsent,
+            };
+          }),
+        });
+        const resStr = fresh?.resultGu || String(rc.result || "");
+        const isFailCard =
+          fresh?.result === "fail" ||
+          resStr.includes("નાપાસ") ||
+          /\bfail\b/i.test(resStr);
         return {
           ...rc,
+          totalMarks: fresh && fresh.result !== "pending" ? fresh.obtained : rc.totalMarks,
+          percentage: fresh && fresh.result !== "pending" ? fresh.percent : rc.percentage,
+          grade: fresh && fresh.result !== "pending" ? fresh.grade : rc.grade,
+          result: fresh && fresh.result !== "pending" ? fresh.resultGu : rc.result,
           rank: isFailCard ? null : rc.rank,
           verifyToken:
             rc.examId && student.schoolId
