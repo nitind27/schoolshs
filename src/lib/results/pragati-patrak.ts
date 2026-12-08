@@ -1,4 +1,20 @@
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
+import { parseTermRemarks } from "@/lib/results/marks-sheet-config";
+import {
+  combineStoredTermMarks,
+  computerTerms,
+  finalTerm,
+  hasComputerExams,
+  isComputerSubject,
+  isComputerTerm,
+  orderedComponentTerms,
+  parseExamTermMeta,
+  readTermAbsent,
+  readTermInternalScore,
+  readTermScore,
+  type ExamTermDef,
+  type ExamTermMeta,
+} from "@/lib/results/exam-terms";
 
 /** Songadh Primary (24261004403 / 24261004404) — પ્રગતિપત્રક */
 
@@ -1331,6 +1347,133 @@ export function pragatiSessionTotals(
   }
   const totals = sumPragatiColumn(rows, which);
   return { ...totals, result: pragatiResultLabel(totals.percentage) };
+}
+
+export type UpperPrimaryResultRowLike = {
+  remarks: string | null;
+  marksObtained: number | null;
+  isAbsent: boolean;
+  subject?: {
+    code?: string | null;
+    name?: string | null;
+    maxMarks?: number | null;
+  } | null;
+};
+
+/**
+ * Extract પ્રથમ (`first`) and દ્વિતીય (`second`) marks from one ExamResult row
+ * using the exact same rules as `print-builder.ts` (`splitSemesterMarks`):
+ * folds paper + internal, handles orphan `computer_*` keys, and never leaks
+ * legacy `ExamResult.marksObtained` into Second Exam when First Exam marks exist
+ * without an explicit Second Exam entry.
+ */
+export function extractUpperPrimary404SubjectInput(
+  row: UpperPrimaryResultRowLike,
+  meta: ExamTermMeta,
+): PragatiSubjectInput | null {
+  const name = String(row.subject?.name || "").trim();
+  if (!name) return null;
+  const code = row.subject?.code ?? null;
+  const term = parseTermRemarks(row.remarks);
+  const useComputer = isComputerSubject(code, name) && hasComputerExams(meta);
+
+  const comps = useComputer
+    ? computerTerms(meta)
+    : orderedComponentTerms(meta).filter((examTerm) => !isComputerTerm(examTerm));
+  const firstExam = comps[0] || null;
+  const secondComponent = comps[1];
+  const secondExam: ExamTermDef | null =
+    secondComponent &&
+    ((secondComponent.maxMarks || 0) > 0 || (secondComponent.internalMax || 0) > 0)
+      ? secondComponent
+      : useComputer
+        ? null
+        : finalTerm(meta);
+
+  const theory1 = firstExam ? readTermScore(firstExam, term, null) : null;
+  const internal1 = firstExam ? readTermInternalScore(firstExam, term) : null;
+  let absent1 = firstExam ? readTermAbsent(firstExam, term) : Boolean(term.absent?.mid1);
+  const absent2 = secondExam
+    ? readTermAbsent(secondExam, term)
+    : Boolean(term.absent?.mid2) || Boolean(term.absent?.final);
+  const internal2 = secondExam ? readTermInternalScore(secondExam, term) : null;
+
+  let first = absent1 ? null : combineStoredTermMarks(theory1, internal1);
+
+  if (first == null && !absent1 && isComputerSubject(code, name) && !hasComputerExams(meta)) {
+    const scores = term.scores || {};
+    const orphanKey = Object.keys(scores).find(
+      (k) =>
+        k.toLowerCase().includes("computer") &&
+        typeof scores[k] === "number" &&
+        !Number.isNaN(scores[k] as number),
+    );
+    if (orphanKey) {
+      const paper = scores[orphanKey] ?? null;
+      const internal = term.internalScores?.[orphanKey] ?? null;
+      absent1 = Boolean(term.absent?.[orphanKey]);
+      first = absent1 ? null : combineStoredTermMarks(paper, internal);
+    }
+  }
+
+  const hasExplicitSecond = Boolean(
+    secondExam &&
+      (term.scores?.[secondExam.key] != null ||
+        term.scores?.[secondExam.fieldKey] != null ||
+        term.second != null ||
+        internal2 != null ||
+        absent2),
+  );
+  const hasFirstData = Boolean(
+    first != null ||
+      absent1 ||
+      term.first != null ||
+      (firstExam && term.scores?.[firstExam.key] != null),
+  );
+  const secondFallback =
+    hasFirstData && !hasExplicitSecond ? null : (row.marksObtained ?? null);
+  const theory2 = secondExam ? readTermScore(secondExam, term, secondFallback) : null;
+  const second = absent2 ? null : combineStoredTermMarks(theory2, internal2);
+
+  return {
+    name,
+    code,
+    maxMarks: row.subject?.maxMarks,
+    first,
+    second,
+    absent1,
+    absent2,
+  };
+}
+
+/**
+ * Build the exact પ્રગતિપત્રક subject rows from DB `ExamResult` rows for
+ * school 24261004404 standards 6–8. Single source of truth shared by
+ * student-portal, class-overview, and verification APIs.
+ */
+export function buildUpperPrimary404SubjectRowsFromResults(
+  rows: UpperPrimaryResultRowLike[],
+  opts: {
+    schoolCode?: string | null;
+    standard?: string | null;
+    termMeta?: string | ExamTermMeta | null;
+    examTerm?: PragatiExamTermScope;
+  },
+): PragatiSubjectRow[] | null {
+  if (!isUpperPrimary404Standard(opts.schoolCode, opts.standard)) return null;
+  const meta =
+    opts.termMeta && typeof opts.termMeta !== "string"
+      ? opts.termMeta
+      : parseExamTermMeta(opts.termMeta);
+  const inputs = rows
+    .map((row) => extractUpperPrimary404SubjectInput(row, meta))
+    .filter((item): item is PragatiSubjectInput => item !== null);
+  if (!inputs.length) return null;
+  return buildPragatiSubjectRows(inputs, {
+    schoolCode: opts.schoolCode,
+    standard: opts.standard,
+    examTerm: opts.examTerm || "all",
+  });
 }
 
 export const PRAGATI_SCHOOL_BRAND = {

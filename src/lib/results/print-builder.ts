@@ -40,6 +40,7 @@ import {
 import type { Student } from "@/generated/prisma/client";
 import {
   buildPragatiSubjectRows,
+  buildUpperPrimary404SubjectRowsFromResults,
   isUpperPrimary404Standard,
   pragatiSessionTotals,
 } from "@/lib/results/pragati-patrak";
@@ -1212,9 +1213,10 @@ export async function buildExamPrintPayload(opts: {
       // vakhte banelo), jethi filter (resultStatus) pass kahe pan card par
       // "નાપાસ" chhapay evu thatu hatu. computedResult hoy to e j final.
       const schoolCode404 = schoolRow?.code || schoolRow?.udiseCode || "";
+      const isUpper404 = isUpperPrimary404Standard(schoolCode404, examStd);
       const upperSession =
         normalizedSem === "sem2" ? "sem2" : normalizedSem === "all" ? "annual" : "sem1";
-      const upperResult = isUpperPrimary404Standard(schoolCode404, examStd)
+      const upperTotals = isUpper404
         ? pragatiSessionTotals(
             buildPragatiSubjectRows(
               subjectRows.map((row) => ({
@@ -1235,8 +1237,21 @@ export async function buildExamPrintPayload(opts: {
             upperSession,
             schoolCode404,
             examStd,
-          ).result
-        : "";
+          )
+        : null;
+      const upperResult = upperTotals?.result || "";
+      const resolvedTotals =
+        upperTotals && upperTotals.percentage != null
+          ? {
+              totalObtained: upperTotals.obtained,
+              totalAchievement: 0,
+              totalGrace: 0,
+              totalFinal: upperTotals.obtained,
+              maxMarks: upperTotals.max,
+              percentage: upperTotals.percentage,
+              grade: upperTotals.grade,
+            }
+          : totals;
       const resolvedResult =
         upperResult === "પાસ"
           ? "પાસ થાય છે"
@@ -1293,7 +1308,7 @@ export async function buildExamPrintPayload(opts: {
               }
             : null,
         subjects: subjectRows,
-        totals,
+        totals: resolvedTotals,
         hasMarks,
       };
     }),
@@ -1351,9 +1366,30 @@ export async function buildExamPrintPayload(opts: {
       });
       const classKeyByStudent = new Map(classRows.map((s) => [s.id, classKeyOf(s)]));
 
+      const schoolCode404 = schoolRow?.code || schoolRow?.udiseCode || "";
+      const isUpper404 = isUpperPrimary404Standard(schoolCode404, examStd);
+      const upperSession =
+        normalizedSem === "sem2" ? "sem2" : normalizedSem === "all" ? "annual" : "sem1";
       const rankable: { studentId: string; percentage: number; totalFinal: number }[] = [];
       for (const [sid, rows] of byStudent) {
         if (targetClassKey && classKeyByStudent.get(sid) !== targetClassKey) continue;
+        if (isUpper404) {
+          const pRows = buildUpperPrimary404SubjectRowsFromResults(rows, {
+            schoolCode: schoolCode404,
+            standard: examStd,
+            termMeta,
+            examTerm: upperSession === "annual" ? "all" : upperSession,
+          });
+          if (!pRows?.length) continue;
+          const uTot = pragatiSessionTotals(pRows, upperSession, schoolCode404, examStd);
+          if (uTot.percentage == null || uTot.result !== "પાસ") continue;
+          rankable.push({
+            studentId: sid,
+            percentage: uTot.percentage,
+            totalFinal: uTot.obtained,
+          });
+          continue;
+        }
         const resolvedInputs = rows.map((r) => {
           const td = parseTermRemarks(r.remarks);
           const sp = splitSemesterMarks(

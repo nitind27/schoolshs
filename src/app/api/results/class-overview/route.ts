@@ -16,6 +16,11 @@ import { getTeacherScope, assertTeacherMarksAccess } from "@/lib/teacher-scope";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { compareRollNumbers } from "@/lib/attendance";
 import { studentFullNameGu } from "@/lib/student-names";
+import {
+  buildUpperPrimary404SubjectRowsFromResults,
+  isUpperPrimary404Standard,
+  pragatiSessionTotals,
+} from "@/lib/results/pragati-patrak";
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,6 +28,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const classId = searchParams.get("classId");
     const academicYear = searchParams.get("academicYear") || DEFAULT_ACADEMIC_YEAR;
+    const schoolRow = await prisma.school.findUnique({
+      where: { id: session.schoolId },
+      select: { code: true, udiseCode: true },
+    });
+    const schoolCode = schoolRow?.code || schoolRow?.udiseCode || "";
 
     if (!classId) {
       const teacherScope =
@@ -95,7 +105,7 @@ export async function GET(request: NextRequest) {
                 graceMarks: true,
                 isAbsent: true,
                 remarks: true,
-                subject: { select: { maxMarks: true } },
+                subject: { select: { code: true, name: true, maxMarks: true } },
               },
             })
           : Promise.resolve([] as {
@@ -106,7 +116,7 @@ export async function GET(request: NextRequest) {
               graceMarks: number;
               isAbsent: boolean;
               remarks: string | null;
-              subject: { maxMarks: number };
+              subject: { code: string | null; name: string; maxMarks: number };
             }[]),
         loadSchoolExamRules(session.schoolId),
       ]);
@@ -139,8 +149,27 @@ export async function GET(request: NextRequest) {
         if (examId) {
           const meta = termMetaByExam.get(examId);
           const compTerms = meta ? orderedComponentTerms(meta) : [];
+          const isUpper404 = isUpperPrimary404Standard(schoolCode, cls.standard);
           for (const s of studs) {
             const rows = resultsByExamStudent.get(`${examId}:${s.id}`) || [];
+            if (isUpper404) {
+              const pRows = buildUpperPrimary404SubjectRowsFromResults(rows, {
+                schoolCode,
+                standard: cls.standard,
+                termMeta: meta ?? undefined,
+              });
+              if (!pRows?.length) continue;
+              const tot = pragatiSessionTotals(pRows, "sem1", schoolCode, cls.standard);
+              if (tot.percentage == null) continue;
+              if (tot.result === "નાપાસ") {
+                fail += 1;
+              } else {
+                pass += 1;
+                if (genderByStudent.get(s.id) === "Male") boysPass += 1;
+                else if (genderByStudent.get(s.id) === "Female") girlsPass += 1;
+              }
+              continue;
+            }
             const inputs = rows.map((r) => {
               // Term-wise marks remarks JSON ma hoy chhe (scores.mid1 wagere) —
               // builder ni jem paper+internal bhega kari ne subject obtained kadho.
@@ -320,9 +349,58 @@ export async function GET(request: NextRequest) {
       return any ? sum : stored;
     };
 
+    const isUpper404 = isUpperPrimary404Standard(schoolCode, schoolClass.standard);
     const students = schoolClass.students.map((st) => {
       const studentResults = results.filter((r) => r.studentId === st.id);
       const rc = reportCards.find((r) => r.studentId === st.id);
+      if (isUpper404 && exam) {
+        const pRows = buildUpperPrimary404SubjectRowsFromResults(studentResults, {
+          schoolCode,
+          standard: schoolClass.standard,
+          termMeta: examMeta ?? undefined,
+        });
+        const tot = pRows
+          ? pragatiSessionTotals(pRows, "sem1", schoolCode, schoolClass.standard)
+          : null;
+        const filled404 = pRows
+          ? pRows.filter(
+              (r) => r.sem1Max != null && (r.sem1Obtained != null || r.sem1Absent),
+            ).length
+          : 0;
+        const target404 = 8;
+        const marksStatus: "pending" | "partial" | "complete" =
+          filled404 >= target404 ? "complete" : filled404 > 0 ? "partial" : "pending";
+        const resultGu =
+          tot?.result === "પાસ"
+            ? "પાસ થાય છે"
+            : tot?.result === "નાપાસ"
+              ? "નાપાસ થાય છે"
+              : rc?.result ?? null;
+        return {
+          id: st.id,
+          firstName: st.firstName,
+          middleName: st.middleName,
+          surname: st.surname,
+          firstNameGu: st.firstNameGu,
+          middleNameGu: st.middleNameGu,
+          surnameGu: st.surnameGu,
+          fatherName: st.fatherName,
+          fatherNameGu: st.fatherNameGu,
+          nameGu: studentFullNameGu(st),
+          rollNumber: st.rollNumber,
+          grNumber: st.grNumber,
+          section: st.section,
+          marksStatus,
+          marksFilled: filled404,
+          totalSubjects: target404,
+          totalMarks: tot && tot.percentage != null ? tot.obtained : null,
+          percentage: tot?.percentage ?? null,
+          grade: tot?.grade || null,
+          rank: tot?.result === "પાસ" ? (rc?.rank ?? null) : null,
+          result: resultGu,
+          isPublished: rc?.isPublished ?? false,
+        };
+      }
       const filled = studentResults.filter((r) => enteredObtained(r) > 0 || r.isAbsent).length;
       let marksStatus: "pending" | "partial" | "complete" = "pending";
       if (filled >= subjectCount) marksStatus = "complete";

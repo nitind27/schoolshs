@@ -185,6 +185,17 @@ export async function GET(request: NextRequest) {
 
     const visibleStudents = await Promise.all(
       students.map(async (st) => {
+        const combinedVal = (mark: (typeof st.subjectMarks)[number]) =>
+          mark.isAbsent
+            ? 0
+            : mark.termValue == null && mark.internalValue == null
+              ? null
+              : Number(mark.termValue || 0) + Number(mark.internalValue || 0);
+        const combinedMax = (mark: (typeof st.subjectMarks)[number]) =>
+          mark.subjectType === "grade"
+            ? 0
+            : Math.max(0, Number(mark.paperMax) || 0) + Math.max(0, Number(mark.internalMax) || 0);
+
         const upperSummary = summarizeUpperPrimary404Term({
           schoolCode,
           standard: schoolClass.standard,
@@ -192,8 +203,8 @@ export async function GET(request: NextRequest) {
           subjects: st.subjectMarks.map((mark) => ({
             code: mark.subjectCode,
             name: mark.subjectName,
-            maxMarks: mark.subjectType === "grade" ? 0 : mark.paperMax,
-            marks: mark.termValue,
+            maxMarks: combinedMax(mark),
+            marks: combinedVal(mark),
             isAbsent: mark.isAbsent,
           })),
         });
@@ -217,14 +228,17 @@ export async function GET(request: NextRequest) {
           examSeatNumber: seatByStudentId.get(st.studentId) || null,
           verifyToken,
           subjectMarks: filterByTeacherSubjects(st.subjectMarks, allowedCodes).map(
-            (mark) => ({
-              ...mark,
-              // App reads marksObtained. The entered mark is termValue (remarks),
-              // not the DB column which stays 0 until an annual total is saved.
-              marks: mark.termValue,
-              marksObtained: mark.termValue ?? 0,
-              obtained: mark.termValue ?? 0,
-            }),
+            (mark) => {
+              const totalMark = combinedVal(mark);
+              return {
+                ...mark,
+                // App reads marksObtained. The entered mark is termValue (+ internalValue if split),
+                // not the DB column which stays 0 until an annual total is saved.
+                marks: totalMark,
+                marksObtained: totalMark ?? 0,
+                obtained: totalMark ?? 0,
+              };
+            },
           ),
           obtained: summary.obtained,
           max: summary.max,

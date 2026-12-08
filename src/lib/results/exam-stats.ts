@@ -22,6 +22,10 @@ import {
   type ExamRules,
   type TermResultSummary,
 } from "@/lib/results/exam-rules";
+import {
+  summarizeUpperPrimary404Term,
+  upperPrimary404SessionForTerm,
+} from "@/lib/results/pragati-patrak";
 
 const CATEGORY_SET = new Set<string>(CATEGORIES);
 
@@ -169,6 +173,11 @@ export async function buildClassExamStats(options: {
   );
 
   const rules = options.rules ?? (await loadSchoolExamRules(options.schoolId));
+  const schoolRow = await prisma.school.findUnique({
+    where: { id: options.schoolId },
+    select: { code: true, udiseCode: true },
+  });
+  const schoolCode = schoolRow?.code || schoolRow?.udiseCode || "";
   const { exam, sheetConfig } = await ensureClassExam(options.schoolId, schoolClass);
   const meta = parseExamTermMeta(exam.termMeta);
   const results = await prisma.examResult.findMany({
@@ -214,11 +223,39 @@ export async function buildClassExamStats(options: {
     for (const row of rows) {
       const student = schoolClass.students.find((item) => item.id === row.studentId);
       if (!student) continue;
-      const summary: TermResultSummary = summarizeTermMarks(
-        row.subjectMarks,
-        rules,
-        term.passMarks,
-      );
+      const upper = summarizeUpperPrimary404Term({
+        schoolCode,
+        standard: schoolClass.standard,
+        session: upperPrimary404SessionForTerm(term),
+        subjects: row.subjectMarks.map((sm) => ({
+          code: sm.subjectCode,
+          name: sm.subjectName,
+          maxMarks:
+            sm.subjectType === "grade"
+              ? 0
+              : Math.max(0, Number(sm.paperMax) || 0) +
+                Math.max(0, Number(sm.internalMax) || 0),
+          marks: sm.isAbsent
+            ? 0
+            : sm.termValue == null && sm.internalValue == null
+              ? null
+              : Number(sm.termValue || 0) + Number(sm.internalValue || 0),
+          isAbsent: sm.isAbsent,
+        })),
+      });
+      const summary: TermResultSummary = upper
+        ? {
+            obtained: upper.obtained,
+            max: upper.max,
+            percent: upper.percent,
+            grade: upper.grade,
+            result: upper.result,
+            filled: row.subjectMarks.filter(
+              (sm) => sm.subjectType !== "grade" && (sm.isAbsent || sm.termValue != null || sm.internalValue != null),
+            ).length,
+            totalSubjects: row.subjectMarks.filter((sm) => sm.subjectType !== "grade").length,
+          }
+        : summarizeTermMarks(row.subjectMarks, rules, term.passMarks);
       const category = normalizeResultCategory(student.category);
       const gender = student.gender || null;
       const genderKey = String(gender || "").toLowerCase();

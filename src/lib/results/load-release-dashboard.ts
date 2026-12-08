@@ -17,8 +17,10 @@ import { getClassMarksSheetConfig } from "@/lib/class-subjects";
 import { requiredMarksForTotal } from "@/lib/results/exam-rules";
 import { ANNUAL_RESULT_SUBJECTS } from "@/lib/results/config";
 import {
+  UPPER_PRIMARY_404_PASS_OUT_OF_100,
   buildPragatiSubjectRows,
   combineTheoryInternal,
+  isUpperPrimary404Standard,
   pragatiSessionTotals,
   shouldUsePragatiPatrakResult,
   type PragatiExamTermScope,
@@ -450,8 +452,11 @@ export async function loadReleaseDashboardData(
                 ? r.sem2Absent
                 : r.sem1Absent || r.sem2Absent;
           const pair = subjectNamePair(r.name);
+          const passPct = isUpperPrimary404Standard(schoolCode, st.standard)
+            ? UPPER_PRIMARY_404_PASS_OUT_OF_100
+            : 35;
           const subPass =
-            got != null ? !isAb && (got / m) * 100 >= 35 : null;
+            got != null ? !isAb && (got / m) * 100 + 1e-9 >= passPct : null;
           return {
             code: r.key.toUpperCase(),
             nameEn: pair.en,

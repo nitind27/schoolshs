@@ -4,6 +4,10 @@ import { buildExamPrintPayload } from "@/lib/results/print-builder";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import {
+  buildPragatiSubjectRows,
+  combineTheoryInternal,
+  isUpperPrimary404Standard,
+  pragatiSessionTotals,
   summarizeUpperPrimary404Term,
   upperPrimary404SessionForTerm,
 } from "@/lib/results/pragati-patrak";
@@ -290,7 +294,19 @@ export async function loadVerifiedResultByToken(
       const standard = String(
         targetClass?.standard || exam.standard || student.standard || "",
       );
+      const isUpper404 = isUpperPrimary404Standard(schoolCode, standard);
       const session = upperPrimary404SessionForTerm(term);
+      const combinedMark = (sm: (typeof termRows)[number]["subjectMarks"][number]) =>
+        sm.isAbsent
+          ? 0
+          : sm.termValue == null && sm.internalValue == null
+            ? null
+            : Number(sm.termValue || 0) + Number(sm.internalValue || 0);
+      const combinedMax = (sm: (typeof termRows)[number]["subjectMarks"][number]) =>
+        sm.subjectType === "grade"
+          ? 0
+          : Math.max(0, Number(sm.paperMax) || 0) + Math.max(0, Number(sm.internalMax) || 0);
+
       const summarizeStudent = (row: (typeof termRows)[number]) => {
         const upper = summarizeUpperPrimary404Term({
           schoolCode,
@@ -299,8 +315,8 @@ export async function loadVerifiedResultByToken(
           subjects: row.subjectMarks.map((sm) => ({
             code: sm.subjectCode,
             name: sm.subjectName,
-            maxMarks: sm.subjectType === "grade" ? 0 : sm.paperMax,
-            marks: sm.termValue,
+            maxMarks: combinedMax(sm),
+            marks: combinedMark(sm),
             isAbsent: sm.isAbsent,
           })),
         });
@@ -339,27 +355,57 @@ export async function loadVerifiedResultByToken(
       const studentRow = termRows.find((r) => r.studentId === student.id);
       if (studentRow) {
         const summary = summarizeStudent(studentRow);
-        const subjects: VerifiedSubjectRow[] = studentRow.subjectMarks
-          .filter((sm) => sm.subjectType === "numeric")
-          .map((sm) => {
-            const paperMax = Math.max(0, Number(sm.paperMax) || 0);
-            const internalMax = Math.max(0, Number(sm.internalMax) || 0);
-            const max = paperMax + internalMax;
-            const totalGot = sm.isAbsent
-              ? 0
-              : sm.termValue == null && sm.internalValue == null
-                ? null
-                : Number(sm.termValue || 0) + Number(sm.internalValue || 0);
-            return {
-              nameEn: sm.subjectName,
-              nameGu: subjectGuName(sm.subjectName),
-              maxMarks: max,
-              obtained: totalGot,
-              finalMarks: totalGot,
-              grade: null,
-              isAbsent: Boolean(sm.isAbsent),
-            };
-          });
+        const subjects: VerifiedSubjectRow[] = isUpper404
+          ? buildPragatiSubjectRows(
+              studentRow.subjectMarks
+                .filter((sm) => sm.subjectType === "numeric")
+                .map((sm) => {
+                  const totalGot = combinedMark(sm);
+                  return {
+                    name: sm.subjectName,
+                    code: sm.subjectCode,
+                    maxMarks: combinedMax(sm) || 100,
+                    first: session === "sem1" ? totalGot : null,
+                    second: session === "sem2" ? totalGot : null,
+                    absent1: session === "sem1" && Boolean(sm.isAbsent),
+                    absent2: session === "sem2" && Boolean(sm.isAbsent),
+                  };
+                }),
+              { schoolCode, standard, examTerm: session },
+            )
+              .flatMap((r) => {
+                const max = session === "sem1" ? r.sem1Max : r.sem2Max;
+                const got = session === "sem1" ? r.sem1Obtained : r.sem2Obtained;
+                const abs = session === "sem1" ? r.sem1Absent : r.sem2Absent;
+                const grd = session === "sem1" ? r.sem1Grade : r.sem2Grade;
+                if (max == null || (got == null && !abs)) return [];
+                return [
+                  {
+                    nameEn: r.name,
+                    nameGu: subjectGuName(r.name),
+                    maxMarks: Number(max || 0),
+                    obtained: got,
+                    finalMarks: got,
+                    grade: grd || null,
+                    isAbsent: abs,
+                  },
+                ];
+              })
+          : studentRow.subjectMarks
+              .filter((sm) => sm.subjectType === "numeric")
+              .map((sm) => {
+                const max = combinedMax(sm);
+                const totalGot = combinedMark(sm);
+                return {
+                  nameEn: sm.subjectName,
+                  nameGu: subjectGuName(sm.subjectName),
+                  maxMarks: max,
+                  obtained: totalGot,
+                  finalMarks: totalGot,
+                  grade: null,
+                  isAbsent: Boolean(sm.isAbsent),
+                };
+              });
 
         const resultLabel =
           summary.result === "pass"
@@ -431,19 +477,65 @@ export async function loadVerifiedResultByToken(
   const totalMax = card.subjects.reduce((sum, s) => sum + Number(s.maxMarks || 0), 0);
   const rc = card.reportCard;
   const totals = card.totals;
+  const schoolCode404 = school.code || school.udiseCode;
+  const standard404 = String(card.student.standard || payload.exam.standard || "");
+  const isUpper404 = isUpperPrimary404Standard(schoolCode404, standard404);
   const secondSession = termKey === "sem2" || termKey === "final" || termKey === "mid2";
-  const upper = summarizeUpperPrimary404Term({
-    schoolCode: school.code || school.udiseCode,
-    standard: String(card.student.standard || payload.exam.standard || ""),
-    session: secondSession ? "sem2" : "sem1",
-    subjects: card.subjects.map((s) => ({
-      code: s.code,
-      name: s.name,
-      maxMarks: s.maxMarks,
-      marks: secondSession ? (s.second ?? null) : (s.first ?? null),
-      isAbsent: secondSession ? Boolean(s.absent2) : Boolean(s.absent1),
-    })),
-  });
+  const activeUpperSession: "sem1" | "sem2" = secondSession ? "sem2" : "sem1";
+  const pragRows404 = isUpper404
+    ? buildPragatiSubjectRows(
+        card.subjects.map((s) => {
+          const ex = s as typeof s & {
+            theory1?: number | null;
+            theory2?: number | null;
+            internal1?: number | null;
+            internal2?: number | null;
+            absent1?: boolean;
+            absent2?: boolean;
+            letterGrade?: string | null;
+          };
+          const first =
+            combineTheoryInternal(ex.theory1, ex.internal1) ??
+            (ex.first != null ? Number(ex.first) : null);
+          const second =
+            combineTheoryInternal(ex.theory2, ex.internal2) ??
+            (ex.second != null ? Number(ex.second) : null);
+          return {
+            name: s.name,
+            code: s.code,
+            maxMarks: s.maxMarks,
+            first,
+            second,
+            absent1: Boolean(ex.absent1),
+            absent2: Boolean(ex.absent2),
+            letterGrade: ex.letterGrade ?? null,
+          };
+        }),
+        {
+          schoolCode: schoolCode404,
+          standard: standard404,
+          examTerm: activeUpperSession,
+        },
+      )
+    : null;
+  const upperTotals = pragRows404
+    ? pragatiSessionTotals(pragRows404, activeUpperSession, schoolCode404, standard404)
+    : null;
+  const upper =
+    upperTotals && upperTotals.percentage != null
+      ? {
+          obtained: upperTotals.obtained,
+          max: upperTotals.max,
+          percent: upperTotals.percentage,
+          grade: upperTotals.grade || "—",
+          result:
+            upperTotals.result === "પાસ"
+              ? ("pass" as const)
+              : upperTotals.result === "નાપાસ"
+                ? ("fail" as const)
+                : ("pending" as const),
+        }
+      : null;
   const storedResult = String(rc?.result || "");
   const appResult =
     upper && upper.result !== "pending"
@@ -455,6 +547,46 @@ export async function loadVerifiedResultByToken(
           : storedResult.includes("પાસ") || /\bpass\b/i.test(storedResult)
             ? "pass"
             : "pending";
+
+  const verifiedSubjects: VerifiedSubjectRow[] = pragRows404
+    ? pragRows404.flatMap((r) => {
+        const max = activeUpperSession === "sem1" ? r.sem1Max : r.sem2Max;
+        const got = activeUpperSession === "sem1" ? r.sem1Obtained : r.sem2Obtained;
+        const abs = activeUpperSession === "sem1" ? r.sem1Absent : r.sem2Absent;
+        const grd = activeUpperSession === "sem1" ? r.sem1Grade : r.sem2Grade;
+        if (max == null || (got == null && !abs)) return [];
+        return [
+          {
+            nameEn: r.name,
+            nameGu: subjectGuName(r.name),
+            maxMarks: Number(max || 0),
+            obtained: got,
+            first: r.sem1Obtained,
+            second: r.sem2Obtained,
+            achievement: 0,
+            grace: 0,
+            finalMarks: got,
+            grade: grd || null,
+            isAbsent: abs,
+          },
+        ];
+      })
+    : card.subjects.map((s) => ({
+        nameEn: s.name,
+        nameGu: subjectGuName(s.name),
+        maxMarks: Number(s.maxMarks || 0),
+        obtained:
+          s.marksObtained != null && Number(s.marksObtained) > 0
+            ? s.marksObtained
+            : (s.first ?? s.second ?? s.marksObtained),
+        first: s.first ?? null,
+        second: s.second ?? null,
+        achievement: s.achievementMarks ?? 0,
+        grace: s.graceMarks ?? 0,
+        finalMarks: s.finalMarks,
+        grade: s.letterGrade || s.grade || null,
+        isAbsent: Boolean(s.isAbsent),
+      }));
 
   return {
     verificationCode,
@@ -511,24 +643,9 @@ export async function loadVerifiedResultByToken(
       passNumber: rc?.passNumber || card.student.examSeatNumber || null,
       attendancePresent: rc?.attendancePresent ?? null,
       attendanceTotal: rc?.attendanceTotal ?? null,
-      achievementTotal: totals?.totalAchievement ?? 0,
-      graceTotal: totals?.totalGrace ?? 0,
+      achievementTotal: upper ? 0 : (totals?.totalAchievement ?? 0),
+      graceTotal: upper ? 0 : (totals?.totalGrace ?? 0),
     },
-    subjects: card.subjects.map((s) => ({
-      nameEn: s.name,
-      nameGu: subjectGuName(s.name),
-      maxMarks: Number(s.maxMarks || 0),
-      obtained:
-        s.marksObtained != null && Number(s.marksObtained) > 0
-          ? s.marksObtained
-          : (s.first ?? s.second ?? s.marksObtained),
-      first: s.first ?? null,
-      second: s.second ?? null,
-      achievement: s.achievementMarks ?? 0,
-      grace: s.graceMarks ?? 0,
-      finalMarks: s.finalMarks,
-      grade: s.letterGrade || s.grade || null,
-      isAbsent: Boolean(s.isAbsent),
-    })),
+    subjects: verifiedSubjects,
   };
 }

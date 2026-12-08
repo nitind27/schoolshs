@@ -1328,10 +1328,10 @@ function finiteMark(value: unknown): number | null {
 }
 
 /**
- * Marks entered on the term sheet live in remarks (`first` / `scores.mid1`).
- * `ExamResult.marksObtained` stays 0 until an annual total is saved, so mobile
- * clients that read `marksObtained` would show 0 for every subject.
- * Response-only: do not write this value back onto the annual column.
+ * Marks entered on the term sheet live in remarks (`first` / `scores.mid1` +
+ * optional `internalScores`). `ExamResult.marksObtained` stays 0 until an
+ * annual total is saved, so mobile clients that read `marksObtained` would
+ * show 0 or miss internal marks. Response-only: never write back to DB.
  */
 export function displayMarksFromRemarks(
   remarks: string | null | undefined,
@@ -1339,21 +1339,62 @@ export function displayMarksFromRemarks(
 ): { marksObtained: number; first: number | null; second: number | null } {
   const term = parseTermRemarks(remarks);
   const scores = term.scores || {};
-  const first = finiteMark(term.first) ?? finiteMark(scores.mid1);
-  const second =
-    finiteMark(term.second) ?? finiteMark(scores.final) ?? finiteMark(scores.mid2);
-  const third = finiteMark(term.third) ?? finiteMark(scores.mid3);
+  const internalScores = term.internalScores || {};
+  const absent = term.absent || {};
+
+  let firstPaper =
+    finiteMark(term.first) ??
+    finiteMark(scores.mid1) ??
+    finiteMark(scores.first) ??
+    finiteMark(scores.sem1);
+  let firstInternal =
+    finiteMark(internalScores.mid1) ??
+    finiteMark(internalScores.first) ??
+    finiteMark(internalScores.sem1);
+  if (firstPaper == null && firstInternal == null) {
+    const orphanKey = Object.keys(scores).find(
+      (k) => k.toLowerCase().includes("computer") && finiteMark(scores[k]) != null,
+    );
+    if (orphanKey && !absent[orphanKey]) {
+      firstPaper = finiteMark(scores[orphanKey]);
+      firstInternal = finiteMark(internalScores[orphanKey]);
+    }
+  }
+  const firstAbsent = Boolean(absent.mid1 || absent.first);
+  const first = firstAbsent ? null : combineStoredTermMarks(firstPaper, firstInternal);
+
+  const secondPaper =
+    finiteMark(term.second) ??
+    finiteMark(scores.mid2) ??
+    finiteMark(scores.second) ??
+    finiteMark(scores.sem2) ??
+    finiteMark(scores.final);
+  const secondInternal =
+    finiteMark(internalScores.mid2) ??
+    finiteMark(internalScores.second) ??
+    finiteMark(internalScores.sem2) ??
+    finiteMark(internalScores.final) ??
+    finiteMark(term.internal);
+  const secondAbsent = Boolean(absent.mid2 || absent.second || absent.final);
+  const second = secondAbsent ? null : combineStoredTermMarks(secondPaper, secondInternal);
+
+  const thirdPaper = finiteMark(term.third) ?? finiteMark(scores.mid3);
+  const thirdInternal = finiteMark(internalScores.mid3);
+  const thirdAbsent = Boolean(absent.mid3);
+  const third = thirdAbsent ? null : combineStoredTermMarks(thirdPaper, thirdInternal);
+
+  const anyAbsent = firstAbsent || secondAbsent || thirdAbsent;
   const saved = Number(stored);
   let shown: number | null =
     first ??
     second ??
     third ??
-    (Number.isFinite(saved) && saved > 0 ? saved : null);
-  if (shown == null) {
-    for (const value of Object.values(scores)) {
+    (!anyAbsent && Number.isFinite(saved) && saved > 0 ? saved : null);
+  if (shown == null && !anyAbsent) {
+    for (const [k, value] of Object.entries(scores)) {
       const n = finiteMark(value);
       if (n != null) {
-        shown = n;
+        shown = combineStoredTermMarks(n, finiteMark(internalScores[k]));
         break;
       }
     }
@@ -1663,6 +1704,36 @@ export function clampTermMarks(
   return Math.min(Math.max(0, rounded), term.maxMarks);
 }
 
+function matchTermExamSubject(
+  def: MarksSheetSubjectDef,
+  examSubjects: Array<{ id: string; code: string | null; name: string }>,
+) {
+  const direct =
+    examSubjects.find((s) => s.code === def.code) ||
+    examSubjects.find((s) => s.name === def.name);
+  if (direct) return direct;
+
+  const defCode = String(def.code || "").trim().toUpperCase();
+  const defName = String(def.name || "").trim();
+  const isSanskritDef =
+    defCode === "SAN" || defCode === "SANS" || defName === "સંસ્કૃત";
+  if (isSanskritDef) {
+    const hasSci = examSubjects.some((s) => {
+      const c = String(s.code || "").trim().toUpperCase();
+      return c === "SCI" && String(s.name || "").trim() === "વિજ્ઞાન";
+    });
+    if (hasSci) {
+      // Some 6-8 exams misfile સંસ્કૃત under code SS/SOCI with name "વિજ્ઞાન"
+      const misfiledSan = examSubjects.find((s) => {
+        const c = String(s.code || "").trim().toUpperCase();
+        return (c === "SS" || c === "SOCI") && String(s.name || "").trim() === "વિજ્ઞાન";
+      });
+      if (misfiledSan) return misfiledSan;
+    }
+  }
+  return null;
+}
+
 export function buildStudentTermRows(
   termKey: ExamTermKey,
   meta: ExamTermMeta,
@@ -1695,9 +1766,7 @@ export function buildStudentTermRows(
 
   return students.map((st) => {
     const subjectMarks = subjects.map((def) => {
-      const examSub =
-        examSubjects.find((s) => s.code === def.code) ||
-        examSubjects.find((s) => s.name === def.name);
+      const examSub = matchTermExamSubject(def, examSubjects);
       const result = examSub
         ? results.find(
             (r) => r.studentId === st.id && r.subjectId === examSub.id,
