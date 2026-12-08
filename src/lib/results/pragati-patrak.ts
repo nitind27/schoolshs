@@ -491,33 +491,85 @@ export function withPrimary403ResultMarks(
     ? "Balvatika"
     : raw.replace(/^0+/, "") || raw;
   const key = String(def.key || "").toLowerCase();
+  const liveMax = def.sem1Max ?? def.sem2Max ?? null;
 
-  // બાલવાટિકા: 5×50 — પ્રથમ me ન્યાયશાસ્ત્ર — → 200 / 250 / 450
+  // બાલવાટિકા — પ્રથમ me ન્યાયશાસ્ત્ર —
   if (std === "Balvatika") {
-    if (key === "nyaya") return { ...def, sem1Max: null, sem2Max: 50 };
+    if (key === "nyaya") return { ...def, sem1Max: null, sem2Max: liveMax };
     return def;
   }
 
-  // ધો. 1–2: 6×50 — પ્રથમ me વિજ્ઞાન — → 250 / 300 / 550
+  // ધો. 1–2 — પ્રથમ me વિજ્ઞાન —
   if (std === "1" || std === "2") {
-    if (key === "sci") return { ...def, sem1Max: null, sem2Max: 50 };
+    if (key === "sci") return { ...def, sem1Max: null, sem2Max: liveMax };
     return def;
   }
 
-  // ધો. 3–5: 9×100
-  // પ્રથમ: કમ્પ્યુટર + P.T. — → 700 (સામાન્ય જ્ઞાન counts)
-  // દ્વિતીય: ધો.3–4 me સામાન્ય જ્ઞાન — → 800; ધો.5 me badha → 900
+  // ધો. 3–5
+  // પ્રથમ: કમ્પ્યુટર + P.T. —
+  // દ્વિતીય: ધો.3–4 me સામાન્ય જ્ઞાન —
   if (std === "3" || std === "4" || std === "5") {
     if (key === "comp" || key === "pt") {
-      return { ...def, sem1Max: null, sem2Max: 100 };
+      return { ...def, sem1Max: null, sem2Max: liveMax };
     }
     if (key === "gk" && (std === "3" || std === "4")) {
-      return { ...def, sem1Max: 100, sem2Max: null };
+      return { ...def, sem1Max: liveMax, sem2Max: null };
     }
     return def;
   }
 
   return def;
+}
+
+/**
+ * Build પ્રગતિપત્રક catalog from live exam/class subjects (order + maxMarks).
+ * Seed catalog only supplies stable keys / aliases / satra "—" rules.
+ */
+export function pragatiLiveDefsFromInputs(
+  inputs: PragatiSubjectInput[],
+  schoolCode?: string | null,
+  standard?: string | null,
+): PragatiSubjectDef[] | null {
+  const named = inputs.filter((i) => String(i.name || "").trim());
+  if (!named.length) return null;
+
+  const seed = pragatiSubjectDefsFor(schoolCode, standard);
+  const out: PragatiSubjectDef[] = [];
+  const usedKeys = new Set<string>();
+
+  for (let i = 0; i < named.length; i++) {
+    const inp = named[i]!;
+    const name = String(inp.name || "").trim();
+    const matched = matchPragatiSubject(name, seed);
+    const rawMax =
+      inp.maxMarks != null && Number.isFinite(Number(inp.maxMarks)) && Number(inp.maxMarks) > 0
+        ? Number(inp.maxMarks)
+        : matched?.sem1Max ?? matched?.sem2Max ?? 100;
+    const key = matched?.key || `live-${norm(name) || i}`;
+    if (usedKeys.has(key)) continue;
+    usedKeys.add(key);
+
+    const base: PragatiSubjectDef = {
+      key,
+      name: matched?.name || name,
+      aliases: matched?.aliases?.length
+        ? Array.from(new Set([...matched.aliases, name]))
+        : [name],
+      sem1Max: rawMax,
+      sem2Max: rawMax,
+    };
+
+    const code = String(schoolCode || "").trim();
+    out.push(
+      code === "24261004403"
+        ? withPrimary403ResultMarks(base, standard)
+        : code === "24261004404"
+          ? withUpperPrimaryResultMarks(base, schoolCode)
+          : base,
+    );
+  }
+
+  return out.length ? out : null;
 }
 
 /**
@@ -635,7 +687,17 @@ export function buildPragatiSubjectRows(
   const used = new Set<number>();
   const rows: PragatiSubjectRow[] = [];
   const examTerm: PragatiExamTermScope = options?.examTerm || "all";
-  const catalog = pragatiSubjectDefsFor(options?.schoolCode, options?.standard);
+  const schoolCode = String(options?.schoolCode || "").trim();
+  // Prefer live ClassSubject / ExamSubject rows (order + maxMarks) when present.
+  const liveCatalog = pragatiLiveDefsFromInputs(
+    inputs,
+    options?.schoolCode,
+    options?.standard,
+  );
+  const catalog =
+    liveCatalog?.length
+      ? liveCatalog
+      : pragatiSubjectDefsFor(options?.schoolCode, options?.standard);
 
   const pickInput = (def: PragatiSubjectDef): PragatiSubjectInput | null => {
     for (let i = 0; i < inputs.length; i++) {
@@ -654,9 +716,8 @@ export function buildPragatiSubjectRows(
     rows.push(computeSubjectRow(def, input, examTerm));
   }
 
-  // 24261004403: never drop class subjects — append unmatched marks rows
-  const schoolCode = String(options?.schoolCode || "").trim();
-  if (schoolCode === "24261004403") {
+  // Fallback: any leftover live subjects not matched into catalog
+  if (!liveCatalog?.length || schoolCode === "24261004403") {
     for (let i = 0; i < inputs.length; i++) {
       if (used.has(i)) continue;
       const inp = inputs[i];
@@ -667,15 +728,20 @@ export function buildPragatiSubjectRows(
           ? Number(inp.maxMarks)
           : 100;
       used.add(i);
+      const extraBase: PragatiSubjectDef = {
+        key: `extra-${i}-${norm(name) || i}`,
+        name,
+        aliases: [name],
+        sem1Max: max,
+        sem2Max: max,
+      };
       rows.push(
         computeSubjectRow(
-          {
-            key: `extra-${i}-${norm(name) || i}`,
-            name,
-            aliases: [name],
-            sem1Max: max,
-            sem2Max: max,
-          },
+          schoolCode === "24261004403"
+            ? withPrimary403ResultMarks(extraBase, options?.standard)
+            : schoolCode === "24261004404"
+              ? withUpperPrimaryResultMarks(extraBase, options?.schoolCode)
+              : extraBase,
           inp,
           examTerm,
         ),

@@ -1273,12 +1273,12 @@ export default function ExamsHubPage() {
               </span>
               <h2 className="examhub-hero__title">{t("examsHub.introTitle")}</h2>
               <p className="examhub-hero__desc">
-                ધોરણ 9 (50 ગુણ), ધોરણ 10 (80 ગુણ) કે 80+20 પેપર+આંતરિક સ્કીમ મુજબ દરેક વર્ગની પરીક્ષા અને પાસ નિયમો સેટ કરો.
+                વર્ગ ખોલો → વિષયો + કુલ ગુણ સેટ કરો → પરીક્ષા ટર્મ અને પાસ માર્ક્સ સેટ કરો. આ જ સેટિંગ માર્ક્સ એન્ટ્રી અને પરિણામ પત્રકમાં દેખાશે.
               </p>
               <div className="examhub-hero__steps">
-                <span className="examhub-hero__step-pill">1. {t("examsHub.intro1")}</span>
-                <span className="examhub-hero__step-pill">2. {t("examsHub.intro2")}</span>
-                <span className="examhub-hero__step-pill">3. {t("examsHub.intro3")}</span>
+                <span className="examhub-hero__step-pill">1. વિષયો + ગુણ</span>
+                <span className="examhub-hero__step-pill">2. પરીક્ષા + પાસ</span>
+                <span className="examhub-hero__step-pill">3. માર્ક્સ / પરિણામ</span>
               </div>
               <div className="mt-3 flex items-start gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-[11px] text-sky-100">
                 <Monitor className="h-3.5 w-3.5 text-amber-300 shrink-0 mt-0.5" />
@@ -1554,6 +1554,9 @@ export default function ExamsHubPage() {
                           <span className="examhub-chip examhub-chip--count">
                             <Users className="h-3 w-3" />
                             {t("examsHub.studentsCount", { count: row._count.students })}
+                          </span>
+                          <span className="examhub-chip examhub-chip--count">
+                            વિષય {row.subjectCount ?? 0}
                           </span>
                           {(row.isPublished || clsStats?.isPublished) && (
                             <span className="examhub-chip examhub-chip--pub">
@@ -1907,6 +1910,7 @@ export default function ExamsHubPage() {
         onApplyTemplateToClass={(row) => void applyFullTemplateToClasses([row.id])}
         onRemoveTerm={(row, term) => void removeClassComputerTerm(row, term)}
         removingTermKey={removingTermKey}
+        onSubjectsSaved={() => void load()}
       />
     </PageShell>
   );

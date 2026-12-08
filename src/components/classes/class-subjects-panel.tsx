@@ -23,6 +23,9 @@ type SubjectRow = {
 type Props = {
   classId: string;
   canEdit?: boolean;
+  /** Compact panel for embedding inside /exams class inspector */
+  embedded?: boolean;
+  onSaved?: () => void;
 };
 
 function emptyRow(order: number): SubjectRow {
@@ -37,7 +40,12 @@ function emptyRow(order: number): SubjectRow {
   };
 }
 
-export function ClassSubjectsPanel({ classId, canEdit = true }: Props) {
+export function ClassSubjectsPanel({
+  classId,
+  canEdit = true,
+  embedded = false,
+  onSaved,
+}: Props) {
   const t = useT();
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -138,6 +146,7 @@ export function ClassSubjectsPanel({ classId, canEdit = true }: Props) {
       if (!res.ok) throw new Error(data.error || "Save failed");
       setSaved(true);
       await load();
+      onSaved?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
@@ -159,6 +168,7 @@ export function ClassSubjectsPanel({ classId, canEdit = true }: Props) {
       if (!res.ok) throw new Error(data.error || "Reset failed");
       setSaved(true);
       await load();
+      onSaved?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Reset failed");
     } finally {
@@ -168,52 +178,41 @@ export function ClassSubjectsPanel({ classId, canEdit = true }: Props) {
 
   const activeCount = subjects.filter((s) => s.isActive && s.name.trim()).length;
 
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
-              <BookOpen className="h-5 w-5" />
-            </div>
-            <div>
-              <CardTitle className="text-lg">{t("classes.subjectsTitle")}</CardTitle>
-              <p className="text-sm text-slate-500 mt-0.5">
-                {t("classes.subjectsSubtitle", { count: activeCount, className })}
-              </p>
-            </div>
-          </div>
-          {canEdit && (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={resetDefaults} disabled={saving}>
-                <RefreshCw className="h-4 w-4" />
-                {t("classes.subjectsReset")}
-              </Button>
-              <Button size="sm" onClick={save} disabled={saving || subjects.length === 0}>
-                {saving ? <Spinner size="sm" /> : <Save className="h-4 w-4" />}
-                {t("classes.subjectsSave")}
-              </Button>
+  const headerActions = canEdit ? (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" onClick={resetDefaults} disabled={saving}>
+        <RefreshCw className="h-4 w-4" />
+        {t("classes.subjectsReset")}
+      </Button>
+      <Button size="sm" onClick={save} disabled={saving || subjects.length === 0}>
+        {saving ? <Spinner size="sm" /> : <Save className="h-4 w-4" />}
+        {t("classes.subjectsSave")}
+      </Button>
+    </div>
+  ) : null;
+
+  const body = (
+    <div className={embedded ? "space-y-3" : undefined}>
+      {loading ? (
+        <PageLoader />
+      ) : (
+        <>
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
             </div>
           )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {loading ? (
-          <PageLoader />
-        ) : (
-          <>
-            {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {error}
-              </div>
-            )}
-            {saved && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                {t("classes.subjectsSaved")}
-              </div>
-            )}
+          {saved && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+              {t("classes.subjectsSaved")}
+            </div>
+          )}
 
-            <p className="text-xs text-slate-500">{t("classes.subjectsHint")}</p>
+          <p className="text-xs text-slate-500">
+            {embedded
+              ? "આ વર્ગના વિષયો, કુલ ગુણ અને ક્રમ અહીં સેટ કરો — માર્ક્સ એન્ટ્રી અને પરિણામ પત્રક આ જ સેટિંગથી ચાલશે."
+              : t("classes.subjectsHint")}
+          </p>
 
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full text-sm">
@@ -331,15 +330,56 @@ export function ClassSubjectsPanel({ classId, canEdit = true }: Props) {
               </table>
             </div>
 
-            {canEdit && (
-              <Button variant="outline" onClick={addRow} className="w-full sm:w-auto">
-                <Plus className="h-4 w-4" />
-                {t("classes.subjectAdd")}
-              </Button>
-            )}
-          </>
-        )}
-      </CardContent>
+          {canEdit && (
+            <Button variant="outline" onClick={addRow} className="w-full sm:w-auto">
+              <Plus className="h-4 w-4" />
+              {t("classes.subjectAdd")}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-black text-slate-900">
+              વિષયો · {activeCount}
+              {className ? ` · ${className}` : ""}
+            </p>
+            <p className="text-[11px] font-semibold text-slate-500">
+              વિષય, કોડ, કુલ ગુણ — save પછી exam sync થાય છે
+            </p>
+          </div>
+          {headerActions}
+        </div>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle className="text-lg">{t("classes.subjectsTitle")}</CardTitle>
+              <p className="text-sm text-slate-500 mt-0.5">
+                {t("classes.subjectsSubtitle", { count: activeCount, className })}
+              </p>
+            </div>
+          </div>
+          {headerActions}
+        </div>
+      </CardHeader>
+      <CardContent>{body}</CardContent>
     </Card>
   );
 }

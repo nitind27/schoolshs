@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   Armchair,
+  BookOpen,
   BookOpenCheck,
   Check,
   CheckCircle2,
@@ -28,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InfoModal } from "@/components/ui/info-modal";
 import { Spinner } from "@/components/ui/loader";
+import { ClassSubjectsPanel } from "@/components/classes/class-subjects-panel";
 import { cn } from "@/lib/utils";
 import {
   isComputerItem,
@@ -983,6 +985,7 @@ export function ClassExamInspectorModal({
   onApplyTemplateToClass,
   onRemoveTerm,
   removingTermKey,
+  onSubjectsSaved,
 }: {
   classRow: ClassExamRow | null;
   stats: ClassOverviewStats | null;
@@ -995,8 +998,14 @@ export function ClassExamInspectorModal({
   /** Juni alag Computer pariksha aa class mathi kadho */
   onRemoveTerm?: (row: ClassExamRow, term: TemplateItem) => void;
   removingTermKey?: string | null;
+  onSubjectsSaved?: () => void;
 }) {
   const [confirmTerm, setConfirmTerm] = useState<TemplateItem | null>(null);
+  const [tab, setTab] = useState<"subjects" | "exams">("subjects");
+  useEffect(() => {
+    setTab("subjects");
+    setConfirmTerm(null);
+  }, [classRow?.id]);
   if (!classRow) return null;
   const terms = classRow.termsList || [];
   const generalTerms = terms.filter((x) => !isComputerItem(x));
@@ -1005,13 +1014,14 @@ export function ClassExamInspectorModal({
     : undefined;
   const confirmEntered =
     (confirmStats?.counts.passed ?? 0) + (confirmStats?.counts.failed ?? 0);
+  const subjectCount = classRow.subjectCount ?? 0;
 
   return (
     <>
     <InfoModal
       isOpen={Boolean(classRow)}
       onClose={onClose}
-      title={`${classRow.name} · પરીક્ષા વિગત`}
+      title={`${classRow.name} · વર્ગ સેટઅપ`}
       eyebrow={`ધો. ${classRow.standard}-${classRow.section} · ${classRow.academicYear}`}
       wide
     >
@@ -1024,6 +1034,13 @@ export function ClassExamInspectorModal({
               {classRow._count.students}
             </div>
           </div>
+          <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3">
+            <div className="text-[10px] font-bold text-violet-800">વિષયો</div>
+            <div className="mt-0.5 text-base font-black text-violet-950 flex items-center gap-1.5">
+              <BookOpen className="h-4 w-4 text-violet-600" />
+              {subjectCount}
+            </div>
+          </div>
           <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3">
             <div className="text-[10px] font-bold text-sky-800">સેટ કરેલ પરીક્ષા</div>
             <div className="mt-0.5 text-base font-black text-sky-950">{terms.length} ટર્મ</div>
@@ -1034,22 +1051,46 @@ export function ClassExamInspectorModal({
               {classRow.totalOutOf} ગુણ
             </div>
           </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-            <div className="text-[10px] font-bold text-emerald-800">પરિણામ સ્ટેટસ</div>
-            <div className="mt-0.5 text-sm font-black text-emerald-900">
-              {classRow.isPublished || stats?.isPublished
-                ? "Published"
-                : classRow.examId
-                  ? "Synced"
-                  : "Pending"}
-            </div>
-          </div>
         </div>
 
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+          <button
+            type="button"
+            onClick={() => setTab("subjects")}
+            className={cn(
+              "flex-1 min-w-[140px] rounded-lg px-3 py-2 text-xs font-black transition",
+              tab === "subjects"
+                ? "bg-white text-violet-900 shadow-sm border border-violet-200"
+                : "text-slate-600 hover:text-slate-900",
+            )}
+          >
+            1. વિષયો + કુલ ગુણ
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("exams")}
+            className={cn(
+              "flex-1 min-w-[140px] rounded-lg px-3 py-2 text-xs font-black transition",
+              tab === "exams"
+                ? "bg-white text-sky-900 shadow-sm border border-sky-200"
+                : "text-slate-600 hover:text-slate-900",
+            )}
+          >
+            2. પરીક્ષા + પાસ માર્ક્સ
+          </button>
+        </div>
+
+        {tab === "subjects" ? (
+          <ClassSubjectsPanel
+            classId={classRow.id}
+            embedded
+            onSaved={onSubjectsSaved}
+          />
+        ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-black text-slate-800 uppercase tracking-wide">
-              વર્ગની બધી પરીક્ષાઓ અને પાસ %
+              વર્ગની બધી પરીક્ષાઓ અને પાસ માર્ક્સ
             </h3>
             <div className="flex flex-wrap gap-1.5">
               {templateCount > 0 && (
@@ -1171,6 +1212,7 @@ export function ClassExamInspectorModal({
             </div>
           )}
         </div>
+        )}
 
         {/* Direct Links Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">

@@ -71,7 +71,12 @@ export async function GET(request: NextRequest) {
         section: true,
         stream: true,
         academicYear: true,
-        _count: { select: { students: true } },
+        _count: {
+          select: {
+            students: true,
+            classSubjects: { where: { isActive: true } },
+          },
+        },
       },
       }),
       prisma.schoolSettings.findUnique({
@@ -112,6 +117,8 @@ export async function GET(request: NextRequest) {
         isPublished: exam?.isPublished ?? false,
         midExamCount: generalComps.length,
         totalOutOf: meta ? totalTermMaxFromMeta(meta) : 0,
+        subjectCount: c._count.classSubjects ?? 0,
+        _count: { students: c._count.students },
         termsList: (meta?.terms ?? []).map((t) => ({
           key: t.key,
           labelEn: t.labelEn,

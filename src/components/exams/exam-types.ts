@@ -26,6 +26,8 @@ export type ClassExamRow = {
   isPublished?: boolean;
   midExamCount: number;
   totalOutOf: number;
+  /** Active ClassSubject count — source of marks sheet / result subjects */
+  subjectCount?: number;
   termsList?: TemplateItem[];
   _count: { students: number };
 };
