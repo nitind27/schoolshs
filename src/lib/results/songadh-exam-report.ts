@@ -9,7 +9,7 @@ import {
   matchPragatiSubject,
   pragatiGradeFromPercent,
   pragatiPercent,
-  sumPragatiColumn,
+  pragatiSessionTotals,
   type PragatiSubjectInput,
 } from "@/lib/results/pragati-patrak";
 
@@ -190,8 +190,10 @@ function buildAssessmentRows(
   which: "sem1" | "sem2" | "annual",
   inputs: ExamReportSubjectInput[],
   pragRows: ReturnType<typeof buildPragatiSubjectRows>,
+  schoolCode?: string | null,
+  standard?: string | null,
 ): ExamReportAssessmentRow[] {
-  const col = sumPragatiColumn(pragRows, which);
+  const col = pragatiSessionTotals(pragRows, which, schoolCode, standard);
 
   if (which === "annual") {
     const total =
@@ -280,6 +282,8 @@ function buildSubjectGrid(
   termLabel: string,
   inputs: ExamReportSubjectInput[],
   pragRows: ReturnType<typeof buildPragatiSubjectRows>,
+  schoolCode?: string | null,
+  standard?: string | null,
 ): ExamReportGrid {
   const byCol = new Map<string, ExamReportSubjectInput>();
   for (const inp of inputs) {
@@ -338,7 +342,7 @@ function buildSubjectGrid(
       return def.pick(inp);
     });
 
-    const colTotals = sumPragatiColumn(pragRows, termKey);
+    const colTotals = pragatiSessionTotals(pragRows, termKey, schoolCode, standard);
     const totalCell = def.key === "total" ? colTotals.obtained : def.key === "grade" ? colTotals.grade : null;
     const pctCell = def.key === "total" ? colTotals.percentage : null;
     const gradeCell = def.key === "grade" ? colTotals.grade : null;
@@ -402,15 +406,27 @@ export function buildSongadhExamReport(params: {
   const fatherName = (student.fatherNameGu || student.fatherName || "").trim();
 
   const termBlocks: ExamReportTermBlock[] = [
-    buildTermBlock("પ્રથમ સત્ર", "sem1", buildAssessmentRows("sem1", subjects, pragRows)),
-    buildTermBlock("દ્વિતીય સત્ર", "sem2", buildAssessmentRows("sem2", subjects, pragRows)),
-    buildTermBlock("વર્ષાન્ત", "annual", buildAssessmentRows("annual", subjects, pragRows)),
+    buildTermBlock(
+      "પ્રથમ સત્ર",
+      "sem1",
+      buildAssessmentRows("sem1", subjects, pragRows, params.schoolCode, params.standard),
+    ),
+    buildTermBlock(
+      "દ્વિતીય સત્ર",
+      "sem2",
+      buildAssessmentRows("sem2", subjects, pragRows, params.schoolCode, params.standard),
+    ),
+    buildTermBlock(
+      "વર્ષાન્ત",
+      "annual",
+      buildAssessmentRows("annual", subjects, pragRows, params.schoolCode, params.standard),
+    ),
   ];
 
   const grids: ExamReportGrid[] = [
-    buildSubjectGrid("sem1", "પ્રથમ સત્ર", subjects, pragRows),
-    buildSubjectGrid("sem2", "દ્વિતીય સત્ર", subjects, pragRows),
-    buildSubjectGrid("annual", "વર્ષાન્ત", subjects, pragRows),
+    buildSubjectGrid("sem1", "પ્રથમ સત્ર", subjects, pragRows, params.schoolCode, params.standard),
+    buildSubjectGrid("sem2", "દ્વિતીય સત્ર", subjects, pragRows, params.schoolCode, params.standard),
+    buildSubjectGrid("annual", "વર્ષાન્ત", subjects, pragRows, params.schoolCode, params.standard),
   ];
 
   return {

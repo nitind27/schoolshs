@@ -19,9 +19,8 @@ import { ANNUAL_RESULT_SUBJECTS } from "@/lib/results/config";
 import {
   buildPragatiSubjectRows,
   combineTheoryInternal,
-  pragatiResultLabel,
+  pragatiSessionTotals,
   shouldUsePragatiPatrakResult,
-  sumPragatiColumn,
   type PragatiExamTermScope,
 } from "@/lib/results/pragati-patrak";
 import { CERTIFICATE_PACK_BRANDS } from "@/lib/certificates/school-brand";
@@ -393,6 +392,7 @@ export async function loadReleaseDashboardData(
           combineTheoryInternal(extra.theory2, extra.internal2) ?? extra.second ?? null;
         return {
           name: s.name,
+          code: (s as { code?: string | null }).code ?? null,
           maxMarks: s.maxMarks,
           first,
           second,
@@ -410,8 +410,8 @@ export async function loadReleaseDashboardData(
       });
       const colKey =
         semScope === "sem1" ? "sem1" : semScope === "sem2" ? "sem2" : "annual";
-      const tot = sumPragatiColumn(pRows, colKey);
-      const fallbackSem1 = sumPragatiColumn(pRows, "sem1");
+      const tot = pragatiSessionTotals(pRows, colKey, schoolCode, st.standard);
+      const fallbackSem1 = pragatiSessionTotals(pRows, "sem1", schoolCode, st.standard);
       const activeTot =
         tot.percentage != null ? tot : semScope === "all" ? fallbackSem1 : tot;
 
@@ -419,7 +419,7 @@ export async function loadReleaseDashboardData(
       max = activeTot.max;
       percentage = activeTot.percentage;
       grade = activeTot.grade;
-      const lbl = pragatiResultLabel(percentage);
+      const lbl = activeTot.result;
       status = lbl === "પાસ" ? "pass" : lbl === "નાપાસ" ? "fail" : "pending";
 
       rowSubjects = pRows

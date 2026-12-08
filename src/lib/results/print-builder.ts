@@ -1039,6 +1039,7 @@ export async function buildExamPrintPayload(opts: {
         return {
           subjectId: sub.id,
           name: sub.name,
+          code: sub.code,
           maxMarks: printMax,
           passMarks: printPass ?? null,
           marksObtained: resolved.marksObtained,

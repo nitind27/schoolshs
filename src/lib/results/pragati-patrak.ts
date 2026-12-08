@@ -226,8 +226,46 @@ export function upperPrimaryVartanukLabel(grade?: string | null): string {
 
 export const PRAGATI_PASS_PERCENTAGE = 35;
 
+/**
+ * School 24261004404 · standards 6–8.
+ * પ્રથમ સત્ર 800, દ્વિતીય સત્ર 1000, વર્ષાન્તે 1800.
+ * Pass is 33 out of 100 on each subject that counts in that session.
+ */
+export const UPPER_PRIMARY_404_TOTALS = {
+  sem1: 800,
+  sem2: 1000,
+  annual: 1800,
+} as const;
+
+export const UPPER_PRIMARY_404_PASS_OUT_OF_100 = 33;
+
+const UPPER_PRIMARY_404_COUNT_KEYS = new Set([
+  "guj",
+  "hin",
+  "eng",
+  "ss",
+  "math",
+  "sci",
+  "san",
+  "comp",
+  "art",
+  "pe",
+  "gk",
+]);
+
+export function isUpperPrimary404Standard(
+  schoolCode?: string | null,
+  standard?: string | null,
+): boolean {
+  if (String(schoolCode || "").trim() !== "24261004404") return false;
+  const std = String(standard || "").trim().replace(/^0+/, "");
+  return std === "6" || std === "7" || std === "8";
+}
+
 export type PragatiSubjectInput = {
   name: string;
+  /** Exam/class subject code, used to tell વિજ્ઞાન from a mislabelled duplicate. */
+  code?: string | null;
   maxMarks?: number | null;
   first?: number | null;
   second?: number | null;
@@ -453,7 +491,8 @@ export function withUpperPrimaryResultMarks(
   const code = String(schoolCode || "").trim();
   if (code !== "24261004404") return def;
   if (def.key === "art" || def.key === "pe") {
-    return { ...def, sem1Max: null, sem2Max: 100 };
+    const max = def.sem2Max ?? def.sem1Max ?? 100;
+    return { ...def, sem1Max: null, sem2Max: max };
   }
   if (def.key === "gk") {
     return { ...def, sem1Max: null, sem2Max: null };
@@ -566,10 +605,11 @@ export function pragatiLiveDefsFromInputs(
     const isGrade =
       inp.maxMarks != null && Number(inp.maxMarks) === 0;
     let key = matched?.key || `live-${norm(name) || i}`;
+    const sessionKey = key;
     if (usedKeys.has(key)) key = `live-${i}-${norm(name) || i}`;
     usedKeys.add(key);
 
-    out.push({
+    const built: PragatiSubjectDef = {
       key,
       name, // keep exam/class label exactly
       aliases: matched?.aliases?.length
@@ -577,7 +617,20 @@ export function pragatiLiveDefsFromInputs(
         : [name],
       sem1Max: isGrade ? null : rawMax,
       sem2Max: isGrade ? null : rawMax,
-    });
+    };
+    // Std 6–8: ચિત્રકામ / શારીરિક શિક્ષણ are — in પ્રથમ, સામાન્ય જ્ઞાન is — in both.
+    if (
+      isUpperPrimary404Standard(schoolCode, standard) &&
+      UPPER_PRIMARY_404_COUNT_KEYS.has(sessionKey)
+    ) {
+      const session = withUpperPrimaryResultMarks(
+        { ...built, key: sessionKey },
+        schoolCode,
+      );
+      out.push({ ...session, key });
+    } else {
+      out.push(built);
+    }
   }
 
   return out.length ? out : null;
@@ -687,6 +740,85 @@ export function pragatiSubjectDefsFor(
 
 export type PragatiExamTermScope = "all" | "sem1" | "sem2";
 
+function upperPrimarySlot(
+  inp: PragatiSubjectInput,
+  seed: readonly PragatiSubjectDef[],
+): string {
+  const code = String(inp.code || "").trim().toUpperCase();
+  const name = String(inp.name || "").trim();
+  const n = norm(name);
+  // Code SS labelled only "વિજ્ઞાન" is the Sanskrit column on some 6–8 exams.
+  if ((code === "SS" || code === "SOCI") && n === norm("વિજ્ઞાન")) return "san-misfile";
+  if (code === "SANS" || code === "SAN" || n === norm("સંસ્કૃત")) return "san";
+  if (code === "DWR" || code === "ART" || n.includes(norm("ચિત્ર"))) return "art";
+  if (code === "PE" || code === "PT" || n.includes(norm("શારીરિક"))) return "pe";
+  if (code === "GK" || n === norm("સામાન્ય જ્ઞાન")) return "gk";
+  if (code === "SCI" || n === norm("વિજ્ઞાન")) return "sci";
+  if (code === "SOCI" || code === "SS" || n.includes(norm("સામાજિક"))) return "ss";
+  if (code === "GUJ" || n === norm("ગુજરાતી")) return "guj";
+  if (code === "HIN" || n === norm("હિન્દી")) return "hin";
+  if (code === "ENG" || n === norm("અંગ્રેજી")) return "eng";
+  if (code === "MATH" || n === norm("ગણિત")) return "math";
+  if (code === "COMP" || n.includes(norm("કોમ્પ્યુટર")) || n.includes(norm("કમ્પ્યુટર"))) {
+    return "comp";
+  }
+  return matchPragatiSubjectExact(name, seed)?.key || `extra:${n || code}`;
+}
+
+function inputRichness(inp: PragatiSubjectInput): number {
+  let n = 0;
+  for (const v of [
+    inp.first,
+    inp.second,
+    inp.obtained,
+    inp.theory1,
+    inp.theory2,
+    inp.internal1,
+    inp.internal2,
+  ]) {
+    if (v != null && Number.isFinite(Number(v))) n += 1;
+  }
+  if (inp.absent1 || inp.absent2) n += 1;
+  return n;
+}
+
+/**
+ * Std 6–8: one row per subject. Drop repeated સામાન્ય જ્ઞાન.
+ * A second "વિજ્ઞાન" stored under code SS is સંસ્કૃત when Sanskrit is missing.
+ */
+function prepareUpperPrimary404Inputs(
+  inputs: PragatiSubjectInput[],
+  schoolCode?: string | null,
+  standard?: string | null,
+): PragatiSubjectInput[] {
+  if (!isUpperPrimary404Standard(schoolCode, standard)) return inputs;
+  const seed = pragatiSubjectDefsFor(schoolCode, standard);
+  const slotted = inputs.map((inp) => ({ inp, slot: upperPrimarySlot(inp, seed) }));
+  const hasSan = slotted.some((s) => s.slot === "san");
+  const named: PragatiSubjectInput[] = [];
+  for (const row of slotted) {
+    if (row.slot === "san-misfile") {
+      if (hasSan) continue;
+      named.push({ ...row.inp, name: "સંસ્કૃત", code: "SAN" });
+      continue;
+    }
+    named.push(row.inp);
+  }
+  const best = new Map<string, PragatiSubjectInput>();
+  const order: string[] = [];
+  for (const inp of named) {
+    const slot = upperPrimarySlot(inp, seed);
+    const prev = best.get(slot);
+    if (!prev) {
+      best.set(slot, inp);
+      order.push(slot);
+      continue;
+    }
+    if (inputRichness(inp) > inputRichness(prev)) best.set(slot, inp);
+  }
+  return order.map((slot) => best.get(slot)!);
+}
+
 export function buildPragatiSubjectRows(
   inputs: PragatiSubjectInput[],
   options?: {
@@ -695,20 +827,25 @@ export function buildPragatiSubjectRows(
     examTerm?: PragatiExamTermScope;
   },
 ): PragatiSubjectRow[] {
+  const source = prepareUpperPrimary404Inputs(
+    inputs,
+    options?.schoolCode,
+    options?.standard,
+  );
   const used = new Set<number>();
   const rows: PragatiSubjectRow[] = [];
   const examTerm: PragatiExamTermScope = options?.examTerm || "all";
   const schoolCode = String(options?.schoolCode || "").trim();
   // Prefer live ClassSubject / ExamSubject rows (order + maxMarks) when present.
   const liveCatalog = pragatiLiveDefsFromInputs(
-    inputs,
+    source,
     options?.schoolCode,
     options?.standard,
   );
 
   // Live path: 1:1 zip with named inputs — never fuzzy-rematch (that dropped marks).
   if (liveCatalog?.length) {
-    const named = inputs.filter((i) => String(i.name || "").trim());
+    const named = source.filter((i) => String(i.name || "").trim());
     for (let i = 0; i < liveCatalog.length; i++) {
       rows.push(computeSubjectRow(liveCatalog[i]!, named[i] || null, examTerm));
     }
@@ -1029,9 +1166,101 @@ export function sumPragatiSplitColumn(
   };
 }
 
-export function pragatiResultLabel(percentage: number | null): string {
+export function pragatiResultLabel(
+  percentage: number | null,
+  passPercentage = PRAGATI_PASS_PERCENTAGE,
+): string {
   if (percentage == null) return "";
-  return percentage >= PRAGATI_PASS_PERCENTAGE ? "પાસ" : "નાપાસ";
+  return percentage + 1e-9 >= passPercentage ? "પાસ" : "નાપાસ";
+}
+
+function upperPrimaryPassMarks(max: number): number {
+  if (!(max > 0)) return 0;
+  return Math.round((UPPER_PRIMARY_404_PASS_OUT_OF_100 / 100) * max);
+}
+
+function sessionCell(
+  row: PragatiSubjectRow,
+  which: "sem1" | "sem2" | "annual",
+): { max: number | null; got: number | null; absent: boolean } {
+  if (which === "sem1") {
+    return { max: row.sem1Max, got: row.sem1Obtained, absent: row.sem1Absent };
+  }
+  if (which === "sem2") {
+    return { max: row.sem2Max, got: row.sem2Obtained, absent: row.sem2Absent };
+  }
+  return {
+    max: row.annualMax,
+    got: row.annualObtained,
+    absent: row.sem1Absent || row.sem2Absent,
+  };
+}
+
+/** કુલ ગુણ for 24261004404 standards 6–8: 800 / 1000 / 1800. */
+export function sumUpperPrimary404Column(
+  rows: PragatiSubjectRow[],
+  which: "sem1" | "sem2" | "annual",
+): PragatiColumnTotals {
+  const counted = rows.filter((row) => UPPER_PRIMARY_404_COUNT_KEYS.has(row.key));
+  const base = sumPragatiColumn(counted, which);
+  const max = UPPER_PRIMARY_404_TOTALS[which];
+  if (base.percentage == null) {
+    return { ...base, max, percentage: null, grade: "" };
+  }
+  const percentage = pragatiPercent(base.obtained, max);
+  return {
+    ...base,
+    max,
+    percentage,
+    grade: pragatiGradeFromPercent(percentage),
+  };
+}
+
+/**
+ * પાસ only when the session percentage is at least 33
+ * and every counted subject with marks is at least 33/100.
+ */
+export function upperPrimary404ResultLabel(
+  rows: PragatiSubjectRow[],
+  which: "sem1" | "sem2" | "annual",
+  totals: PragatiColumnTotals,
+): string {
+  if (totals.percentage == null) return "";
+  const counted = rows.filter((row) => UPPER_PRIMARY_404_COUNT_KEYS.has(row.key));
+  const cellPasses = (cell: { max: number | null; got: number | null; absent: boolean }) => {
+    if (cell.max == null) return true;
+    if (cell.absent) return false;
+    if (cell.got == null) return true;
+    return cell.got + 1e-9 >= upperPrimaryPassMarks(cell.max);
+  };
+  const subjectsPass = counted.every((row) => {
+    // Annual pass needs 33/100 in each session that subject is held in.
+    if (which === "annual") {
+      return cellPasses(sessionCell(row, "sem1")) && cellPasses(sessionCell(row, "sem2"));
+    }
+    return cellPasses(sessionCell(row, which));
+  });
+  if (!subjectsPass || totals.percentage + 1e-9 < UPPER_PRIMARY_404_PASS_OUT_OF_100) {
+    return "નાપાસ";
+  }
+  return "પાસ";
+}
+
+export function pragatiSessionTotals(
+  rows: PragatiSubjectRow[],
+  which: "sem1" | "sem2" | "annual",
+  schoolCode?: string | null,
+  standard?: string | null,
+): PragatiColumnTotals & { result: string } {
+  if (isUpperPrimary404Standard(schoolCode, standard)) {
+    const totals = sumUpperPrimary404Column(rows, which);
+    return {
+      ...totals,
+      result: upperPrimary404ResultLabel(rows, which, totals),
+    };
+  }
+  const totals = sumPragatiColumn(rows, which);
+  return { ...totals, result: pragatiResultLabel(totals.percentage) };
 }
 
 export const PRAGATI_SCHOOL_BRAND = {

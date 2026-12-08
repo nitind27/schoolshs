@@ -10,12 +10,15 @@ import {
   buildPragatiSubjectRows,
   combineTheoryInternal,
   isPragatiBalvatikaStandard,
+  isUpperPrimary404Standard,
   padPragatiSubjectRows,
   pragatiResultLabel,
+  pragatiSessionTotals,
   sumPragatiColumn,
   sumPragatiSplitColumn,
   upperPrimaryAbhyasLabel,
   upperPrimaryVartanukLabel,
+  type PragatiColumnTotals,
   type PragatiExamTermScope,
   type PragatiSubjectInput,
   type PragatiSubjectRow,
@@ -313,13 +316,19 @@ function SplitMarkCells({
 function MarksTable({
   rows,
   splitScheme,
+  totals,
 }: {
   rows: PragatiSubjectRow[];
   splitScheme?: boolean;
+  totals?: {
+    t1: PragatiColumnTotals;
+    t2: PragatiColumnTotals;
+    ty: PragatiColumnTotals;
+  };
 }) {
-  const t1 = splitScheme ? sumPragatiSplitColumn(rows, "sem1") : sumPragatiColumn(rows, "sem1");
-  const t2 = splitScheme ? sumPragatiSplitColumn(rows, "sem2") : sumPragatiColumn(rows, "sem2");
-  const ty = splitScheme ? sumPragatiSplitColumn(rows, "annual") : sumPragatiColumn(rows, "annual");
+  const t1 = totals?.t1 ?? (splitScheme ? sumPragatiSplitColumn(rows, "sem1") : sumPragatiColumn(rows, "sem1"));
+  const t2 = totals?.t2 ?? (splitScheme ? sumPragatiSplitColumn(rows, "sem2") : sumPragatiColumn(rows, "sem2"));
+  const ty = totals?.ty ?? (splitScheme ? sumPragatiSplitColumn(rows, "annual") : sumPragatiColumn(rows, "annual"));
   const span = splitScheme ? 4 : 3;
 
   return (
@@ -576,6 +585,7 @@ export function SongadhPragatiPatrakCard({
       (extra.second != null ? Number(extra.second) : null);
     return {
       name: s.name,
+      code: (s as { code?: string | null }).code ?? null,
       maxMarks: s.maxMarks,
       first,
       second,
@@ -600,18 +610,20 @@ export function SongadhPragatiPatrakCard({
     schoolCode === "24261004403" || schoolCode === "24261004404"
       ? padPragatiSubjectRows(builtRows, PRAGATI_SUBJECT_ROW_TARGET)
       : builtRows;
-  const t1 = sumPragatiColumn(rows, "sem1");
-  const t2 = sumPragatiColumn(rows, "sem2");
-  const ty = sumPragatiColumn(rows, "annual");
+  const upper404 = isUpperPrimary404Standard(schoolCode, st.standard);
+  const t1 = pragatiSessionTotals(rows, "sem1", schoolCode, st.standard);
+  const t2 = pragatiSessionTotals(rows, "sem2", schoolCode, st.standard);
+  const ty = pragatiSessionTotals(rows, "annual", schoolCode, st.standard);
 
-  const sem1Res = activeExamTerm === "sem2" ? "" : pragatiResultLabel(t1.percentage);
+  const sem1Res = activeExamTerm === "sem2" ? "" : t1.result || pragatiResultLabel(t1.percentage);
   const sem1Grade = activeExamTerm === "sem2" ? "" : t1.grade;
-  const sem2Res = activeExamTerm === "sem1" ? "" : pragatiResultLabel(t2.percentage);
+  const sem2Res = activeExamTerm === "sem1" ? "" : t2.result || pragatiResultLabel(t2.percentage);
   const sem2Grade = activeExamTerm === "sem1" ? "" : t2.grade;
   const annualRes =
     activeExamTerm !== "all"
       ? ""
-      : pragatiResultLabel(ty.percentage) ||
+      : ty.result ||
+        pragatiResultLabel(ty.percentage) ||
         (ty.percentage != null ? (rc?.result || "").replace(/\(.*?\)/g, "").trim() : "");
   const annualGrade =
     activeExamTerm !== "all" || ty.percentage == null ? "" : ty.grade || t2.grade;
@@ -693,7 +705,11 @@ export function SongadhPragatiPatrakCard({
 
       <div className="pp-body">
         <div className="pp-marks-wrap">
-          <MarksTable rows={rows} splitScheme={false} />
+          <MarksTable
+            rows={rows}
+            splitScheme={false}
+            totals={upper404 ? { t1, t2, ty } : undefined}
+          />
         </div>
         {(() => {
           const tAtt = rc?.termAttendance;

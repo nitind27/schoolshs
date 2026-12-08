@@ -37,9 +37,8 @@ import {
   buildPragatiSubjectRows,
   combineTheoryInternal,
   isPragatiResultStandard,
-  pragatiResultLabel,
+  pragatiSessionTotals,
   shouldUsePragatiPatrakResult,
-  sumPragatiColumn,
   type PragatiExamTermScope,
 } from "@/lib/results/pragati-patrak";
 import { CERTIFICATE_PACK_BRANDS } from "@/lib/certificates/school-brand";
@@ -448,6 +447,7 @@ function PrintInner() {
           combineTheoryInternal(ex.theory2, ex.internal2) ?? ex.second ?? null;
         return {
           name: s.name,
+          code: (s as { code?: string | null }).code ?? null,
           maxMarks: s.maxMarks,
           first,
           second,
@@ -468,11 +468,21 @@ function PrintInner() {
           : pragatiSemForFilter === "sem2"
             ? "sem2"
             : "annual";
-      const tot = sumPragatiColumn(rows, colKey);
-      const fallbackSem1 = sumPragatiColumn(rows, "sem1");
+      const tot = pragatiSessionTotals(
+        rows,
+        colKey,
+        effectiveSchoolCode,
+        c.student.standard,
+      );
+      const fallbackSem1 = pragatiSessionTotals(
+        rows,
+        "sem1",
+        effectiveSchoolCode,
+        c.student.standard,
+      );
       const activeTot =
         tot.percentage != null ? tot : pragatiSemForFilter === "all" ? fallbackSem1 : tot;
-      const lbl = pragatiResultLabel(activeTot.percentage);
+      const lbl = activeTot.result;
       map.set(id, {
         ...base,
         status: !c.hasMarks || activeTot.percentage == null
