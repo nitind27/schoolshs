@@ -539,7 +539,8 @@ function matchPragatiSubjectExact(
 
 /**
  * Build પ્રગતિપત્રક catalog from live exam/class subjects ONLY.
- * One input → one row (order + maxMarks preserved). Seed only for satra rules.
+ * One input → one row (order + maxMarks preserved).
+ * Live/dynamic mode does NOT apply notebook "—" overlays — DB marks must show.
  */
 export function pragatiLiveDefsFromInputs(
   inputs: PragatiSubjectInput[],
@@ -560,29 +561,23 @@ export function pragatiLiveDefsFromInputs(
     const rawMax =
       inp.maxMarks != null && Number.isFinite(Number(inp.maxMarks)) && Number(inp.maxMarks) > 0
         ? Number(inp.maxMarks)
-        : 100;
+        : matched?.sem1Max ?? matched?.sem2Max ?? 100;
+    // Grade-only rows (max 0) still appear with null max so they don't inflate totals.
+    const isGrade =
+      inp.maxMarks != null && Number(inp.maxMarks) === 0;
     let key = matched?.key || `live-${norm(name) || i}`;
     if (usedKeys.has(key)) key = `live-${i}-${norm(name) || i}`;
     usedKeys.add(key);
 
-    const base: PragatiSubjectDef = {
+    out.push({
       key,
       name, // keep exam/class label exactly
       aliases: matched?.aliases?.length
         ? Array.from(new Set([...matched.aliases, name]))
         : [name],
-      sem1Max: rawMax,
-      sem2Max: rawMax,
-    };
-
-    const code = String(schoolCode || "").trim();
-    out.push(
-      code === "24261004403"
-        ? withPrimary403ResultMarks(base, standard)
-        : code === "24261004404"
-          ? withUpperPrimaryResultMarks(base, schoolCode)
-          : base,
-    );
+      sem1Max: isGrade ? null : rawMax,
+      sem2Max: isGrade ? null : rawMax,
+    });
   }
 
   return out.length ? out : null;
@@ -710,31 +705,32 @@ export function buildPragatiSubjectRows(
     options?.schoolCode,
     options?.standard,
   );
-  const catalog =
-    liveCatalog?.length
-      ? liveCatalog
-      : pragatiSubjectDefsFor(options?.schoolCode, options?.standard);
 
-  const pickInput = (def: PragatiSubjectDef): PragatiSubjectInput | null => {
-    for (let i = 0; i < inputs.length; i++) {
-      if (used.has(i)) continue;
-      const matched = matchPragatiSubject(inputs[i].name, catalog);
-      if (matched?.key === def.key) {
-        used.add(i);
-        return inputs[i];
-      }
+  // Live path: 1:1 zip with named inputs — never fuzzy-rematch (that dropped marks).
+  if (liveCatalog?.length) {
+    const named = inputs.filter((i) => String(i.name || "").trim());
+    for (let i = 0; i < liveCatalog.length; i++) {
+      rows.push(computeSubjectRow(liveCatalog[i]!, named[i] || null, examTerm));
     }
-    return null;
-  };
+  } else {
+    const catalog = pragatiSubjectDefsFor(options?.schoolCode, options?.standard);
+    const pickInput = (def: PragatiSubjectDef): PragatiSubjectInput | null => {
+      for (let i = 0; i < inputs.length; i++) {
+        if (used.has(i)) continue;
+        const matched = matchPragatiSubject(inputs[i].name, catalog);
+        if (matched?.key === def.key) {
+          used.add(i);
+          return inputs[i];
+        }
+      }
+      return null;
+    };
 
-  for (const def of catalog) {
-    const input = pickInput(def);
-    rows.push(computeSubjectRow(def, input, examTerm));
-  }
+    for (const def of catalog) {
+      const input = pickInput(def);
+      rows.push(computeSubjectRow(def, input, examTerm));
+    }
 
-  // Live catalog already has every named input — only append leftovers when
-  // falling back to seed catalog (never invent seed-only rows on top of exam).
-  if (!liveCatalog?.length) {
     for (let i = 0; i < inputs.length; i++) {
       if (used.has(i)) continue;
       const inp = inputs[i];
@@ -826,6 +822,13 @@ function computeSubjectRow(
 
   let absent1 = Boolean(input?.absent1) && sem1Max != null;
   let absent2 = Boolean(input?.absent2) && sem2Max != null;
+
+  // Single-exam schools often store only scores.exam_1 / marksObtained with
+  // first/second null — still show those marks in the active satra column.
+  if (sem1 == null && sem2 == null && fallback != null && fallback > 0) {
+    if (examTerm === "sem2") sem2 = fallback;
+    else sem1 = fallback;
+  }
 
   if (examTerm === "sem1") {
     sem2 = null;

@@ -840,6 +840,21 @@ export async function buildExamPrintPayload(opts: {
               );
             if (!onClass) return false;
           }
+          // Skip empty grade shells (max 0) unless class explicitly keeps them
+          if (Number(sub.maxMarks) === 0) {
+            const classType = classSubjects.find(
+              (cs) =>
+                (sub.code &&
+                  cs.code.trim().toUpperCase() ===
+                    String(sub.code).trim().toUpperCase()) ||
+                cs.name.trim() === String(sub.name || "").trim(),
+            )?.type;
+            if (classType === "grade") {
+              // keep grade subjects that are on the class sheet
+            } else if (!classType) {
+              return false;
+            }
+          }
           if (isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
             return false;
           }
@@ -913,21 +928,44 @@ export async function buildExamPrintPayload(opts: {
         const firstPaper =
           split.theory1 ??
           term.first ??
-          pickScore("first", "sem1", "term1", "પ્રથમ", "mid1", "exam");
+          pickScore(
+            "first",
+            "sem1",
+            "term1",
+            "પ્રથમ",
+            "mid1",
+            "exam",
+            "exam_1",
+            "exam1",
+          );
         const firstInternal = split.internal1;
-        const first =
+        let first =
           combineStoredTermMarks(firstPaper, firstInternal) ??
           split.first ??
           (firstPaper != null ? Number(firstPaper) : null);
         const secondPaper =
           split.theory2 ??
           term.second ??
-          pickScore("second", "sem2", "term2", "દ્વિતીય", "mid2");
+          pickScore("second", "sem2", "term2", "દ્વિતીય", "mid2", "exam_2", "exam2");
         const secondInternal = split.internal2;
-        const second =
+        let second =
           combineStoredTermMarks(secondPaper, secondInternal) ??
           split.second ??
           (secondPaper != null ? Number(secondPaper) : null);
+        // Last resort: any numeric score in remarks (exam_1 / custom keys)
+        if (first == null && second == null) {
+          const scoreVals = Object.entries(scoreMap)
+            .filter(([, v]) => typeof v === "number" && !Number.isNaN(v))
+            .map(([k, v]) => ({ k: k.toLowerCase(), v: Number(v) }));
+          const firstHit =
+            scoreVals.find((x) => /exam_?1|mid1|first|sem1|પ્રથમ/.test(x.k)) ||
+            scoreVals[0];
+          const secondHit = scoreVals.find((x) =>
+            /exam_?2|mid2|second|sem2|દ્વિતીય/.test(x.k),
+          );
+          if (firstHit) first = firstHit.v;
+          if (secondHit) second = secondHit.v;
+        }
         const formative = pickScore(
           "formative",
           "omr",

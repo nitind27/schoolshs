@@ -560,10 +560,17 @@ export function SongadhPragatiPatrakCard({
       absent1?: boolean;
       absent2?: boolean;
     };
-    // Display-only: always show paper + internal sum (DB unchanged)
+    // Display-only: paper + internal, then first/second, then stored obtained
+    const obtainedFallback =
+      s.finalMarks != null && Number(s.finalMarks) > 0
+        ? Number(s.finalMarks)
+        : s.marksObtained != null && Number(s.marksObtained) > 0
+          ? Number(s.marksObtained)
+          : null;
     const first =
       combineTheoryInternal(extra.theory1, extra.internal1) ??
-      (extra.first != null ? Number(extra.first) : null);
+      (extra.first != null ? Number(extra.first) : null) ??
+      obtainedFallback;
     const second =
       combineTheoryInternal(extra.theory2, extra.internal2) ??
       (extra.second != null ? Number(extra.second) : null);
@@ -578,7 +585,7 @@ export function SongadhPragatiPatrakCard({
       internal2: null,
       absent1: Boolean(extra.absent1),
       absent2: Boolean(extra.absent2),
-      obtained: s.finalMarks ?? s.marksObtained,
+      obtained: obtainedFallback,
       letterGrade: extra.letterGrade ?? null,
     };
   });
