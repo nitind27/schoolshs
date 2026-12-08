@@ -203,7 +203,7 @@ export async function GET(request: NextRequest) {
     const reportCardsWithVerify = await Promise.all(
       (student.reportCards || []).map(async (rc) => {
         const schoolCode = student.school?.code || student.school?.udiseCode;
-        const examRows = resultsByExam.get(rc.examId) || [];
+        const examRows = rc.examId ? resultsByExam.get(rc.examId) || [] : [];
         const fresh = summarizeUpperPrimary404Term({
           schoolCode,
           standard: rc.standard || student.standard,
