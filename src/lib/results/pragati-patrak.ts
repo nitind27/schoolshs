@@ -462,6 +462,65 @@ export function withUpperPrimaryResultMarks(
 }
 
 /**
+ * School 24261004403 — official સત્ર કુલ (notebook):
+ * |            | બાલવાટિકા | 1 | 2 | 3 | 4 | 5 |
+ * | પ્રથમ સત્ર   | 200      | 250 | 250 | 700 | 700 | 700 |
+ * | દ્વિતીય સત્ર | 250      | 300 | 300 | 800 | 800 | 900 |
+ * | વાર્ષિક     | 450      | 550 | 550 | 1500 | 1500 | 1600 |
+ *
+ * Same subjects, but some rows are "—" in a satra (semMax null).
+ */
+export const PRIMARY_403_TERM_TOTALS: Record<
+  string,
+  { sem1: number; sem2: number; annual: number }
+> = {
+  Balvatika: { sem1: 200, sem2: 250, annual: 450 },
+  "1": { sem1: 250, sem2: 300, annual: 550 },
+  "2": { sem1: 250, sem2: 300, annual: 550 },
+  "3": { sem1: 700, sem2: 800, annual: 1500 },
+  "4": { sem1: 700, sem2: 800, annual: 1500 },
+  "5": { sem1: 700, sem2: 900, annual: 1600 },
+};
+
+export function withPrimary403ResultMarks(
+  def: PragatiSubjectDef,
+  standard?: string | null,
+): PragatiSubjectDef {
+  const raw = String(standard || "").trim();
+  const std = isPragatiBalvatikaStandard(raw)
+    ? "Balvatika"
+    : raw.replace(/^0+/, "") || raw;
+  const key = String(def.key || "").toLowerCase();
+
+  // બાલવાટિકા: 5×50 — પ્રથમ me ન્યાયશાસ્ત્ર — → 200 / 250 / 450
+  if (std === "Balvatika") {
+    if (key === "nyaya") return { ...def, sem1Max: null, sem2Max: 50 };
+    return def;
+  }
+
+  // ધો. 1–2: 6×50 — પ્રથમ me વિજ્ઞાન — → 250 / 300 / 550
+  if (std === "1" || std === "2") {
+    if (key === "sci") return { ...def, sem1Max: null, sem2Max: 50 };
+    return def;
+  }
+
+  // ધો. 3–5: 9×100
+  // પ્રથમ: કમ્પ્યુટર + P.T. — → 700 (સામાન્ય જ્ઞાન counts)
+  // દ્વિતીય: ધો.3–4 me સામાન્ય જ્ઞાન — → 800; ધો.5 me badha → 900
+  if (std === "3" || std === "4" || std === "5") {
+    if (key === "comp" || key === "pt") {
+      return { ...def, sem1Max: null, sem2Max: 100 };
+    }
+    if (key === "gk" && (std === "3" || std === "4")) {
+      return { ...def, sem1Max: 100, sem2Max: null };
+    }
+    return def;
+  }
+
+  return def;
+}
+
+/**
  * Aliases so exam subject names (from marks sheet) match પ્રગતિપત્રક rows.
  * Keep code-based keys stable for matching.
  */
@@ -522,13 +581,18 @@ function primary403DefsFromMarksSheet(standard?: string | null): PragatiSubjectD
   }
   if (!rows) return null;
 
-  return rows.map((r) => ({
-    key: r.code.toLowerCase(),
-    name: r.name,
-    aliases: PRIMARY_403_ALIASES[r.code] || [r.name, r.code.toLowerCase()],
-    sem1Max: r.max,
-    sem2Max: r.max,
-  }));
+  return rows.map((r) =>
+    withPrimary403ResultMarks(
+      {
+        key: r.code.toLowerCase(),
+        name: r.name,
+        aliases: PRIMARY_403_ALIASES[r.code] || [r.name, r.code.toLowerCase()],
+        sem1Max: r.max,
+        sem2Max: r.max,
+      },
+      n,
+    ),
+  );
 }
 
 /**
@@ -544,7 +608,11 @@ export function pragatiSubjectDefsFor(
   if (code === "24261004403") {
     const primary = primary403DefsFromMarksSheet(standard);
     if (primary?.length) return primary;
-    if (isPragatiBalvatikaStandard(standard)) return PRAGATI_BALVATIKA_SUBJECTS;
+    if (isPragatiBalvatikaStandard(standard)) {
+      return PRAGATI_BALVATIKA_SUBJECTS.map((d) =>
+        withPrimary403ResultMarks(d, "Balvatika"),
+      );
+    }
   }
   if (isPragatiBalvatikaStandard(standard)) {
     return PRAGATI_BALVATIKA_SUBJECTS;

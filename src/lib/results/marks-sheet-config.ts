@@ -140,10 +140,15 @@ export const SONGADH_UPPER_PRIMARY_SUBJECTS: MarksSheetSubjectDef[] = [
 ];
 
 // ─── School 24261004403 — બાલવાટિકા Primary (Balvatika + Std 1–5) ────────────
-// Notebook:
-//   બાલવાટિકા     →  10+40=50   (5 subjects)
-//   ધોરણ 1-2      →  10+40=50   (6 subjects)
-//   ધોરણ 3 થી 5   →  80+20=100  (9 subjects)
+// Per-subject max (marks sheet):
+//   બાલવાટિકા     →  50   (5 subjects)
+//   ધોરણ 1-2      →  50   (6 subjects)
+//   ધોરણ 3 થી 5   →  100  (9 subjects)
+// Official સત્ર કુલ (પ્રગતિપત્રક — some subjects "—" in a satra):
+//   પ્રથમ સત્ર   → 200 / 250 / 250 / 700 / 700 / 700
+//   દ્વિતીય સત્ર → 250 / 300 / 300 / 800 / 800 / 900
+//   વાર્ષિક     → 450 / 550 / 550 / 1500 / 1500 / 1600
+//   (columns: બાલવાટિકા, ધો.1, ધો.2, ધો.3, ધો.4, ધો.5)
 
 export const SONGADH_PRIMARY_CODE = "24261004403";
 export const SONGADH_PRIMARY_STANDARDS = ["Balvatika", "1", "2", "3", "4", "5"] as const;

@@ -389,7 +389,10 @@ export function buildSongadhExamReport(params: {
   subjects: ExamReportSubjectInput[];
 }): ExamReportData {
   const { student, reportCard, subjects } = params;
-  const pragRows = buildPragatiSubjectRows(subjects, { schoolCode: params.schoolCode });
+  const pragRows = buildPragatiSubjectRows(subjects, {
+    schoolCode: params.schoolCode,
+    standard: params.standard,
+  });
 
   const surname = (student.surnameGu || student.surname || "").trim();
   const studentName = [student.firstNameGu || student.firstName, student.middleNameGu || student.middleName]
