@@ -4,6 +4,10 @@ import { buildExamPrintPayload } from "@/lib/results/print-builder";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import {
+  summarizeUpperPrimary404Term,
+  upperPrimary404SessionForTerm,
+} from "@/lib/results/pragati-patrak";
+import {
   buildStudentTermRows,
   componentTerms,
   finalTerm,
@@ -77,6 +81,7 @@ export interface VerifiedResultData {
     grade: string | null;
     rank: number | null;
     resultText: string | null;
+    result?: "pass" | "fail" | "pending";
     passNumber: string | null;
     attendancePresent: number | null;
     attendanceTotal: number | null;
@@ -281,10 +286,40 @@ export async function loadVerifiedResultByToken(
         select: { seatNumber: true },
       });
 
+      const schoolCode = school.code || school.udiseCode;
+      const standard = String(
+        targetClass?.standard || exam.standard || student.standard || "",
+      );
+      const session = upperPrimary404SessionForTerm(term);
+      const summarizeStudent = (row: (typeof termRows)[number]) => {
+        const upper = summarizeUpperPrimary404Term({
+          schoolCode,
+          standard,
+          session,
+          subjects: row.subjectMarks.map((sm) => ({
+            code: sm.subjectCode,
+            name: sm.subjectName,
+            maxMarks: sm.subjectType === "grade" ? 0 : sm.paperMax,
+            marks: sm.termValue,
+            isAbsent: sm.isAbsent,
+          })),
+        });
+        if (upper) {
+          return {
+            obtained: upper.obtained,
+            max: upper.max,
+            percent: upper.percent,
+            grade: upper.grade,
+            result: upper.result,
+          };
+        }
+        return summarizeTermMarks(row.subjectMarks, examRules, term.passMarks);
+      };
+
       const rankedList = termRows
         .map((row) => ({
           id: row.studentId,
-          sum: summarizeTermMarks(row.subjectMarks, examRules, term.passMarks),
+          sum: summarizeStudent(row),
         }))
         // Rank sirf har-subject-pass students ko — fail counting me bhi nahi
         .filter((x) => x.sum.result === "pass")
@@ -303,7 +338,7 @@ export async function loadVerifiedResultByToken(
 
       const studentRow = termRows.find((r) => r.studentId === student.id);
       if (studentRow) {
-        const summary = summarizeTermMarks(studentRow.subjectMarks, examRules, term.passMarks);
+        const summary = summarizeStudent(studentRow);
         const subjects: VerifiedSubjectRow[] = studentRow.subjectMarks
           .filter((sm) => sm.subjectType === "numeric")
           .map((sm) => {
@@ -369,6 +404,7 @@ export async function loadVerifiedResultByToken(
             percentage: summary.percent,
             grade: summary.grade || null,
             rank: summary.result === "pass" ? (rankMap.get(student.id) ?? null) : null,
+            result: summary.result,
             resultText: resultLabel,
             passNumber: null,
             attendancePresent: scopedAttendance.present ?? null,
@@ -395,6 +431,30 @@ export async function loadVerifiedResultByToken(
   const totalMax = card.subjects.reduce((sum, s) => sum + Number(s.maxMarks || 0), 0);
   const rc = card.reportCard;
   const totals = card.totals;
+  const secondSession = termKey === "sem2" || termKey === "final" || termKey === "mid2";
+  const upper = summarizeUpperPrimary404Term({
+    schoolCode: school.code || school.udiseCode,
+    standard: String(card.student.standard || payload.exam.standard || ""),
+    session: secondSession ? "sem2" : "sem1",
+    subjects: card.subjects.map((s) => ({
+      code: s.code,
+      name: s.name,
+      maxMarks: s.maxMarks,
+      marks: secondSession ? (s.second ?? null) : (s.first ?? null),
+      isAbsent: secondSession ? Boolean(s.absent2) : Boolean(s.absent1),
+    })),
+  });
+  const storedResult = String(rc?.result || "");
+  const appResult =
+    upper && upper.result !== "pending"
+      ? upper.result
+      : card.resultStatus === "pass" || card.resultStatus === "fail"
+        ? card.resultStatus
+        : storedResult.includes("નાપાસ") || /\bfail\b/i.test(storedResult)
+          ? "fail"
+          : storedResult.includes("પાસ") || /\bpass\b/i.test(storedResult)
+            ? "pass"
+            : "pending";
 
   return {
     verificationCode,
@@ -420,19 +480,34 @@ export async function loadVerifiedResultByToken(
       seatNumber: card.student.examSeatNumber || rc?.passNumber || "",
     },
     summary: {
-      obtained: totals?.totalFinal ?? rc?.totalMarks ?? null,
-      max: totalMax > 0 ? totalMax : null,
+      obtained:
+        upper && upper.result !== "pending"
+          ? upper.obtained
+          : totals?.totalFinal ?? rc?.totalMarks ?? null,
+      max:
+        upper && upper.result !== "pending"
+          ? upper.max
+          : totalMax > 0
+            ? totalMax
+            : null,
       percentage:
-        totals?.percentage ?? (rc?.percentage != null ? Number(rc.percentage) : null),
-      grade: (totals && "grade" in totals ? (totals.grade as string | undefined) : null) || rc?.grade || null,
+        upper && upper.result !== "pending"
+          ? upper.percent
+          : totals?.percentage ?? (rc?.percentage != null ? Number(rc.percentage) : null),
+      grade:
+        (upper && upper.result !== "pending" ? upper.grade : null) ||
+        (totals && "grade" in totals ? (totals.grade as string | undefined) : null) ||
+        rc?.grade ||
+        null,
       rank:
-        !String(rc?.result || "").includes("નાપાસ") &&
-        !/fail/i.test(String(rc?.result || "")) &&
-        rc?.rank != null &&
-        Number(rc.rank) > 0
-          ? rc.rank
-          : null,
-      resultText: rc?.result || null,
+        appResult === "pass" && rc?.rank != null && Number(rc.rank) > 0 ? rc.rank : null,
+      result: appResult,
+      resultText:
+        appResult === "pass"
+          ? "પાસ (PASS)"
+          : appResult === "fail"
+            ? "નાપાસ (FAIL)"
+            : "અપૂર્ણ (PENDING)",
       passNumber: rc?.passNumber || card.student.examSeatNumber || null,
       attendancePresent: rc?.attendancePresent ?? null,
       attendanceTotal: rc?.attendanceTotal ?? null,
@@ -443,7 +518,10 @@ export async function loadVerifiedResultByToken(
       nameEn: s.name,
       nameGu: subjectGuName(s.name),
       maxMarks: Number(s.maxMarks || 0),
-      obtained: s.marksObtained,
+      obtained:
+        s.marksObtained != null && Number(s.marksObtained) > 0
+          ? s.marksObtained
+          : (s.first ?? s.second ?? s.marksObtained),
       first: s.first ?? null,
       second: s.second ?? null,
       achievement: s.achievementMarks ?? 0,

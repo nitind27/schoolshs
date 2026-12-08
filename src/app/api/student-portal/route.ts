@@ -16,8 +16,11 @@ import {
 import { parseTermRemarks } from "@/lib/results/marks-sheet-config";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import {
+  buildPragatiSubjectRows,
+  isUpperPrimary404Standard,
   summarizeUpperPrimary404Term,
   upperPrimary404SessionForTerm,
+  type PragatiSubjectRow,
 } from "@/lib/results/pragati-patrak";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { formatBoardSeatNumber } from "@/lib/exam-seat-series";
@@ -26,6 +29,58 @@ import { syncGrEntryForStudent } from "@/lib/gr-student-sync";
 import { logStudentEdits, studentAuditLabel } from "@/lib/change-log";
 
 export const dynamic = "force-dynamic";
+
+type MarkRow = {
+  remarks: string | null;
+  marksObtained: number | null;
+  isAbsent: boolean;
+  subject?: { code?: string | null; name?: string | null; maxMarks?: number | null } | null;
+};
+
+/** Same subject marks the web result card prints (પ્રથમ / દ્વિતીય). */
+function resultCardRows(
+  rows: MarkRow[],
+  schoolCode: string | null | undefined,
+  standard: string | null | undefined,
+): PragatiSubjectRow[] | null {
+  if (!isUpperPrimary404Standard(schoolCode, standard)) return null;
+  const inputs = rows
+    .filter((row) => String(row.subject?.name || "").trim())
+    .map((row) => {
+      const shown = displayMarksFromRemarks(row.remarks, row.marksObtained);
+      const term = parseTermRemarks(row.remarks);
+      return {
+        name: row.subject?.name || "",
+        code: row.subject?.code,
+        maxMarks: row.subject?.maxMarks,
+        first: shown.first,
+        second: shown.second,
+        absent1: Boolean(term.absent?.mid1),
+        absent2: Boolean(term.absent?.mid2) || Boolean(term.absent?.final),
+      };
+    });
+  if (!inputs.length) return null;
+  return buildPragatiSubjectRows(inputs, {
+    schoolCode,
+    standard,
+    examTerm: "all",
+  });
+}
+
+function cardSubjectForApp(row: PragatiSubjectRow, session: "sem1" | "sem2") {
+  const got = session === "sem1" ? row.sem1Obtained : row.sem2Obtained;
+  const max = session === "sem1" ? row.sem1Max : row.sem2Max;
+  return {
+    code: row.key,
+    name: row.name,
+    maxMarks: max ?? 0,
+    marks: got,
+    marksObtained: got,
+    first: row.sem1Obtained,
+    second: row.sem2Obtained,
+    isAbsent: session === "sem1" ? row.sem1Absent : row.sem2Absent,
+  };
+}
 
 export async function OPTIONS(request: NextRequest) {
   return mobileOptions(request.headers.get("origin"));
@@ -124,7 +179,19 @@ export async function GET(request: NextRequest) {
       const exam = rows[0]?.exam;
       if (!exam) continue;
       const meta = parseExamTermMeta(exam.termMeta);
-      for (const term of meta.terms) {
+      const termOrder = ["mid1", "mid2", "mid3", "mid4", "final"];
+      const terms = [...meta.terms].sort((a, b) => {
+        const ai = termOrder.indexOf(a.key);
+        const bi = termOrder.indexOf(b.key);
+        return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+      });
+      const schoolCodeForCard = student.school?.code || student.school?.udiseCode;
+      const cardRows = resultCardRows(
+        rows,
+        schoolCodeForCard,
+        exam.standard || student.standard,
+      );
+      for (const term of terms) {
         if (!term.published && !exam.isPublished) continue;
         const showSplit = termShowsInternalSplit(term);
         const paperMax = termEntryMax(term);
@@ -165,6 +232,22 @@ export async function GET(request: NextRequest) {
               result: upperSummary.result,
             }
           : summarizeTermMarks(subjectMarks, rules, term.passMarks);
+        const appSubjects = (
+          cardRows
+            ? cardRows.map((row) => cardSubjectForApp(row, sessionKey))
+            : subjectMarks.map((subject) => ({
+                code: subject.code,
+                name: subject.name,
+                maxMarks: subject.maxMarks,
+                marks: subject.marks,
+                marksObtained: subject.marks,
+                first: null as number | null,
+                second: null as number | null,
+                isAbsent: subject.isAbsent,
+              }))
+        ).filter((subject) => subject.marks != null || subject.isAbsent);
+        // Empty second semester was listed first and the app showed every subject as 0.
+        if (!appSubjects.length) continue;
         const verifyToken = student.schoolId
           ? await createResultVerifyToken({
               schoolId: student.schoolId,
@@ -192,14 +275,7 @@ export async function GET(request: NextRequest) {
           resultStatus: summary.result,
           pass: summary.result === "pass",
           fail: summary.result === "fail",
-          subjects: subjectMarks.map((subject) => ({
-            code: subject.code,
-            name: subject.name,
-            maxMarks: subject.maxMarks,
-            marks: subject.marks,
-            marksObtained: subject.marks ?? 0,
-            isAbsent: subject.isAbsent,
-          })),
+          subjects: appSubjects,
         });
       }
     }
@@ -231,18 +307,52 @@ export async function GET(request: NextRequest) {
             };
           }),
         });
-        const resStr = fresh?.resultGu || String(rc.result || "");
-        const isFailCard =
-          fresh?.result === "fail" ||
-          resStr.includes("નાપાસ") ||
-          /\bfail\b/i.test(resStr);
+        const cardRows = resultCardRows(
+          examRows,
+          schoolCode,
+          rc.standard || student.standard,
+        );
+        const decided = fresh && fresh.result !== "pending" ? fresh : null;
+        const stored = String(rc.result || "");
+        const storedFlag = stored.includes("નાપાસ") || /\bfail\b/i.test(stored)
+          ? "fail"
+          : stored.includes("પાસ") || /\bpass\b/i.test(stored)
+            ? "pass"
+            : "pending";
+        const flag = decided?.result || storedFlag;
+        const resultGu =
+          decided?.resultGu ||
+          (flag === "pass" ? "પાસ થાય છે" : flag === "fail" ? "નાપાસ થાય છે" : stored);
         return {
           ...rc,
-          totalMarks: fresh && fresh.result !== "pending" ? fresh.obtained : rc.totalMarks,
-          percentage: fresh && fresh.result !== "pending" ? fresh.percent : rc.percentage,
-          grade: fresh && fresh.result !== "pending" ? fresh.grade : rc.grade,
-          result: fresh && fresh.result !== "pending" ? fresh.resultGu : rc.result,
-          rank: isFailCard ? null : rc.rank,
+          totalMarks: decided ? decided.obtained : rc.totalMarks,
+          maxMarks: decided ? decided.max : null,
+          obtained: decided ? decided.obtained : rc.totalMarks,
+          percentage: decided ? decided.percent : rc.percentage,
+          grade: decided ? decided.grade : rc.grade,
+          // App report card checks result === "pass". Gujarati stays on resultGu.
+          result: flag,
+          resultStatus: flag,
+          resultGu,
+          resultText: flag === "pass" ? "પાસ (PASS)" : flag === "fail" ? "નાપાસ (FAIL)" : resultGu,
+          pass: flag === "pass",
+          fail: flag === "fail",
+          subjects: cardRows
+            ? cardRows
+                .map((row) => {
+                  const subject = cardSubjectForApp(row, "sem1");
+                  const got = row.sem1Obtained ?? row.sem2Obtained;
+                  return {
+                    ...subject,
+                    marks: got,
+                    marksObtained: got,
+                    maxMarks: row.sem1Max ?? row.sem2Max ?? 0,
+                    isAbsent: row.sem1Absent || row.sem2Absent,
+                  };
+                })
+                .filter((subject) => subject.marks != null || subject.isAbsent)
+            : undefined,
+          rank: flag === "fail" ? null : rc.rank,
           verifyToken:
             rc.examId && student.schoolId
               ? await createResultVerifyToken({

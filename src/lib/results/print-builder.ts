@@ -38,6 +38,11 @@ import {
   subjectsShareIdentity,
 } from "@/lib/class-subjects";
 import type { Student } from "@/generated/prisma/client";
+import {
+  buildPragatiSubjectRows,
+  isUpperPrimary404Standard,
+  pragatiSessionTotals,
+} from "@/lib/results/pragati-patrak";
 import { compareRollNumbers } from "@/lib/attendance";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
 import {
@@ -1206,7 +1211,38 @@ export async function buildExamPrintPayload(opts: {
       // ReportCard.result juno hoi shake (marks badlaya pachhi / juna pass-rule
       // vakhte banelo), jethi filter (resultStatus) pass kahe pan card par
       // "નાપાસ" chhapay evu thatu hatu. computedResult hoy to e j final.
-      const resolvedResult = computedResult || rc?.result?.trim() || null;
+      const schoolCode404 = schoolRow?.code || schoolRow?.udiseCode || "";
+      const upperSession =
+        normalizedSem === "sem2" ? "sem2" : normalizedSem === "all" ? "annual" : "sem1";
+      const upperResult = isUpperPrimary404Standard(schoolCode404, examStd)
+        ? pragatiSessionTotals(
+            buildPragatiSubjectRows(
+              subjectRows.map((row) => ({
+                name: row.name,
+                code: row.code,
+                maxMarks: row.maxMarks,
+                first: row.first,
+                second: row.second,
+                absent1: row.absent1,
+                absent2: row.absent2,
+              })),
+              {
+                schoolCode: schoolCode404,
+                standard: examStd,
+                examTerm: upperSession === "annual" ? "all" : upperSession,
+              },
+            ),
+            upperSession,
+            schoolCode404,
+            examStd,
+          ).result
+        : "";
+      const resolvedResult =
+        upperResult === "પાસ"
+          ? "પાસ થાય છે"
+          : upperResult === "નાપાસ"
+            ? "નાપાસ થાય છે"
+            : computedResult || rc?.result?.trim() || null;
 
       const verifyToken = await createResultVerifyToken({
         schoolId,
@@ -1217,17 +1253,22 @@ export async function buildExamPrintPayload(opts: {
 
       // Authoritative pass/fail for THIS print scope — same computation used
       // for rank eligibility. UI filters must use this, never guess client-side.
-      const resultStatus: "pass" | "fail" | "pending" = !hasMarks
-        ? "pending"
-        : computedResult
-          ? computedResult === "નાપાસ થાય છે"
+      const resultStatus: "pass" | "fail" | "pending" =
+        upperResult === "પાસ"
+          ? "pass"
+          : upperResult === "નાપાસ"
             ? "fail"
-            : "pass"
-          : resolvedResult?.includes("નાપાસ")
-            ? "fail"
-            : resolvedResult?.includes("પાસ")
-              ? "pass"
-              : "pending";
+            : !hasMarks
+              ? "pending"
+              : computedResult
+                ? computedResult === "નાપાસ થાય છે"
+                  ? "fail"
+                  : "pass"
+                : resolvedResult?.includes("નાપાસ")
+                  ? "fail"
+                  : resolvedResult?.includes("પાસ")
+                    ? "pass"
+                    : "pending";
 
       return {
         student: { ...student, id: student.id, examSeatNumber },
@@ -1267,23 +1308,7 @@ export async function buildExamPrintPayload(opts: {
       s.classId || `${s.standard || ""}|${s.section || ""}`;
     // Rank sirf unhi ko milega jo HAR subject me pass hain — fail student ko
     // rank nahi milega aur woh rank counting me bhi nahi gina jayega.
-    const isPassCard = (c: (typeof cards)[number]): boolean => {
-      if (!c.hasMarks || !c.totals) return false;
-      const numeric = c.subjects
-        .filter((row) => row.marksObtained != null || row.finalMarks != null || row.isAbsent)
-        .map((row) => ({
-          marksObtained: Number(row.marksObtained || 0),
-          achievementMarks: row.achievementMarks || 0,
-          graceMarks: row.graceMarks || 0,
-          maxMarks: row.maxMarks,
-          passMarks: row.passMarks,
-          isAbsent: row.isAbsent,
-        }));
-      return (
-        computeResultStatus(c.totals.percentage, c.totals.totalGrace, examRules, numeric) !==
-        "નાપાસ થાય છે"
-      );
-    };
+    const isPassCard = (c: (typeof cards)[number]): boolean => c.resultStatus === "pass";
     if (!filterStudentId) {
       const groups = new Map<string, { studentId: string; percentage: number; totalFinal: number }[]>();
       for (const c of cards) {
