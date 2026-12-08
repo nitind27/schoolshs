@@ -893,7 +893,9 @@ export async function rematerializeStd10LanguageExamSubject(
 export async function pruneExamSubjectsNotInConfig(
   examId: string,
   configSubjects: MarksSheetSubjectDef[],
+  options?: { force?: boolean },
 ) {
+  const force = Boolean(options?.force);
   const keepCodes = new Set(
     configSubjects.map((s) => s.code.trim().toUpperCase()).filter(Boolean),
   );
@@ -989,20 +991,22 @@ export async function pruneExamSubjectsNotInConfig(
       continue;
     }
 
-    // Safety: never wipe a subject that still has marks if it wasn't remapped.
-    const marked = await prisma.examResult.count({
-      where: {
-        subjectId: sub.id,
-        OR: [
-          { remarks: { not: null } },
-          { isAbsent: true },
-          { achievementMarks: { gt: 0 } },
-          { graceMarks: { gt: 0 } },
-        ],
-      },
-    });
-    if (marked > 0) {
-      continue;
+    // Safety: keep marked orphans unless caller force-pruned (class subject replace).
+    if (!force) {
+      const marked = await prisma.examResult.count({
+        where: {
+          subjectId: sub.id,
+          OR: [
+            { remarks: { not: null } },
+            { isAbsent: true },
+            { achievementMarks: { gt: 0 } },
+            { graceMarks: { gt: 0 } },
+          ],
+        },
+      });
+      if (marked > 0) {
+        continue;
+      }
     }
     await prisma.examResult.deleteMany({ where: { subjectId: sub.id } });
     await prisma.examSubject.delete({ where: { id: sub.id } });
@@ -1105,10 +1109,26 @@ export async function ensureClassExam(
   schoolClass: SchoolClassRef,
   options?: { reopeningDate?: string | null },
 ) {
-  // COMP only for secondary / upper-primary — never force onto 11–12
-  await ensureComputerSubjectNumeric(schoolClass.id, {
-    standard: schoolClass.standard,
+  const school = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: { code: true, udiseCode: true },
   });
+  const schoolCode = (school?.code || school?.udiseCode || "").trim();
+  const normalizedStd = String(schoolClass.standard || "").trim().replace(/^0+/, "");
+  const primary403 = schoolCode === "24261004403";
+  const upperPrimaryResult = schoolCode === "24261004404";
+  // Never auto-inject COMP onto 403 બાલવાટિકા / ધો.1–2 — only managed subjects.
+  const skipAutoComputer =
+    primary403 &&
+    (normalizedStd === "1" ||
+      normalizedStd === "2" ||
+      /^balvatika$/i.test(String(schoolClass.standard || "").trim()) ||
+      String(schoolClass.standard || "").includes("બાલવાટિકા"));
+  if (!skipAutoComputer) {
+    await ensureComputerSubjectNumeric(schoolClass.id, {
+      standard: schoolClass.standard,
+    });
+  }
 
   const sheetConfig = await getClassMarksSheetConfig(
     schoolClass.id,
@@ -1117,13 +1137,6 @@ export async function ensureClassExam(
     schoolId,
   );
 
-  const school = await prisma.school.findUnique({
-    where: { id: schoolId },
-    select: { code: true, udiseCode: true },
-  });
-  const schoolCode = (school?.code || school?.udiseCode || "").trim();
-  const normalizedStd = String(schoolClass.standard || "").trim().replace(/^0+/, "");
-  const upperPrimaryResult = schoolCode === "24261004404";
   const songadhHs1112 =
     schoolCode === SONGADH_HS_SCHOOL_CODE &&
     ["11", "12"].includes(normalizedStd);
@@ -1185,14 +1198,8 @@ export async function ensureClassExam(
     const currentMeta = parseExamTermMeta(exam.termMeta);
     const activeNumericMax = resolveExamSubjectMaxMarks(currentMeta);
     await syncExamSubjects(exam.id, sheetConfig.subjects, activeNumericMax);
-    // Drop Computer (and other orphans) from HS exams so totals/% stay correct
-    if (!standardAllowsComputerSubject(schoolClass.standard)) {
-      await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
-    }
-    // Std 10: drop the other language (Hindi↔Sanskrit) so sheet matches section
-    if (normalizedStd === "10") {
-      await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
-    }
+    // Always drop exam subjects that are not on this class sheet.
+    await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects);
     exam = await prisma.exam.findFirst({
       where: { id: exam.id },
       include: { subjects: { orderBy: { sortOrder: "asc" } } },
@@ -1405,7 +1412,11 @@ export async function replaceClassSubjects(
   });
 
   if (syncExam) {
-    await ensureClassExam(schoolId, schoolClass);
+    const { exam, sheetConfig } = await ensureClassExam(schoolId, schoolClass);
+    // Class subject list is source of truth — remove leftover exam subjects even if old marks exist.
+    await pruneExamSubjectsNotInConfig(exam.id, sheetConfig.subjects, {
+      force: true,
+    });
   }
 
   return listClassSubjects(classId);

@@ -521,9 +521,25 @@ export function withPrimary403ResultMarks(
   return def;
 }
 
+/** Exact name/alias only — never fuzzy (વિજ્ઞાન must not swallow સામાજિક વિજ્ઞાન). */
+function matchPragatiSubjectExact(
+  subjectName: string,
+  catalog: readonly PragatiSubjectDef[],
+): PragatiSubjectDef | null {
+  const n = norm(subjectName);
+  if (!n) return null;
+  for (const def of catalog) {
+    if (norm(def.name) === n) return def;
+    for (const a of def.aliases) {
+      if (norm(a) === n) return def;
+    }
+  }
+  return null;
+}
+
 /**
- * Build પ્રગતિપત્રક catalog from live exam/class subjects (order + maxMarks).
- * Seed catalog only supplies stable keys / aliases / satra "—" rules.
+ * Build પ્રગતિપત્રક catalog from live exam/class subjects ONLY.
+ * One input → one row (order + maxMarks preserved). Seed only for satra rules.
  */
 export function pragatiLiveDefsFromInputs(
   inputs: PragatiSubjectInput[],
@@ -540,18 +556,18 @@ export function pragatiLiveDefsFromInputs(
   for (let i = 0; i < named.length; i++) {
     const inp = named[i]!;
     const name = String(inp.name || "").trim();
-    const matched = matchPragatiSubject(name, seed);
+    const matched = matchPragatiSubjectExact(name, seed);
     const rawMax =
       inp.maxMarks != null && Number.isFinite(Number(inp.maxMarks)) && Number(inp.maxMarks) > 0
         ? Number(inp.maxMarks)
-        : matched?.sem1Max ?? matched?.sem2Max ?? 100;
-    const key = matched?.key || `live-${norm(name) || i}`;
-    if (usedKeys.has(key)) continue;
+        : 100;
+    let key = matched?.key || `live-${norm(name) || i}`;
+    if (usedKeys.has(key)) key = `live-${i}-${norm(name) || i}`;
     usedKeys.add(key);
 
     const base: PragatiSubjectDef = {
       key,
-      name: matched?.name || name,
+      name, // keep exam/class label exactly
       aliases: matched?.aliases?.length
         ? Array.from(new Set([...matched.aliases, name]))
         : [name],
@@ -716,8 +732,9 @@ export function buildPragatiSubjectRows(
     rows.push(computeSubjectRow(def, input, examTerm));
   }
 
-  // Fallback: any leftover live subjects not matched into catalog
-  if (!liveCatalog?.length || schoolCode === "24261004403") {
+  // Live catalog already has every named input — only append leftovers when
+  // falling back to seed catalog (never invent seed-only rows on top of exam).
+  if (!liveCatalog?.length) {
     for (let i = 0; i < inputs.length; i++) {
       if (used.has(i)) continue;
       const inp = inputs[i];

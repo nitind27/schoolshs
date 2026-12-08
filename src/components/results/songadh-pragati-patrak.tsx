@@ -9,7 +9,6 @@ import {
   buildPragatiSubjectRows,
   combineTheoryInternal,
   isPragatiBalvatikaStandard,
-  padPragatiSubjectRows,
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
@@ -587,9 +586,8 @@ export function SongadhPragatiPatrakCard({
     standard: st.standard,
     examTerm: activeExamTerm,
   });
-  // Same table proportion as 404 (11 subject rows) — pad બાલવાટિકા / short lists
-  const rows =
-    schoolCode === "24261004403" ? padPragatiSubjectRows(builtRows) : builtRows;
+  // Print exactly the exam/class subjects — no padded ghost subject names.
+  const rows = builtRows;
   const t1 = sumPragatiColumn(rows, "sem1");
   const t2 = sumPragatiColumn(rows, "sem2");
   const ty = sumPragatiColumn(rows, "annual");

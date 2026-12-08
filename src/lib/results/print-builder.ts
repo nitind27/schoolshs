@@ -550,16 +550,22 @@ export async function buildExamPrintPayload(opts: {
     ? await prisma.classSubject.findMany({
         where: { classId: resolvedClassIdForSubjects, isActive: true },
         select: { code: true, name: true, type: true, maxMarks: true },
+        orderBy: { sortOrder: "asc" },
       })
     : [];
   const classSubMaxByCode = new Map<string, number>();
   const classSubMaxByName = new Map<string, number>();
+  const classSubCodes = new Set<string>();
+  const classSubNames = new Set<string>();
   for (const cs of classSubjects) {
+    if (cs.code) classSubCodes.add(cs.code.trim().toUpperCase());
+    if (cs.name) classSubNames.add(cs.name.trim());
     if (cs.type !== "grade" && cs.maxMarks > 0) {
       if (cs.code) classSubMaxByCode.set(cs.code.trim().toUpperCase(), cs.maxMarks);
       if (cs.name) classSubMaxByName.set(cs.name.trim(), cs.maxMarks);
     }
   }
+  const restrictToClassSubjects = classSubjects.length > 0;
 
   const finTermForCtx = termMeta.terms.find((t) => t.role === "final") || null;
   const compTermsForCtx = orderedComponentTerms(termMeta).filter((t) => !isComputerTerm(t));
@@ -819,6 +825,21 @@ export async function buildExamPrintPayload(opts: {
       };
       const printSubjects = [...exam.subjects]
         .filter((sub) => {
+          // Only subjects managed on this class sheet — never leftover exam junk.
+          if (restrictToClassSubjects) {
+            const code = String(sub.code || "").trim().toUpperCase();
+            const name = String(sub.name || "").trim();
+            const onClass =
+              (code && classSubCodes.has(code)) ||
+              (name && classSubNames.has(name)) ||
+              classSubjects.some((cs) =>
+                subjectsShareIdentity(
+                  { code: sub.code, name: sub.name },
+                  { code: cs.code, name: cs.name },
+                ),
+              );
+            if (!onClass) return false;
+          }
           if (isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
             return false;
           }
@@ -951,6 +972,11 @@ export async function buildExamPrintPayload(opts: {
             ? 0
             : resolveExamSubjectMaxMarks(termMeta, sub.code, sub.name);
         const schemePass = resolveExamPassingMarks(termMeta, examRules);
+        // Managed class/exam subject max wins for result print (50 vs 100 etc.).
+        const managedSubjectMax =
+          classSubMax ||
+          (sub.maxMarks > 0 && sub.maxMarks !== 100 ? sub.maxMarks : 0) ||
+          (sub.maxMarks > 0 ? sub.maxMarks : 0);
         // First exam out-of = mid1 max (80 for Std 10), not annual/year sum
         const firstExamMax =
           forceFirstExamPrint && firstCompTerm
@@ -959,11 +985,13 @@ export async function buildExamPrintPayload(opts: {
         const printMax = forceFirstExamPrint
           ? firstExamMax ||
             (resolved.maxMarks > 0 ? resolved.maxMarks : schemeMax)
-          : resolved.maxMarks === 100 && schemeMax > 0 && schemeMax !== 100
-            ? schemeMax
-            : resolved.maxMarks > 0
-              ? resolved.maxMarks
-              : schemeMax;
+          : managedSubjectMax > 0
+            ? managedSubjectMax
+            : resolved.maxMarks === 100 && schemeMax > 0 && schemeMax !== 100
+              ? schemeMax
+              : resolved.maxMarks > 0
+                ? resolved.maxMarks
+                : schemeMax;
         const printPass = forceFirstExamPrint
           ? firstCompTerm?.passMarks ?? schemePass
           : resolved.passMarks != null && Number(resolved.passMarks) > 0
