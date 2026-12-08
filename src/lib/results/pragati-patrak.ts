@@ -1357,8 +1357,34 @@ export type UpperPrimaryResultRowLike = {
     code?: string | null;
     name?: string | null;
     maxMarks?: number | null;
+    sortOrder?: number | null;
   } | null;
 };
+
+/** Same subject display order used by `print-builder.ts` (PE / ART / COMP at tail). */
+export function examSubjectDisplayRank(
+  subject?: { code?: string | null; name?: string | null; sortOrder?: number | null } | null,
+): number {
+  if (!subject) return 9999;
+  const code = String(subject.code || "").trim().toUpperCase();
+  const name = String(subject.name || "");
+  if (code === "PE" || code === "PT" || /શા\.?\s*શિક્ષણ|શારીરિક|physical/i.test(name)) {
+    return 800;
+  }
+  if (code === "ART" || code === "DWR" || /ચિત્ર/i.test(name)) {
+    return 810;
+  }
+  if (isComputerSubject(code, name)) {
+    return 820;
+  }
+  const base = subject.sortOrder ?? 700;
+  // Misfiled Sanskrit (code SS/SOCI with name "વિજ્ઞાન") shares sortOrder with SOCI in 8-A;
+  // place it immediately after SOCI so order matches ClassSubject & web print.
+  if ((code === "SS" || code === "SOCI") && norm(name) === norm("વિજ્ઞાન")) {
+    return base + 0.5;
+  }
+  return base;
+}
 
 /**
  * Extract પ્રથમ (`first`) and દ્વિતીય (`second`) marks from one ExamResult row
@@ -1465,7 +1491,10 @@ export function buildUpperPrimary404SubjectRowsFromResults(
     opts.termMeta && typeof opts.termMeta !== "string"
       ? opts.termMeta
       : parseExamTermMeta(opts.termMeta);
-  const inputs = rows
+  const sortedRows = [...rows].sort(
+    (a, b) => examSubjectDisplayRank(a.subject) - examSubjectDisplayRank(b.subject),
+  );
+  const inputs = sortedRows
     .map((row) => extractUpperPrimary404SubjectInput(row, meta))
     .filter((item): item is PragatiSubjectInput => item !== null);
   if (!inputs.length) return null;

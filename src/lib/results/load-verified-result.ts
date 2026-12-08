@@ -6,6 +6,7 @@ import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import {
   buildPragatiSubjectRows,
   combineTheoryInternal,
+  examSubjectDisplayRank,
   isUpperPrimary404Standard,
   pragatiSessionTotals,
   summarizeUpperPrimary404Term,
@@ -359,7 +360,21 @@ export async function loadVerifiedResultByToken(
           ? buildPragatiSubjectRows(
               studentRow.subjectMarks
                 .filter((sm) => sm.subjectType === "numeric")
-                .map((sm) => {
+                .map((sm, idx) => ({ sm, idx }))
+                .sort(
+                  (a, b) =>
+                    examSubjectDisplayRank({
+                      code: a.sm.subjectCode,
+                      name: a.sm.subjectName,
+                      sortOrder: a.idx,
+                    }) -
+                    examSubjectDisplayRank({
+                      code: b.sm.subjectCode,
+                      name: b.sm.subjectName,
+                      sortOrder: b.idx,
+                    }),
+                )
+                .map(({ sm }) => {
                   const totalGot = combinedMark(sm);
                   return {
                     name: sm.subjectName,

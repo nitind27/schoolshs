@@ -17,6 +17,7 @@ import { parseTermRemarks } from "@/lib/results/marks-sheet-config";
 import { summarizeTermMarks } from "@/lib/results/exam-rules";
 import {
   buildUpperPrimary404SubjectRowsFromResults,
+  examSubjectDisplayRank,
   isUpperPrimary404Standard,
   pragatiSessionTotals,
   upperPrimary404SessionForTerm,
@@ -275,6 +276,11 @@ export async function GET(request: NextRequest) {
       list.push(row);
       resultsByExam.set(row.examId, list);
     }
+    for (const list of resultsByExam.values()) {
+      list.sort(
+        (a, b) => examSubjectDisplayRank(a.subject) - examSubjectDisplayRank(b.subject),
+      );
+    }
 
     const schoolCodeFor404 = student.school?.code || student.school?.udiseCode;
     const examListForRank = Array.from(resultsByExam.values())
@@ -475,7 +481,13 @@ export async function GET(request: NextRequest) {
       }),
     );
 
-    const examResultsForApp = student.examResults.map((row) => {
+    const sortedExamResults = [...student.examResults].sort((a, b) => {
+      if (a.examId !== b.examId) {
+        return (b.exam?.createdAt?.getTime() ?? 0) - (a.exam?.createdAt?.getTime() ?? 0);
+      }
+      return examSubjectDisplayRank(a.subject) - examSubjectDisplayRank(b.subject);
+    });
+    const examResultsForApp = sortedExamResults.map((row) => {
       const shown = displayMarksFromRemarks(row.remarks, row.marksObtained);
       return {
         ...row,
