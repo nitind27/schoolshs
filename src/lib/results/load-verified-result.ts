@@ -11,6 +11,7 @@ import {
   pragatiSessionTotals,
   summarizeUpperPrimary404Term,
   upperPrimary404SessionForTerm,
+  upperPrimary404SessionLabels,
 } from "@/lib/results/pragati-patrak";
 import {
   buildStudentTermRows,
@@ -434,18 +435,27 @@ export async function loadVerifiedResultByToken(
           termAttendance.byTerm[term.key] ||
           (term.role === "final" ? termAttendance.sem2 : termAttendance.sem1);
 
+        const labels404 = isUpper404
+          ? upperPrimary404SessionLabels(
+              session,
+              standard,
+              exam.academicYear,
+              exam.name,
+            )
+          : null;
+
         return {
           verificationCode,
           verifiedAtIso,
           mode: "term",
           school: schoolInfo,
           exam: {
-            name: exam.name,
+            name: labels404?.examName || exam.name,
             academicYear: exam.academicYear,
             standard: String(targetClass?.standard || exam.standard || student.standard || ""),
             section: String(targetClass?.section || exam.section || student.section || ""),
-            termLabelEn: term.labelEn,
-            termLabelGu: term.labelGu,
+            termLabelEn: labels404?.termLabelEn || term.labelEn,
+            termLabelGu: labels404?.termLabelGu || term.labelGu,
             isPublished: Boolean(term.published || exam.isPublished),
           },
           student: {
@@ -495,8 +505,20 @@ export async function loadVerifiedResultByToken(
   const schoolCode404 = school.code || school.udiseCode;
   const standard404 = String(card.student.standard || payload.exam.standard || "");
   const isUpper404 = isUpperPrimary404Standard(schoolCode404, standard404);
+  const explicitAllUpper404 = isUpper404 && termKey === "all";
   const secondSession = termKey === "sem2" || termKey === "final" || termKey === "mid2";
   const activeUpperSession: "sem1" | "sem2" = secondSession ? "sem2" : "sem1";
+  const upperTotalsSession: "sem1" | "sem2" | "annual" = explicitAllUpper404
+    ? "annual"
+    : activeUpperSession;
+  const upperLabels404 = isUpper404
+    ? upperPrimary404SessionLabels(
+        upperTotalsSession,
+        standard404,
+        payload.exam.academicYear,
+        payload.exam.name,
+      )
+    : null;
   const pragRows404 = isUpper404
     ? buildPragatiSubjectRows(
         card.subjects.map((s) => {
@@ -529,12 +551,12 @@ export async function loadVerifiedResultByToken(
         {
           schoolCode: schoolCode404,
           standard: standard404,
-          examTerm: activeUpperSession,
+          examTerm: explicitAllUpper404 ? "all" : activeUpperSession,
         },
       )
     : null;
   const upperTotals = pragRows404
-    ? pragatiSessionTotals(pragRows404, activeUpperSession, schoolCode404, standard404)
+    ? pragatiSessionTotals(pragRows404, upperTotalsSession, schoolCode404, standard404)
     : null;
   const upper =
     upperTotals && upperTotals.percentage != null
@@ -565,10 +587,30 @@ export async function loadVerifiedResultByToken(
 
   const verifiedSubjects: VerifiedSubjectRow[] = pragRows404
     ? pragRows404.flatMap((r) => {
-        const max = activeUpperSession === "sem1" ? r.sem1Max : r.sem2Max;
-        const got = activeUpperSession === "sem1" ? r.sem1Obtained : r.sem2Obtained;
-        const abs = activeUpperSession === "sem1" ? r.sem1Absent : r.sem2Absent;
-        const grd = activeUpperSession === "sem1" ? r.sem1Grade : r.sem2Grade;
+        const max =
+          upperTotalsSession === "annual"
+            ? r.annualMax
+            : upperTotalsSession === "sem1"
+              ? r.sem1Max
+              : r.sem2Max;
+        const got =
+          upperTotalsSession === "annual"
+            ? r.annualObtained
+            : upperTotalsSession === "sem1"
+              ? r.sem1Obtained
+              : r.sem2Obtained;
+        const abs =
+          upperTotalsSession === "annual"
+            ? r.sem1Absent || r.sem2Absent
+            : upperTotalsSession === "sem1"
+              ? r.sem1Absent
+              : r.sem2Absent;
+        const grd =
+          upperTotalsSession === "annual"
+            ? r.annualGrade
+            : upperTotalsSession === "sem1"
+              ? r.sem1Grade
+              : r.sem2Grade;
         if (max == null || (got == null && !abs)) return [];
         return [
           {
@@ -606,13 +648,19 @@ export async function loadVerifiedResultByToken(
   return {
     verificationCode,
     verifiedAtIso,
-    mode: "annual",
+    mode: isUpper404 && !explicitAllUpper404 ? "term" : "annual",
     school: schoolInfo,
     exam: {
-      name: payload.exam.name,
+      name: upperLabels404?.examName || payload.exam.name,
       academicYear: payload.exam.academicYear,
       standard: String(card.student.standard || payload.exam.standard || ""),
       section: String(card.student.section || payload.exam.section || ""),
+      ...(upperLabels404
+        ? {
+            termLabelEn: upperLabels404.termLabelEn,
+            termLabelGu: upperLabels404.termLabelGu,
+          }
+        : {}),
       isPublished: Boolean(payload.exam.isPublished),
     },
     student: {

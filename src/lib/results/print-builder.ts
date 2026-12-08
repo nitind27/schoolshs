@@ -1259,11 +1259,14 @@ export async function buildExamPrintPayload(opts: {
             ? "નાપાસ થાય છે"
             : computedResult || rc?.result?.trim() || null;
 
+      const verifyTermKey =
+        effectiveTermKey ||
+        (isUpper404 && normalizedSem !== "all" ? firstCompTerm?.key || "mid1" : undefined);
       const verifyToken = await createResultVerifyToken({
         schoolId,
         examId: exam.id,
         studentId: student.id,
-        termKey: effectiveTermKey || undefined,
+        termKey: verifyTermKey || undefined,
       });
 
       // Authoritative pass/fail for THIS print scope — same computation used

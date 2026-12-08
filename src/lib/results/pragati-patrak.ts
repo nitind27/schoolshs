@@ -1505,6 +1505,48 @@ export function buildUpperPrimary404SubjectRowsFromResults(
   });
 }
 
+export function upperPrimary404SessionLabels(
+  session: "sem1" | "sem2" | "annual",
+  standard?: string | null,
+  academicYear?: string | null,
+  fallbackExamName?: string | null,
+): {
+  examName: string;
+  examType: string;
+  termKey: "mid1" | "mid2" | "final";
+  termLabelGu: string;
+  termLabelEn: string;
+} {
+  const std = String(standard || "").trim();
+  const yr = String(academicYear || "").trim();
+  const suffix = std && yr ? ` — ધોરણ ${std} (${yr})` : std ? ` — ધોરણ ${std}` : "";
+  if (session === "sem1") {
+    return {
+      examName: `પ્રથમ સત્ર${suffix}`,
+      examType: "First Semester",
+      termKey: "mid1",
+      termLabelGu: "પ્રથમ સત્ર",
+      termLabelEn: "First Semester",
+    };
+  }
+  if (session === "sem2") {
+    return {
+      examName: `દ્વિતીય સત્ર${suffix}`,
+      examType: "Second Semester",
+      termKey: "mid2",
+      termLabelGu: "દ્વિતીય સત્ર",
+      termLabelEn: "Second Semester",
+    };
+  }
+  return {
+    examName: String(fallbackExamName || "").trim() || `વાર્ષિક પરીક્ષા${suffix}`,
+    examType: "Annual",
+    termKey: "final",
+    termLabelGu: "વર્ષાન્તે (વાર્ષિક)",
+    termLabelEn: "Annual Exam",
+  };
+}
+
 export const PRAGATI_SCHOOL_BRAND = {
   trustGu: "શ્રી સાર્વજનિક એજ્યુકેશન મંડળ સંચાલિત",
   nameGu: "શ્રી સાર્વજનિક હાઈસ્કુલ ફોર્ટ-સોનગઢ",

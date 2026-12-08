@@ -21,6 +21,7 @@ import {
   isUpperPrimary404Standard,
   pragatiSessionTotals,
   upperPrimary404SessionForTerm,
+  upperPrimary404SessionLabels,
   type PragatiSubjectRow,
 } from "@/lib/results/pragati-patrak";
 import { assignRanks } from "@/lib/results/calculations";
@@ -247,16 +248,30 @@ export async function GET(request: NextRequest) {
       return mobileJson({ error: "Student not found" }, { status: 404 }, origin);
     }
 
+    const schoolCodeFor404 = student.school?.code || student.school?.udiseCode;
     const examSeatAssignments = student.examSeatAssignments.map((assignment) => {
       const term = parseExamTermMeta(assignment.exam.termMeta).terms.find(
         (item) => item.key === assignment.termKey,
       );
+      const isUpperSeat404 = isUpperPrimary404Standard(
+        schoolCodeFor404,
+        assignment.schoolClass.standard || assignment.exam.standard,
+      );
+      const labels404 =
+        isUpperSeat404 && term
+          ? upperPrimary404SessionLabels(
+              upperPrimary404SessionForTerm(term),
+              assignment.schoolClass.standard || assignment.exam.standard,
+              assignment.exam.academicYear,
+              assignment.exam.name,
+            )
+          : null;
       return {
         id: assignment.id,
         seatNumber: assignment.seatNumber,
         termKey: assignment.termKey,
-        termLabelEn: term?.labelEn || assignment.termKey,
-        termLabelGu: term?.labelGu || term?.labelEn || assignment.termKey,
+        termLabelEn: labels404?.termLabelEn || term?.labelEn || assignment.termKey,
+        termLabelGu: labels404?.termLabelGu || term?.labelGu || term?.labelEn || assignment.termKey,
         examDate: term?.examDate || null,
         examId: assignment.exam.id,
         academicYear: assignment.exam.academicYear,
@@ -282,7 +297,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const schoolCodeFor404 = student.school?.code || student.school?.udiseCode;
     const examListForRank = Array.from(resultsByExam.values())
       .map((list) => list[0]?.exam)
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
@@ -304,6 +318,9 @@ export async function GET(request: NextRequest) {
         })
       : new Map<string, number>();
 
+    const cardRowsByExamId = new Map<string, PragatiSubjectRow[]>();
+    const activeSessionByExamId = new Map<string, "sem1" | "sem2" | "annual">();
+
     const examSummary = [];
     for (const [examId, rows] of resultsByExam) {
       const exam = rows[0]?.exam;
@@ -321,6 +338,15 @@ export async function GET(request: NextRequest) {
         standard: examStandard,
         termMeta: exam.termMeta,
       });
+      if (cardRows) {
+        cardRowsByExamId.set(examId, cardRows);
+        activeSessionByExamId.set(examId, activeReportSessionForUpper404(cardRows));
+      }
+      const sem1PopulatedCount = cardRows
+        ? cardRows.filter(
+            (r) => r.sem1Max != null && (r.sem1Obtained != null || r.sem1Absent),
+          ).length
+        : 0;
       const seenUpperSessions = new Set<"sem1" | "sem2">();
       for (const term of terms) {
         if (!term.published && !exam.isPublished) continue;
@@ -374,7 +400,19 @@ export async function GET(request: NextRequest) {
         ).filter((subject) => subject.marks != null || subject.isAbsent);
         // Empty second semester was listed first and the app showed every subject as 0.
         if (!appSubjects.length) continue;
+        // Skip incomplete partial sem2 entry (e.g. 1 draft subject) when sem1 is the active term.
+        if (cardRows && sessionKey === "sem2" && sem1PopulatedCount > 0 && appSubjects.length < 5) {
+          continue;
+        }
         if (cardRows) seenUpperSessions.add(sessionKey);
+        const labels404 = cardRows
+          ? upperPrimary404SessionLabels(
+              sessionKey,
+              examStandard,
+              exam.academicYear,
+              exam.name,
+            )
+          : null;
         const verifyToken = student.schoolId
           ? await createResultVerifyToken({
               schoolId: student.schoolId,
@@ -390,11 +428,12 @@ export async function GET(request: NextRequest) {
         examSummary.push({
           examId,
           verifyToken,
-          examName: exam.name,
+          examName: labels404?.examName || exam.name,
+          examType: labels404?.examType || exam.examType,
           academicYear: exam.academicYear,
           termKey: term.key,
-          termLabelEn: term.labelEn,
-          termLabelGu: term.labelGu,
+          termLabelEn: labels404?.termLabelEn || term.labelEn,
+          termLabelGu: labels404?.termLabelGu || term.labelGu,
           examDate: term.examDate,
           seatNumber: seatByExamTerm.get(`${examId}::${term.key}`) || "",
           obtained: summary.obtained,
@@ -423,12 +462,24 @@ export async function GET(request: NextRequest) {
         const examRows = rc.examId ? resultsByExam.get(rc.examId) || [] : [];
         const examObj = examRows[0]?.exam;
         const rcStandard = rc.standard || examObj?.standard || student.standard;
-        const cardRows = buildUpperPrimary404SubjectRowsFromResults(examRows, {
-          schoolCode,
-          standard: rcStandard,
-          termMeta: examObj?.termMeta,
-        });
-        const activeSession = activeReportSessionForUpper404(cardRows);
+        const cardRows =
+          (rc.examId ? cardRowsByExamId.get(rc.examId) : undefined) ??
+          buildUpperPrimary404SubjectRowsFromResults(examRows, {
+            schoolCode,
+            standard: rcStandard,
+            termMeta: examObj?.termMeta,
+          });
+        const activeSession =
+          (rc.examId ? activeSessionByExamId.get(rc.examId) : undefined) ??
+          activeReportSessionForUpper404(cardRows);
+        const labels404 = cardRows
+          ? upperPrimary404SessionLabels(
+              activeSession,
+              rcStandard,
+              rc.academicYear,
+              examObj?.name,
+            )
+          : null;
         const fresh = cardRows
           ? upperPrimarySummaryFromTotals(
               pragatiSessionTotals(cardRows, activeSession, schoolCode, rcStandard),
@@ -451,6 +502,11 @@ export async function GET(request: NextRequest) {
             : null;
         return {
           ...rc,
+          examName: labels404?.examName ?? examObj?.name,
+          examType: labels404?.examType ?? examObj?.examType,
+          termKey: labels404?.termKey,
+          termLabelEn: labels404?.termLabelEn,
+          termLabelGu: labels404?.termLabelGu,
           totalMarks: decided ? decided.obtained : rc.totalMarks,
           maxMarks: decided ? decided.max : null,
           obtained: decided ? decided.obtained : rc.totalMarks,
@@ -475,6 +531,8 @@ export async function GET(request: NextRequest) {
                   schoolId: student.schoolId,
                   examId: rc.examId,
                   studentId: student.id,
+                  termKey:
+                    labels404 && activeSession !== "annual" ? labels404.termKey : undefined,
                 })
               : undefined,
         };
@@ -489,8 +547,40 @@ export async function GET(request: NextRequest) {
     });
     const examResultsForApp = sortedExamResults.map((row) => {
       const shown = displayMarksFromRemarks(row.remarks, row.marksObtained);
+      const isUpper404Row = isUpperPrimary404Standard(
+        schoolCodeFor404,
+        row.exam?.standard || student.standard,
+      );
+      const activeSession = isUpper404Row
+        ? activeSessionByExamId.get(row.examId) ?? "sem1"
+        : null;
+      const labels404 =
+        isUpper404Row && activeSession && activeSession !== "annual"
+          ? upperPrimary404SessionLabels(
+              activeSession,
+              row.exam?.standard || student.standard,
+              row.exam?.academicYear,
+              row.exam?.name,
+            )
+          : null;
       return {
         ...row,
+        ...(labels404
+          ? {
+              examName: labels404.examName,
+              termKey: labels404.termKey,
+              termLabelEn: labels404.termLabelEn,
+              termLabelGu: labels404.termLabelGu,
+              exam: row.exam
+                ? {
+                    ...row.exam,
+                    name: labels404.examName,
+                    examType: labels404.examType,
+                    term: labels404.termLabelGu,
+                  }
+                : row.exam,
+            }
+          : {}),
         marksObtained: shown.marksObtained,
         obtained: shown.marksObtained,
         first: shown.first,
