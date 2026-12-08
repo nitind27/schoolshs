@@ -6,9 +6,11 @@ import type { ResultCardData } from "@/components/results/annual-result-card";
 import {
   PRAGATI_GRADE_BANDS,
   PRAGATI_SCHOOL_BRAND,
+  PRAGATI_SUBJECT_ROW_TARGET,
   buildPragatiSubjectRows,
   combineTheoryInternal,
   isPragatiBalvatikaStandard,
+  padPragatiSubjectRows,
   pragatiResultLabel,
   sumPragatiColumn,
   sumPragatiSplitColumn,
@@ -586,8 +588,11 @@ export function SongadhPragatiPatrakCard({
     standard: st.standard,
     examTerm: activeExamTerm,
   });
-  // Print exactly the exam/class subjects — no padded ghost subject names.
-  const rows = builtRows;
+  // Keep exam subjects only; pad blank spacer rows so A4 row height stays normal.
+  const rows =
+    schoolCode === "24261004403" || schoolCode === "24261004404"
+      ? padPragatiSubjectRows(builtRows, PRAGATI_SUBJECT_ROW_TARGET)
+      : builtRows;
   const t1 = sumPragatiColumn(rows, "sem1");
   const t2 = sumPragatiColumn(rows, "sem2");
   const ty = sumPragatiColumn(rows, "annual");

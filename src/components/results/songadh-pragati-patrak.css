@@ -84,9 +84,14 @@
   color: var(--pp-dyn-fail) !important;
 }
 
-/* Same row rhythm as 404 (11 subjects + 3 sum ≈ 14) — બાલવાટિકા too */
+/* Same row rhythm as 404 (11 subjects + 3 sum ≈ 14) — blank spacers keep height normal */
 .pp-sheet.pp-sheet--upper .pp-table tbody tr {
   height: calc(100% / 14);
+}
+.pp-sheet.pp-sheet--upper .pp-table tbody tr.pp-row-spacer td {
+  padding-top: 0.35mm;
+  padding-bottom: 0.35mm;
+  color: transparent;
 }
 
 .pp-sheet.pp-sheet--upper .pp-header,
@@ -377,6 +382,13 @@
 
 .pp-table tbody tr {
   height: calc(100% / 14);
+}
+
+.pp-table tbody tr.pp-row-spacer td {
+  padding-top: 0.35mm;
+  padding-bottom: 0.35mm;
+  color: transparent;
+  vertical-align: middle;
 }
 
 .pp-table th,
@@ -747,6 +759,12 @@
 
   .pp-sheet .pp-table tbody tr {
     height: calc(100% / 14) !important;
+  }
+
+  .pp-sheet .pp-table tbody tr.pp-row-spacer td {
+    padding-top: 0.35mm !important;
+    padding-bottom: 0.35mm !important;
+    color: transparent !important;
   }
 
   .pp-sheet .pp-remarks {
