@@ -76,7 +76,15 @@ export async function GET(request: NextRequest) {
 
       const exams = await prisma.exam.findMany({
         where: { schoolId: session.schoolId, academicYear, examType: "Annual" },
-        select: { id: true, standard: true, section: true, isPublished: true, termMeta: true },
+        select: {
+          id: true,
+          standard: true,
+          section: true,
+          isPublished: true,
+          termMeta: true,
+          _count: { select: { results: true } },
+        },
+        orderBy: { createdAt: "asc" },
       });
       const termMetaByExam = new Map(
         exams.map((e) => [e.id, parseExamTermMeta(e.termMeta)]),
@@ -240,7 +248,10 @@ export async function GET(request: NextRequest) {
 
       const scopeById = new Map(teacherScope?.classes.map((c) => [c.id, c]) ?? []);
       const overview = classes.map((cls) => {
-        const exam = exams.find((e) => e.standard === cls.standard && e.section === cls.section);
+        const matching = exams.filter(
+          (e) => e.standard === cls.standard && e.section === cls.section,
+        );
+        const exam = matching.find((e) => e._count.results > 0) || matching[0];
         const scoped = scopeById.get(cls.id);
         return {
           id: cls.id,

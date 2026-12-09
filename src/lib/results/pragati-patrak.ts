@@ -155,7 +155,7 @@ export const PRAGATI_PATRAK_SUBJECTS: PragatiSubjectDef[] = [
   {
     key: "san",
     name: "સંસ્કૃત",
-    aliases: ["sanskrit", "સંસ્કૃત", "san"],
+    aliases: ["sanskrit", "સંસ્કૃત", "san", "sans"],
     sem1Max: 100,
     sem2Max: 100,
   },
@@ -852,12 +852,17 @@ export function buildPragatiSubjectRows(
   const rows: PragatiSubjectRow[] = [];
   const examTerm: PragatiExamTermScope = options?.examTerm || "all";
   const schoolCode = String(options?.schoolCode || "").trim();
-  // Prefer live ClassSubject / ExamSubject rows (order + maxMarks) when present.
-  const liveCatalog = pragatiLiveDefsFromInputs(
-    source,
-    options?.schoolCode,
-    options?.standard,
-  );
+  const isUpper404 = isUpperPrimary404Standard(options?.schoolCode, options?.standard);
+  // 24261004404 Std 6–8 ALWAYS uses the official 11-row line-wise template
+  // (GUJ, HIN, ENG, SS, MATH, SCI, ART, SAN, COMP, PE, GK) so subjects appear
+  // in exact card order and missing entries like Sanskrit stay visible.
+  const liveCatalog = isUpper404
+    ? null
+    : pragatiLiveDefsFromInputs(
+        source,
+        options?.schoolCode,
+        options?.standard,
+      );
 
   // Live path: 1:1 zip with named inputs — never fuzzy-rematch (that dropped marks).
   if (liveCatalog?.length) {
@@ -868,12 +873,14 @@ export function buildPragatiSubjectRows(
   } else {
     const catalog = pragatiSubjectDefsFor(options?.schoolCode, options?.standard);
     const pickInput = (def: PragatiSubjectDef): PragatiSubjectInput | null => {
-      for (let i = 0; i < inputs.length; i++) {
+      for (let i = 0; i < source.length; i++) {
         if (used.has(i)) continue;
-        const matched = matchPragatiSubject(inputs[i].name, catalog);
-        if (matched?.key === def.key) {
+        const matchedKey = isUpper404
+          ? upperPrimarySlot(source[i]!, catalog)
+          : matchPragatiSubject(source[i]!.name, catalog)?.key;
+        if (matchedKey === def.key) {
           used.add(i);
-          return inputs[i];
+          return source[i]!;
         }
       }
       return null;
@@ -884,9 +891,9 @@ export function buildPragatiSubjectRows(
       rows.push(computeSubjectRow(def, input, examTerm));
     }
 
-    for (let i = 0; i < inputs.length; i++) {
+    for (let i = 0; i < source.length; i++) {
       if (used.has(i)) continue;
-      const inp = inputs[i];
+      const inp = source[i]!;
       const name = String(inp.name || "").trim();
       if (!name) continue;
       const max =
@@ -1361,29 +1368,50 @@ export type UpperPrimaryResultRowLike = {
   } | null;
 };
 
-/** Same subject display order used by `print-builder.ts` (PE / ART / COMP at tail). */
+const UPPER_PRIMARY_404_SLOT_ORDER: Record<string, number> = {
+  guj: 0,
+  hin: 1,
+  eng: 2,
+  ss: 3,
+  math: 4,
+  sci: 5,
+  art: 6,
+  san: 7,
+  "san-misfile": 7,
+  comp: 8,
+  pe: 9,
+  gk: 10,
+};
+
+/** Exact line-wise display order from official 24261004404 Std 6–8 પ્રગતિપત્રક. */
 export function examSubjectDisplayRank(
   subject?: { code?: string | null; name?: string | null; sortOrder?: number | null } | null,
 ): number {
   if (!subject) return 9999;
-  const code = String(subject.code || "").trim().toUpperCase();
-  const name = String(subject.name || "");
-  if (code === "PE" || code === "PT" || /શા\.?\s*શિક્ષણ|શારીરિક|physical/i.test(name)) {
-    return 800;
+  const slot = upperPrimarySlot(
+    { code: subject.code, name: String(subject.name || "") },
+    PRAGATI_PATRAK_SUBJECTS,
+  );
+  if (slot in UPPER_PRIMARY_404_SLOT_ORDER) {
+    return UPPER_PRIMARY_404_SLOT_ORDER[slot]!;
   }
-  if (code === "ART" || code === "DWR" || /ચિત્ર/i.test(name)) {
-    return 810;
-  }
-  if (isComputerSubject(code, name)) {
-    return 820;
-  }
-  const base = subject.sortOrder ?? 700;
-  // Misfiled Sanskrit (code SS/SOCI with name "વિજ્ઞાન") shares sortOrder with SOCI in 8-A;
-  // place it immediately after SOCI so order matches ClassSubject & web print.
-  if ((code === "SS" || code === "SOCI") && norm(name) === norm("વિજ્ઞાન")) {
-    return base + 0.5;
-  }
-  return base;
+  return 100 + (subject.sortOrder ?? 700);
+}
+
+/** Whether a subject counts toward 24261004404 Std 6–8 totals in the given session (800 / 1000 / 1800). */
+export function upperPrimary404SessionCountsSubject(
+  code?: string | null,
+  name?: string | null,
+  session: "sem1" | "sem2" | "annual" = "sem1",
+): boolean {
+  const slot = upperPrimarySlot(
+    { code: code ?? null, name: String(name || "") },
+    PRAGATI_PATRAK_SUBJECTS,
+  );
+  const key = slot === "san-misfile" ? "san" : slot;
+  if (!UPPER_PRIMARY_404_COUNT_KEYS.has(key)) return false;
+  if (session === "sem1") return key !== "art" && key !== "pe" && key !== "gk";
+  return key !== "gk";
 }
 
 /**

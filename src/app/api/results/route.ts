@@ -28,6 +28,11 @@ import {
   secondaryStd10TermMeta,
   serializeExamTermMeta,
 } from "@/lib/results/exam-terms";
+import {
+  buildUpperPrimary404SubjectRowsFromResults,
+  isUpperPrimary404Standard,
+  pragatiSessionTotals,
+} from "@/lib/results/pragati-patrak";
 
 export async function GET(request: NextRequest) {
   try {
@@ -535,9 +540,58 @@ export async function POST(request: NextRequest) {
         byStudent.set(r.studentId, list);
       }
 
+      const schoolRow = await prisma.school.findUnique({
+        where: { id: session.schoolId },
+        select: { code: true, udiseCode: true },
+      });
+      const schoolCode = (schoolRow?.code || schoolRow?.udiseCode || "").trim();
+      const isUpper404 = isUpperPrimary404Standard(schoolCode, exam.standard);
+
       const summaryRows: { studentId: string; classKey: string; percentage: number; totalFinal: number; totalGrace: number; data: Record<string, unknown> }[] = [];
 
       for (const [studentId, studentResults] of byStudent) {
+        const st = studentResults[0]?.student;
+        const classKey =
+          st?.classId || `${st?.standard || exam.standard || ""}|${st?.section || exam.section || ""}`;
+
+        if (isUpper404) {
+          const pRows = buildUpperPrimary404SubjectRowsFromResults(studentResults, {
+            schoolCode,
+            standard: exam.standard,
+            termMeta: exam.termMeta,
+          });
+          if (pRows?.length) {
+            const sem1Count = pRows.filter(
+              (r) => r.sem1Max != null && (r.sem1Obtained != null || r.sem1Absent),
+            ).length;
+            const sem2Count = pRows.filter(
+              (r) => r.sem2Max != null && (r.sem2Obtained != null || r.sem2Absent),
+            ).length;
+            const activeSession: "sem1" | "sem2" | "annual" =
+              sem1Count === 0 && sem2Count > 0
+                ? "sem2"
+                : sem1Count > 0 && sem2Count >= 5
+                  ? "annual"
+                  : "sem1";
+            const tot = pragatiSessionTotals(pRows, activeSession, schoolCode, exam.standard);
+            const pct = tot.percentage ?? 0;
+            summaryRows.push({
+              studentId,
+              classKey,
+              percentage: pct,
+              totalFinal: tot.obtained,
+              totalGrace: 0,
+              data: {
+                totalMarks: tot.obtained,
+                percentage: pct,
+                grade: tot.grade || "E",
+                result: tot.result === "પાસ" ? "પાસ થાય છે" : "નાપાસ થાય છે",
+              },
+            });
+            continue;
+          }
+        }
+
         const subjectInputs = studentResults.map((r) => ({
           marksObtained: r.marksObtained,
           achievementMarks: r.achievementMarks,
@@ -546,11 +600,10 @@ export async function POST(request: NextRequest) {
           isAbsent: r.isAbsent,
         }));
         const totals = computeStudentTotals(subjectInputs, examRules);
-        const st = studentResults[0]?.student;
         summaryRows.push({
           studentId,
           // Rank is managed per class — never across divisions of the same exam
-          classKey: st?.classId || `${st?.standard || exam.standard || ""}|${st?.section || exam.section || ""}`,
+          classKey,
           percentage: totals.percentage,
           totalFinal: totals.totalFinal,
           totalGrace: totals.totalGrace,

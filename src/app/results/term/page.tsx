@@ -26,6 +26,14 @@ import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import { compareRollNumbers } from "@/lib/attendance";
 import type { ExamTermKey, MarksDisplayMode } from "@/lib/results/exam-terms";
 import { requiredMarksForTotal } from "@/lib/results/exam-rules";
+import {
+  UPPER_PRIMARY_404_PASS_OUT_OF_100,
+  UPPER_PRIMARY_404_TOTALS,
+  isUpperPrimary404Standard,
+  pragatiPercent,
+  upperPrimary404SessionCountsSubject,
+  upperPrimary404SessionForTerm,
+} from "@/lib/results/pragati-patrak";
 import { studentFullNameGu } from "@/lib/student-names";
 import { cn } from "@/lib/utils";
 
@@ -87,6 +95,7 @@ export default function TermMarksPage() {
   const [classId, setClassId] = useState(classIdParam);
   const [term, setTerm] = useState<ExamTermKey>(termParam);
   const [data, setData] = useState<{
+    schoolCode?: string;
     class: { id: string; name: string; standard: string; section: string };
     exam: { id: string };
     term: {
@@ -249,10 +258,23 @@ export default function TermMarksPage() {
     return n;
   }, [rows, data, paperOutOf, hasInternal]);
 
+  const isUpper404 = isUpperPrimary404Standard(
+    data?.schoolCode,
+    data?.class?.standard,
+  );
+  const session404 = data?.term
+    ? upperPrimary404SessionForTerm(data.term)
+    : "sem1";
+
   /** Per-student total / % / complete / pass-fail (grid + KPI mate ek j source) */
   const studentStatusOf = useCallback(
     (st: StudentRow) => {
-      const numeric = st.subjectMarks.filter((s) => s.subjectType === "numeric");
+      const allNumeric = st.subjectMarks.filter((s) => s.subjectType === "numeric");
+      const numeric = isUpper404
+        ? allNumeric.filter((s) =>
+            upperPrimary404SessionCountsSubject(s.subjectCode, s.subjectName, session404),
+          )
+        : allNumeric;
       let obtained = 0;
       let max = 0;
       let filled = 0;
@@ -273,18 +295,26 @@ export default function TermMarksPage() {
         filled += 1;
         const got = Number(sub.termValue || 0) + Number(sub.internalValue || 0);
         obtained += got;
-        // Pass rule: fakt paper hoy to term no configured pass (17/50, 26/80);
-        // paper+internal hoy to combined kul na 33% (round) — central rule
-        const passNeed =
-          !hasInternal &&
-          data?.term.passMarks != null &&
-          Number(data.term.passMarks) > 0
+        // Pass rule: 24261004404 Std 6-8 → 33/100; otherwise term pass or 33%
+        const passNeed = isUpper404
+          ? Math.round((UPPER_PRIMARY_404_PASS_OUT_OF_100 / 100) * subTotalMax)
+          : !hasInternal &&
+              data?.term.passMarks != null &&
+              Number(data.term.passMarks) > 0
             ? Number(data.term.passMarks)
             : requiredMarksForTotal(subTotalMax);
         if (got < passNeed) failedSubjects += 1;
       }
+      if (isUpper404) {
+        max = UPPER_PRIMARY_404_TOTALS[session404];
+      }
       const complete = numeric.length > 0 && filled >= numeric.length;
-      const pct = max > 0 ? Math.round((obtained / max) * 1000) / 10 : 0;
+      const pct = isUpper404
+        ? (filled > 0 ? pragatiPercent(obtained, max) ?? 0 : 0)
+        : max > 0
+          ? Math.round((obtained / max) * 1000) / 10
+          : 0;
+      const overallFail = isUpper404 && pct + 1e-9 < UPPER_PRIMARY_404_PASS_OUT_OF_100;
       return {
         obtained,
         max,
@@ -294,12 +324,12 @@ export default function TermMarksPage() {
         failedSubjects,
         status: !complete
           ? ("pending" as const)
-          : failedSubjects > 0
+          : failedSubjects > 0 || overallFail
             ? ("fail" as const)
             : ("pass" as const),
       };
     },
-    [data, hasInternal, paperOutOf],
+    [data, hasInternal, isUpper404, paperOutOf, session404],
   );
 
   const displayRows = useMemo(() => {
@@ -1014,10 +1044,21 @@ export default function TermMarksPage() {
                           totalSt > 0
                             ? Math.round((filled / totalSt) * 100)
                             : 0;
+                        const notCounted404 =
+                          isUpper404 &&
+                          !upperPrimary404SessionCountsSubject(
+                            s.subjectCode,
+                            s.subjectName,
+                            session404,
+                          );
                         return (
                         <th key={s.subjectCode} className={cn("p-2 text-center sticky top-0 z-20 shadow-[0_2px_6px_rgba(15,41,74,0.08)] min-w-[96px] text-xs font-medium text-slate-600 transition-colors", activeCol === subIdx ? "bg-blue-200/80" : "bg-slate-50")}>
                           <div className="font-semibold text-slate-700">{s.subjectName}</div>
-                          {entryAsTotal ? (
+                          {notCounted404 ? (
+                            <div className="text-[10px] font-medium text-slate-400">
+                              આ સત્રમાં —
+                            </div>
+                          ) : entryAsTotal ? (
                             <div className="text-[10px] font-normal text-emerald-600">
                               /{subMax}
                             </div>

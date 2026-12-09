@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import {
   getMarksSheetConfig,
   isStd10SectionA,
+  SONGADH_UPPER_PRIMARY_STD68_SUBJECTS,
   SONGADH_UPPER_PRIMARY_SUBJECTS,
   SONGADH_PRIMARY_CODE,
   songadhPrimarySubjectsForStandard,
@@ -368,18 +369,28 @@ function matchesUpperPrimarySubject(
   subject: ClassSubjectRecord,
   def: MarksSheetSubjectDef,
 ) {
-  if (subject.code.toUpperCase() === def.code.toUpperCase()) return true;
+  const c = subject.code.toUpperCase();
+  const dc = def.code.toUpperCase();
+  if (c === dc) return true;
   if (subject.name === def.name) return true;
-  if (def.code === "COMP" && /કોમ્પ્યુટર|કોમ્પ્યુટર|computer/i.test(subject.name)) return true;
-  if (def.code === "PE" && /શારીરિક|શા\.?\s*શિક્ષણ|physical/i.test(subject.name)) return true;
-  if (def.code === "GK" && /સામાન્ય|general knowledge|\bgk\b/i.test(subject.name)) return true;
+  if (dc === "SOCI" && (c === "SS" || /સામાજિક|સામાજીક|સા\.?વિજ્ઞાન|social/i.test(subject.name))) return true;
+  if (dc === "DWR" && (c === "ART" || /ચિત્ર/i.test(subject.name))) return true;
+  if (dc === "SANS" && (c === "SAN" || /સંસ્કૃત|sanskrit/i.test(subject.name))) return true;
+  if (dc === "COMP" && /કોમ્પ્યુટર|કમ્પ્યુટર|computer/i.test(subject.name)) return true;
+  if (dc === "PE" && /શારીરિક|શા\.?\s*શિક્ષણ|physical/i.test(subject.name)) return true;
+  if (dc === "GK" && /સામાન્ય|general knowledge|\bgk\b/i.test(subject.name)) return true;
   return false;
 }
 
-/** Add કોમ્પ્યુટર, શારીરિક શિક્ષણ, સામાન્ય જ્ઞાન on existing classes for school 24261004404. */
+/**
+ * School 24261004404:
+ * - Std 6–8: ensure all 11 subjects (including સંસ્કૃત) in exact પ્રગતિપત્રક line-wise order.
+ * - Other standards: ensure COMP, PE, GK extras.
+ */
 export async function ensureSongadhUpperPrimarySubjects(
   schoolId: string,
   classId: string,
+  standard?: string | null,
 ): Promise<boolean> {
   const school = await prisma.school.findUnique({
     where: { id: schoolId },
@@ -388,19 +399,33 @@ export async function ensureSongadhUpperPrimarySubjects(
   const codes = [school?.code, school?.udiseCode].map((c) => (c || "").trim());
   if (!codes.includes(SONGADH_UPPER_PRIMARY_CODE)) return false;
 
+  let std = String(standard || "").trim().replace(/^0+/, "");
+  if (!std) {
+    const cls = await prisma.schoolClass.findUnique({
+      where: { id: classId },
+      select: { standard: true },
+    });
+    std = String(cls?.standard || "").trim().replace(/^0+/, "");
+  }
+  const isStd68 = std === "6" || std === "7" || std === "8";
+  const targetDefs = isStd68
+    ? SONGADH_UPPER_PRIMARY_STD68_SUBJECTS
+    : SONGADH_UPPER_PRIMARY_SUBJECTS;
+
   const existing = await listClassSubjects(classId);
-  let order = existing.reduce((max, s) => Math.max(max, s.sortOrder), -1);
+  let tailOrder = existing.reduce((max, s) => Math.max(max, s.sortOrder), -1);
   const taken = new Set<string>();
   let changed = false;
 
-  for (const def of SONGADH_UPPER_PRIMARY_SUBJECTS) {
+  for (let idx = 0; idx < targetDefs.length; idx++) {
+    const def = targetDefs[idx]!;
     const found =
       existing.find(
         (s) => !taken.has(s.id) && s.code.toUpperCase() === def.code.toUpperCase(),
       ) ||
       existing.find((s) => !taken.has(s.id) && matchesUpperPrimarySubject(s, def));
+    const wantOrder = isStd68 ? idx : ++tailOrder;
     if (!found) {
-      order += 1;
       await prisma.classSubject.create({
         data: {
           classId,
@@ -409,7 +434,7 @@ export async function ensureSongadhUpperPrimarySubjects(
           shortName: def.shortName,
           type: def.type,
           maxMarks: 100,
-          sortOrder: order,
+          sortOrder: wantOrder,
           isActive: true,
         },
       });
@@ -417,13 +442,15 @@ export async function ensureSongadhUpperPrimarySubjects(
       continue;
     }
     taken.add(found.id);
+    const needSortUpdate = isStd68 && found.sortOrder !== idx;
     if (
       found.name !== def.name ||
       found.code !== def.code ||
       found.shortName !== def.shortName ||
       found.type !== def.type ||
       found.maxMarks !== 100 ||
-      !found.isActive
+      !found.isActive ||
+      needSortUpdate
     ) {
       await prisma.classSubject.update({
         where: { id: found.id },
@@ -434,6 +461,7 @@ export async function ensureSongadhUpperPrimarySubjects(
           type: def.type,
           maxMarks: 100,
           isActive: true,
+          ...(isStd68 ? { sortOrder: idx } : {}),
         },
       });
       changed = true;
@@ -517,8 +545,8 @@ export async function getClassMarksSheetConfig(
   }
 
   if (schoolId) {
-    // School 24261004404 — ensure COMP, PE, GK extras
-    const changed404 = await ensureSongadhUpperPrimarySubjects(schoolId, classId);
+    // School 24261004404 — ensure 11 subjects (Std 6–8 in exact line-wise order, incl. સંસ્કૃત)
+    const changed404 = await ensureSongadhUpperPrimarySubjects(schoolId, classId, standard);
     // School 24261004403 — ensure class-wise subjects are correct
     const changed403 = await ensureSongadhPrimarySubjects(schoolCode, classId, standard);
     // Std 10: A → Sanskrit; other sections → Hindi
@@ -901,14 +929,19 @@ export async function pruneExamSubjectsNotInConfig(
   );
   const keepNames = new Set(configSubjects.map((s) => s.name.trim()).filter(Boolean));
 
-  // Std 10 elective: migrate HIN↔SAN marks before any delete.
-  const keepLang = keepCodes.has("SAN")
-    ? ("SAN" as const)
-    : keepCodes.has("HIN")
-      ? ("HIN" as const)
-      : null;
-  if (keepLang) {
-    await rematerializeStd10LanguageExamSubject(examId, keepLang);
+  // Std 10 elective ONLY: migrate HIN↔SAN marks when Hindi and Sanskrit are mutually exclusive
+  // (never when both HIN and SAN/SANS exist, e.g. Std 6–8, and never outside Std 10).
+  const hasHin = keepCodes.has("HIN");
+  const hasSan = keepCodes.has("SAN") || keepCodes.has("SANS");
+  if (hasHin !== hasSan) {
+    const examRow = await prisma.exam.findUnique({
+      where: { id: examId },
+      select: { standard: true },
+    });
+    const examStd = String(examRow?.standard || "").trim().replace(/^0+/, "");
+    if (examStd === "10") {
+      await rematerializeStd10LanguageExamSubject(examId, hasSan ? "SAN" : "HIN");
+    }
   }
 
   const existing = await prisma.examSubject.findMany({ where: { examId } });
@@ -1028,6 +1061,10 @@ export async function syncExamSubjects(
   const byName = new Map(existing.map((s) => [s.name, s]));
   const used = new Set<string>();
 
+  const configCodes = new Set(configSubjects.map((s) => s.code.trim().toUpperCase()));
+  const allowStd10LangSwap =
+    configCodes.has("HIN") !== (configCodes.has("SAN") || configCodes.has("SANS"));
+
   for (let i = 0; i < configSubjects.length; i++) {
     const def = configSubjects[i]!;
     const aliasHit = existing.find(
@@ -1038,7 +1075,7 @@ export async function syncExamSubjects(
     );
     // Std 10: reuse the other language row in place so marks stay on same subjectId.
     const langSwapHit =
-      isStd10LanguageCode(def.code)
+      allowStd10LangSwap && isStd10LanguageCode(def.code)
         ? existing.find(
             (s) =>
               !used.has(s.id) &&
@@ -1153,7 +1190,7 @@ export async function ensureClassExam(
           : defaultExamTermMeta(2);
   const starterPassingMarks = isStd9 ? 17 : isStd10 ? 26 : 33;
 
-  let exam = await prisma.exam.findFirst({
+  const matchingExams = await prisma.exam.findMany({
     where: {
       schoolId,
       standard: schoolClass.standard,
@@ -1161,8 +1198,20 @@ export async function ensureClassExam(
       academicYear: schoolClass.academicYear,
       examType: "Annual",
     },
-    include: { subjects: { orderBy: { sortOrder: "asc" } } },
+    select: {
+      id: true,
+      _count: { select: { results: true } },
+    },
+    orderBy: { createdAt: "asc" },
   });
+  const pickedExam =
+    matchingExams.find((e) => e._count.results > 0) || matchingExams[0] || null;
+  let exam = pickedExam
+    ? await prisma.exam.findFirst({
+        where: { id: pickedExam.id },
+        include: { subjects: { orderBy: { sortOrder: "asc" } } },
+      })
+    : null;
 
   if (!exam) {
     const starterNumericMax = resolveExamSubjectMaxMarks(starterMeta);

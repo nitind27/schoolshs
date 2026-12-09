@@ -139,6 +139,21 @@ export const SONGADH_UPPER_PRIMARY_SUBJECTS: MarksSheetSubjectDef[] = [
   { name: "સામાન્ય જ્ઞાન", shortName: "સા.જ્ઞા", type: "numeric", code: "GK" },
 ];
 
+/** Canonical 11-subject line-wise list for school 24261004404 standards 6–8 (પ્રગતિપત્રક order). */
+export const SONGADH_UPPER_PRIMARY_STD68_SUBJECTS: MarksSheetSubjectDef[] = [
+  n100({ name: "ગુજરાતી", shortName: "ગુ", code: "GUJ" }),
+  n100({ name: "હિન્દી", shortName: "હિ", code: "HIN" }),
+  n100({ name: "અંગ્રેજી", shortName: "અં", code: "ENG" }),
+  n100({ name: "સામાજિક વિજ્ઞાન", shortName: "સા.વિ", code: "SOCI" }),
+  n100({ name: "ગણિત", shortName: "ગણિ", code: "MATH" }),
+  n100({ name: "વિજ્ઞાન", shortName: "વિજ્", code: "SCI" }),
+  n100({ name: "ચિત્રકામ", shortName: "ચિ", code: "DWR" }),
+  n100({ name: "સંસ્કૃત", shortName: "સં", code: "SANS" }),
+  n100({ name: "કોમ્પ્યુટર", shortName: "કમ્પ્યુ", code: "COMP" }),
+  n100({ name: "શારીરિક શિક્ષણ", shortName: "શા.શિ", code: "PE" }),
+  n100({ name: "સામાન્ય જ્ઞાન", shortName: "સા.જ્ઞા", code: "GK" }),
+];
+
 // ─── School 24261004403 — બાલવાટિકા Primary (Balvatika + Std 1–5) ────────────
 // Per-subject max (marks sheet):
 //   બાલવાટિકા     →  50   (5 subjects)
@@ -239,6 +254,11 @@ export function getMarksSheetConfig(
 ): MarksSheetConfig {
   const code = (schoolCode || "").trim();
   const std = String(standard || "").trim().replace(/^0+/, "");
+
+  // School 24261004404 — Upper Primary Std 6–8 (exact 11-subject પ્રગતિપત્રક order)
+  if (code === "24261004404" && ["6", "7", "8"].includes(std)) {
+    return buildConfig(SONGADH_UPPER_PRIMARY_STD68_SUBJECTS);
+  }
 
   // School 24261004403 — બાલવાટિકા Primary, Songadh
   if (code === "24261004403" || code === SONGADH_PRIMARY_CODE) {

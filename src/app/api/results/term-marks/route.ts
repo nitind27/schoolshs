@@ -133,6 +133,7 @@ export async function GET(request: NextRequest) {
 
     if (!termParam) {
       return NextResponse.json({
+        schoolCode,
         class: {
           id: schoolClass.id,
           name: schoolClass.name,
@@ -252,6 +253,7 @@ export async function GET(request: NextRequest) {
     );
 
     return NextResponse.json({
+      schoolCode,
       class: {
         id: schoolClass.id,
         name: schoolClass.name,

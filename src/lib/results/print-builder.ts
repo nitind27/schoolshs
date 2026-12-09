@@ -41,6 +41,7 @@ import type { Student } from "@/generated/prisma/client";
 import {
   buildPragatiSubjectRows,
   buildUpperPrimary404SubjectRowsFromResults,
+  examSubjectDisplayRank,
   isUpperPrimary404Standard,
   pragatiSessionTotals,
 } from "@/lib/results/pragati-patrak";
@@ -805,6 +806,9 @@ export async function buildExamPrintPayload(opts: {
     }
   }
 
+  const schoolCode404 = schoolRow?.code || schoolRow?.udiseCode || "";
+  const isUpper404 = isUpperPrimary404Standard(schoolCode404, examStd);
+
   const cards = await Promise.all(
     students.map(async (rawStudent) => {
       const student = String(rawStudent.childUid || "").trim()
@@ -861,7 +865,7 @@ export async function buildExamPrintPayload(opts: {
               return false;
             }
           }
-          if (isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
+          if (!isUpper404 && isComputerSubject(sub.code, sub.name) && !computerSubjectHasData) {
             return false;
           }
           // Std 10: only print the section language (10-A Sanskrit, else Hindi)
@@ -877,7 +881,11 @@ export async function buildExamPrintPayload(opts: {
           }
           return true;
         })
-        .sort((a, b) => secondaryTailRank(a) - secondaryTailRank(b));
+        .sort((a, b) =>
+          isUpper404
+            ? examSubjectDisplayRank(a) - examSubjectDisplayRank(b)
+            : secondaryTailRank(a) - secondaryTailRank(b),
+        );
 
       const resultLooksEmpty = (row: (typeof studentResults)[number] | undefined) =>
         !row ||
@@ -1212,8 +1220,6 @@ export async function buildExamPrintPayload(opts: {
       // ReportCard.result juno hoi shake (marks badlaya pachhi / juna pass-rule
       // vakhte banelo), jethi filter (resultStatus) pass kahe pan card par
       // "નાપાસ" chhapay evu thatu hatu. computedResult hoy to e j final.
-      const schoolCode404 = schoolRow?.code || schoolRow?.udiseCode || "";
-      const isUpper404 = isUpperPrimary404Standard(schoolCode404, examStd);
       const upperSession =
         normalizedSem === "sem2" ? "sem2" : normalizedSem === "all" ? "annual" : "sem1";
       const upperTotals = isUpper404

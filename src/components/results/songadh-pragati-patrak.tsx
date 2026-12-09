@@ -569,13 +569,23 @@ export function SongadhPragatiPatrakCard({
       absent1?: boolean;
       absent2?: boolean;
     };
-    // Display-only: paper + internal, then first/second, then stored obtained
+    const hasExplicitTerm =
+      extra.theory1 != null ||
+      extra.internal1 != null ||
+      extra.first != null ||
+      extra.theory2 != null ||
+      extra.internal2 != null ||
+      extra.second != null ||
+      Boolean(extra.absent1) ||
+      Boolean(extra.absent2);
     const obtainedFallback =
-      s.finalMarks != null && Number(s.finalMarks) > 0
-        ? Number(s.finalMarks)
-        : s.marksObtained != null && Number(s.marksObtained) > 0
-          ? Number(s.marksObtained)
-          : null;
+      hasExplicitTerm
+        ? null
+        : s.finalMarks != null && Number(s.finalMarks) > 0
+          ? Number(s.finalMarks)
+          : s.marksObtained != null && Number(s.marksObtained) > 0
+            ? Number(s.marksObtained)
+            : null;
     const first =
       combineTheoryInternal(extra.theory1, extra.internal1) ??
       (extra.first != null ? Number(extra.first) : null) ??
