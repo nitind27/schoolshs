@@ -211,6 +211,20 @@ export async function syncStudentPortalAccount(
 }
 
 /**
+ * Return an activated student's decrypted self-chosen password (admin-only visibility).
+ */
+export function readStudentSelfPassword(user: {
+  mustChangePassword: boolean;
+  emailVerified: boolean;
+  passwordEnc?: string | null;
+} | null | undefined): string | null {
+  if (!user || user.mustChangePassword || !user.emailVerified) {
+    return null;
+  }
+  return decryptUserPassword(user.passwordEnc);
+}
+
+/**
  * Inspect student activation state without ever exposing a student's chosen personal password.
  */
 export function readStudentPinState(user: {

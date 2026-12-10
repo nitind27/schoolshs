@@ -6,6 +6,9 @@ import QRCode from "qrcode";
 import {
   ArrowLeft,
   CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Printer,
   RefreshCw,
@@ -44,6 +47,8 @@ type SlipStudent = {
   mustChangePassword: boolean;
   isLegacyTemp: boolean;
   pin: string | null;
+  studentPassword?: string | null;
+  passwordChangedAt?: string | null;
   lastLoginAt: string | null;
 };
 
@@ -63,6 +68,8 @@ export default function StudentLoginSlipsPage() {
   const [selectedClass, setSelectedClass] = useState<ClassOption | null>(null);
   const [students, setStudents] = useState<SlipStudent[]>([]);
   const [summary, setSummary] = useState<SlipSummary | null>(null);
+  const [canViewStudentPassword, setCanViewStudentPassword] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [printTargets, setPrintTargets] = useState<SlipStudent[]>([]);
 
@@ -114,6 +121,8 @@ export default function StudentLoginSlipsPage() {
         if (!res.ok) throw new Error(data.error || "Failed to load");
         setSchool(data.school || null);
         setSelectedClass(data.schoolClass || null);
+        setCanViewStudentPassword(Boolean(data.canViewStudentPassword));
+        setRevealedIds({});
         setStudents(data.students || []);
         setSummary(data.summary || null);
         if (data.school?.code) {
@@ -183,6 +192,10 @@ export default function StudentLoginSlipsPage() {
       if (!res.ok) throw new Error(data.error || "Action failed");
       if (data.school) setSchool(data.school);
       if (data.schoolClass) setSelectedClass(data.schoolClass);
+      if (typeof data.canViewStudentPassword === "boolean") {
+        setCanViewStudentPassword(data.canViewStudentPassword);
+      }
+      setRevealedIds({});
       setStudents(data.students || []);
       setSummary(data.summary || null);
       if (data.school?.code) {
@@ -225,6 +238,52 @@ export default function StudentLoginSlipsPage() {
       return `${s.name} ${s.grNumber} ${s.rollNumber}`.toLowerCase().includes(q);
     });
   }, [students, search, statusFilter]);
+
+  const passwordStudents = useMemo(
+    () => filteredStudents.filter((s) => s.isActivated && Boolean(s.studentPassword)),
+    [filteredStudents],
+  );
+
+  const allPasswordsRevealed = useMemo(
+    () =>
+      passwordStudents.length > 0 &&
+      passwordStudents.every((s) => Boolean(revealedIds[s.studentId])),
+    [passwordStudents, revealedIds],
+  );
+
+  const toggleRevealPassword = (studentId: string) => {
+    setRevealedIds((prev) => ({ ...prev, [studentId]: !prev[studentId] }));
+  };
+
+  const toggleAllPasswords = () => {
+    if (!passwordStudents.length) return;
+    if (allPasswordsRevealed) {
+      setRevealedIds((prev) => {
+        const next = { ...prev };
+        for (const s of passwordStudents) {
+          delete next[s.studentId];
+        }
+        return next;
+      });
+      return;
+    }
+    setRevealedIds((prev) => {
+      const next = { ...prev };
+      for (const s of passwordStudents) {
+        next[s.studentId] = true;
+      }
+      return next;
+    });
+  };
+
+  const copyStudentPassword = async (studentName: string, password: string) => {
+    try {
+      await navigator.clipboard.writeText(password);
+      toast.success(`${studentName} નો પાસવર્ડ કૉપી થયો`);
+    } catch {
+      toast.error("પાસવર્ડ કૉપી કરવામાં ભૂલ થઈ");
+    }
+  };
 
   const classOptions = useMemo(
     () =>
@@ -401,7 +460,28 @@ export default function StudentLoginSlipsPage() {
                       <Users className="h-4 w-4 text-teal-700" />
                       <span>{selectedClass?.name || "વર્ગ"} — વિદ્યાર્થી PIN રજિસ્ટર ({filteredStudents.length})</span>
                     </div>
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      {canViewStudentPassword && passwordStudents.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={toggleAllPasswords}
+                          className="shrink-0"
+                        >
+                          {allPasswordsRevealed ? (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5 text-slate-600" />
+                              બધા પાસવર્ડ છુપાવો
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3.5 w-3.5 text-emerald-700" />
+                              બધા પાસવર્ડ બતાવો
+                            </>
+                          )}
+                        </Button>
+                      )}
                       <div className="relative flex-1 sm:w-64">
                         <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
@@ -438,7 +518,9 @@ export default function StudentLoginSlipsPage() {
                             <th className="px-3 py-2.5 w-16">Roll</th>
                             <th className="px-3 py-2.5 w-28">GR નંબર</th>
                             <th className="px-3 py-2.5">વિદ્યાર્થીનું નામ</th>
-                            <th className="px-3 py-2.5 w-40">સ્થિતિ / PIN</th>
+                            <th className="px-3 py-2.5 w-56">
+                              {canViewStudentPassword ? "સ્થિતિ / PIN / સ્વ-પાસવર્ડ" : "સ્થિતિ / PIN"}
+                            </th>
                             <th className="px-3 py-2.5 text-right w-52">કાર્યવાહી</th>
                           </tr>
                         </thead>
@@ -456,10 +538,68 @@ export default function StudentLoginSlipsPage() {
                               </td>
                               <td className="px-3 py-2.5">
                                 {st.isActivated ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                                    <CheckCircle2 className="h-3 w-3" />
-                                    સક્રિય (સ્વ-પાસવર્ડ)
-                                  </span>
+                                  <div className="space-y-1">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      સક્રિય (સ્વ-પાસવર્ડ)
+                                    </span>
+                                    {canViewStudentPassword &&
+                                      (st.studentPassword ? (
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 font-mono text-xs font-bold text-emerald-950 select-all">
+                                            {revealedIds[st.studentId]
+                                              ? st.studentPassword
+                                              : "••••••••"}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleRevealPassword(st.studentId)}
+                                            title={
+                                              revealedIds[st.studentId]
+                                                ? "પાસવર્ડ છુપાવો"
+                                                : "પાસવર્ડ બતાવો"
+                                            }
+                                            aria-label={
+                                              revealedIds[st.studentId]
+                                                ? "પાસવર્ડ છુપાવો"
+                                                : "પાસવર્ડ બતાવો"
+                                            }
+                                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                          >
+                                            {revealedIds[st.studentId] ? (
+                                              <EyeOff className="h-3.5 w-3.5" />
+                                            ) : (
+                                              <Eye className="h-3.5 w-3.5" />
+                                            )}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void copyStudentPassword(st.name, st.studentPassword!)
+                                            }
+                                            title="પાસવર્ડ કૉપી કરો"
+                                            aria-label="પાસવર્ડ કૉપી કરો"
+                                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                          >
+                                            <Copy className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <p className="text-[11px] text-slate-500">
+                                          પાસવર્ડ ઉપલબ્ધ નથી — &quot;નવો PIN&quot; થી ફરી સેટ કરાવી શકાય
+                                        </p>
+                                      ))}
+                                    {canViewStudentPassword && st.passwordChangedAt && (
+                                      <p className="text-[10px] text-slate-500">
+                                        સેટ તારીખ:{" "}
+                                        {new Date(st.passwordChangedAt).toLocaleDateString("en-IN", {
+                                          day: "2-digit",
+                                          month: "short",
+                                          year: "numeric",
+                                        })}
+                                      </p>
+                                    )}
+                                  </div>
                                 ) : st.pin ? (
                                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 font-mono text-xs font-black text-indigo-900">
                                     PIN: {st.pin}

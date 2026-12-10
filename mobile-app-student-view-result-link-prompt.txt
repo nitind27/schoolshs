@@ -1,0 +1,85 @@
+MOBILE APP UPDATE PROMPT — STUDENT "VIEW RESULT" OFFICIAL WEB LINK INTEGRATION
+
+IMPORTANT INSTRUCTION FOR APP DEVELOPER:
+Do NOT rewrite existing app login, dashboard, or other student screens. ONLY connect the **"View Result / પરિણામ જુઓ"** button in the logged-in Student App to the new public official result link API below so tapping it opens the student's exact official school marksheet/result card in WebView / In-App Browser WITHOUT requiring login.
+
+Backend Base URL: https://school.codeatinfotech.com
+
+================================================================================
+1. API DETAILS (AUTHENTICATED STUDENT PORTAL -> ENCODED PUBLIC LINK)
+================================================================================
+
+Option A (Recommended on "View Result" button tap — Dedicated Link API):
+- Endpoint:
+  `GET https://school.codeatinfotech.com/api/student-portal/result-link`
+  (Also supports `POST` with JSON body of the same optional parameters)
+- Headers:
+  `Authorization: Bearer <student_jwt_token>`
+  `Accept: application/json`
+- Optional Query Params (omit to automatically open the student's latest published result):
+  - `examId` (string, optional)
+  - `termKey` (string, optional — e.g. `mid1`, `mid2`, `final`)
+  - `sem` (string, optional — `sem1` | `sem2` | `all`)
+
+Success Response (`200 OK`):
+```json
+{
+  "success": true,
+  "url": "https://school.codeatinfotech.com/student-result/eyJzIjoi...<hmac_signature>",
+  "resultUrl": "https://school.codeatinfotech.com/student-result/eyJzIjoi...<hmac_signature>",
+  "path": "/student-result/eyJzIjoi...<hmac_signature>",
+  "token": "eyJzIjoi...<hmac_signature>",
+  "examId": "cmtiive6f002or7l6gvdo7whm",
+  "examName": "પ્રથમ સત્ર — ધોરણ 8 (2026-27)",
+  "academicYear": "2026-27",
+  "termKey": "mid1",
+  "sem": "sem1",
+  "links": [
+    {
+      "examId": "cmtiive6f002or7l6gvdo7whm",
+      "examName": "પ્રથમ સત્ર — ધોરણ 8 (2026-27)",
+      "academicYear": "2026-27",
+      "termKey": "mid1",
+      "termLabelEn": "First Semester",
+      "termLabelGu": "પ્રથમ સત્ર",
+      "sem": "sem1",
+      "token": "eyJzIjoi...<hmac_signature>",
+      "path": "/student-result/eyJzIjoi...<hmac_signature>",
+      "url": "https://school.codeatinfotech.com/student-result/eyJzIjoi...<hmac_signature>"
+    }
+  ]
+}
+```
+
+No Published Result Response (`404 Not Found`):
+```json
+{
+  "success": false,
+  "error": "No published result available yet",
+  "errorGu": "હજુ સુધી કોઈ પ્રકાશિત પરિણામ ઉપલબ્ધ નથી",
+  "url": null,
+  "resultUrl": null,
+  "links": []
+}
+```
+
+Option B (Already included in existing `GET /api/student-portal` response):
+- `data.resultUrl` and `data.student.resultUrl`: latest published result link (`https://school.codeatinfotech.com/student-result/...` or `null`).
+- `data.examSummary[i].resultUrl` and `data.student.reportCards[i].resultUrl`: direct encoded link for each specific exam/term card.
+
+================================================================================
+2. APP IMPLEMENTATION REQUIREMENTS ("VIEW RESULT" BUTTON)
+================================================================================
+
+1. **On Dashboard / Results Screen — "View Result / પરિણામ જુઓ" Button Tap**:
+   - If the tapped card already has `item.resultUrl` from `GET /api/student-portal`, open it immediately, OR call `GET https://school.codeatinfotech.com/api/student-portal/result-link` (passing `?examId=...&termKey=...` when tapping a specific exam card, or no query params for the main dashboard "View Result" button) with `Authorization: Bearer <token>`.
+   - Show a loading spinner on the button while fetching `resultUrl`.
+   - When `success === true` and `url` / `resultUrl` is returned:
+     - Open `resultUrl` (`https://school.codeatinfotech.com/student-result/<encoded-token>`) directly in an **In-App WebView** (with zoom/scroll enabled, `domStorageEnabled: true`, `javaScriptEnabled: true`) or system/Chrome Custom Tab browser.
+     - Do **NOT** pass cookies or ask the student to log in again — the `/student-result/<token>` web page is public (HMAC-signed token) and automatically displays that exact student's official result card in the exact web design (પ્રગતિપત્રક / Secondary / Higher Secondary / Annual Card).
+   - If `404` (`success === false`), show a clean alert/toast: `"હજુ સુધી કોઈ પ્રકાશિત પરિણામ ઉપલબ્ધ નથી (No published result available yet)"`.
+   - If `links.length > 1` on the Results list, optionally render each item from `links` with its `examName` / `termLabelGu` and a **"View Result"** button opening `link.url`.
+
+2. **Important Rules**:
+   - Never construct or alter the `<token>` string manually on the client — always use the exact `url` / `resultUrl` returned by the API (the token is HMAC-SHA256 signed by the backend).
+   - Keep existing `verifyToken` QR verification and marksheet request buttons intact if already present.

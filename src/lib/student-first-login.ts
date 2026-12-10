@@ -1,5 +1,5 @@
 import { AuthError, verifyPassword } from "@/lib/auth";
-import { passwordRecord } from "@/lib/user-password";
+import { passwordRecord, recordPasswordChange } from "@/lib/user-password";
 import { prisma } from "@/lib/db";
 import {
   createVerificationOtp,
@@ -277,6 +277,19 @@ export async function completeStudentFirstLogin(input: {
       },
     }),
   ]);
+
+  await recordPasswordChange({
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    schoolId: user.school?.id ?? null,
+    password: newPassword,
+    source: "self_change",
+    actorUserId: user.id,
+    actorRole: user.role,
+    actorName: user.name,
+  });
 
   return {
     ok: true as const,

@@ -5,7 +5,11 @@ import { mobileJson, mobileOptions } from "@/lib/mobile-api";
 import { compareRollNumbers } from "@/lib/attendance";
 import { enrolledStudentStatusFilter } from "@/lib/student-list-filters";
 import { findTeacherEditLinkClassIds } from "@/lib/edit-link-notifications";
-import { issueStudentLoginPin, readStudentPinState } from "@/lib/student-account";
+import {
+  issueStudentLoginPin,
+  readStudentPinState,
+  readStudentSelfPassword,
+} from "@/lib/student-account";
 import { studentListName } from "@/lib/student-names";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +18,11 @@ export async function OPTIONS(request: NextRequest) {
   return mobileOptions(request.headers.get("origin"));
 }
 
-async function loadClassSlipPayload(schoolId: string, classId: string) {
+async function loadClassSlipPayload(
+  schoolId: string,
+  classId: string,
+  { canViewStudentPassword = false }: { canViewStudentPassword?: boolean } = {},
+) {
   const [schoolClass, school, settings] = await Promise.all([
     prisma.schoolClass.findFirst({
       where: { id: classId, schoolId },
@@ -62,6 +70,7 @@ async function loadClassSlipPayload(schoolId: string, classId: string) {
           id: true,
           email: true,
           passwordEnc: true,
+          passwordChangedAt: true,
           mustChangePassword: true,
           emailVerified: true,
           lastLoginAt: true,
@@ -79,6 +88,9 @@ async function loadClassSlipPayload(schoolId: string, classId: string) {
 
   const items = students.map((st) => {
     const state = readStudentPinState(st.user);
+    const studentPassword = canViewStudentPassword
+      ? readStudentSelfPassword(st.user)
+      : null;
     return {
       studentId: st.id,
       name: studentListName(st),
@@ -91,6 +103,11 @@ async function loadClassSlipPayload(schoolId: string, classId: string) {
       mustChangePassword: state.mustChangePassword,
       isLegacyTemp: state.isLegacyTemp,
       pin: state.pendingPin,
+      studentPassword,
+      passwordChangedAt:
+        canViewStudentPassword && state.isActivated
+          ? (st.user?.passwordChangedAt?.toISOString() ?? null)
+          : null,
       lastLoginAt: st.user?.lastLoginAt?.toISOString() ?? null,
     };
   });
@@ -101,6 +118,7 @@ async function loadClassSlipPayload(schoolId: string, classId: string) {
       code: school?.code || "",
     },
     schoolClass,
+    canViewStudentPassword,
     students: items,
     summary: {
       total: items.length,
@@ -152,7 +170,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const payload = await loadClassSlipPayload(session.schoolId, classId);
+    const canViewStudentPassword = session.role === "school_admin";
+    const payload = await loadClassSlipPayload(session.schoolId, classId, {
+      canViewStudentPassword,
+    });
     return mobileJson({ classes, ...payload }, undefined, origin);
   } catch (e) {
     if (e instanceof AuthError) {
@@ -208,8 +229,11 @@ export async function POST(request: NextRequest) {
         );
       }
       const res = await issueStudentLoginPin(student);
+      const canViewStudentPassword = session.role === "school_admin";
       const classPayload = student.classId
-        ? await loadClassSlipPayload(session.schoolId, student.classId)
+        ? await loadClassSlipPayload(session.schoolId, student.classId, {
+            canViewStudentPassword,
+          })
         : null;
       return mobileJson(
         {
@@ -262,7 +286,9 @@ export async function POST(request: NextRequest) {
       if (issued.pin) issuedCount += 1;
     }
 
-    const payload = await loadClassSlipPayload(session.schoolId, classId);
+    const payload = await loadClassSlipPayload(session.schoolId, classId, {
+      canViewStudentPassword: session.role === "school_admin",
+    });
     return mobileJson(
       {
         success: true,
