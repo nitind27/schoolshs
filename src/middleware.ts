@@ -19,6 +19,7 @@ const PUBLIC_PATHS = [
   "/verify/result",
   "/api/verify/result",
   "/staff-result",
+  "/student-result",
   "/api/results/release-link/public",
   "/api/auth/logout",
   "/api/health",

@@ -28,6 +28,11 @@ import { assignRanks } from "@/lib/results/calculations";
 import { loadSchoolExamRules } from "@/lib/results/exam-stats";
 import { formatBoardSeatNumber } from "@/lib/exam-seat-series";
 import { createResultVerifyToken } from "@/lib/results/verify-token";
+import {
+  createStudentResultToken,
+  studentResultPath,
+} from "@/lib/results/student-result-token";
+import { resolvePublicBaseUrl } from "@/lib/public-url";
 import { syncGrEntryForStudent } from "@/lib/gr-student-sync";
 import { logStudentEdits, studentAuditLabel } from "@/lib/change-log";
 
@@ -192,6 +197,7 @@ export async function OPTIONS(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   const origin = request.headers.get("origin");
+  const baseUrl = resolvePublicBaseUrl(request);
   try {
     const session = await requireStudentAuth();
     const rules = await loadSchoolExamRules(session.schoolId);
@@ -421,6 +427,17 @@ export async function GET(request: NextRequest) {
               termKey: term.key,
             })
           : undefined;
+        const resultToken = student.schoolId
+          ? await createStudentResultToken({
+              schoolId: student.schoolId,
+              studentId: student.id,
+              examId,
+              termKey: term.key,
+              sem: cardRows ? sessionKey : undefined,
+            })
+          : undefined;
+        const resultPath = resultToken ? studentResultPath(resultToken) : undefined;
+        const resultUrl = resultPath ? `${baseUrl}${resultPath}` : undefined;
         const termRank =
           cardRows && summary.result === "pass"
             ? (upper404RankMap.get(`${examId}::${sessionKey}`) ?? null)
@@ -428,6 +445,9 @@ export async function GET(request: NextRequest) {
         examSummary.push({
           examId,
           verifyToken,
+          resultToken,
+          resultPath,
+          resultUrl,
           examName: labels404?.examName || exam.name,
           examType: labels404?.examType || exam.examType,
           academicYear: exam.academicYear,
@@ -535,6 +555,27 @@ export async function GET(request: NextRequest) {
                     labels404 && activeSession !== "annual" ? labels404.termKey : undefined,
                 })
               : undefined,
+          ...(await (async () => {
+            if (!rc.examId || !student.schoolId) return {};
+            const rt = await createStudentResultToken({
+              schoolId: student.schoolId,
+              studentId: student.id,
+              examId: rc.examId,
+              termKey:
+                labels404 && activeSession !== "annual" ? labels404.termKey : undefined,
+              sem: cardRows
+                ? activeSession === "annual"
+                  ? "all"
+                  : activeSession
+                : undefined,
+            });
+            const rp = studentResultPath(rt);
+            return {
+              resultToken: rt,
+              resultPath: rp,
+              resultUrl: `${baseUrl}${rp}`,
+            };
+          })()),
         };
       }),
     );
@@ -588,6 +629,11 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    const latestResultUrl =
+      reportCardsWithVerify[0]?.resultUrl ||
+      examSummary[0]?.resultUrl ||
+      null;
+
     return mobileJson(
       {
         student: {
@@ -596,10 +642,12 @@ export async function GET(request: NextRequest) {
           reportCards: reportCardsWithVerify,
           examSeatAssignments,
           examSummary,
+          resultUrl: latestResultUrl,
           seatNumber: examSeatAssignments[0]?.seatNumber || "",
           examSeatNumber: examSeatAssignments[0]?.seatNumber || "",
           boardSeatNumber,
         },
+        resultUrl: latestResultUrl,
         examSummary,
         rules,
       },
