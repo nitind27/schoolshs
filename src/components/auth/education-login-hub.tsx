@@ -10,6 +10,7 @@ import {
   Building2,
   ArrowRight,
   ArrowLeft,
+  Download,
   Eye,
   EyeOff,
   Check,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { SchoolLogo } from "@/components/brand/school-logo";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { usePwaInstall } from "@/components/pwa/pwa-provider";
 import { LoginBrandBook } from "@/components/auth/login-brand-book";
 import { LoginCaptcha } from "@/components/auth/login-captcha";
 import { LoginLockBanner } from "@/components/auth/login-lock-banner";
@@ -50,6 +52,7 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = useT();
+  const { canShowInstall, promptInstall } = usePwaInstall();
   const mainScrollRef = useRef<HTMLDivElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const portalParam = searchParams.get("portal");
@@ -602,6 +605,17 @@ export function EducationLoginHub({ next = "/dashboard" }: { next?: string }) {
           </nav>
 
           <div className="auth-login-navbar-actions">
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={() => void promptInstall()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700/20 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors cursor-pointer"
+                title={t("pwa.installApp")}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t("pwa.installShort")}</span>
+              </button>
+            )}
             <LanguageSwitcher variant="login" />
             <Link href="/" className="auth-login-home-link">
               <ArrowLeft className="h-3.5 w-3.5" />

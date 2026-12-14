@@ -21,6 +21,7 @@ import {
   Lock,
   Send,
   CheckCircle2,
+  Download,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { FooterHolidayCalendar } from "@/components/landing/footer-holiday-calendar";
 import { LandingHeroSlider } from "@/components/landing/landing-hero-slider";
 import { LandingExpertModal } from "@/components/landing/landing-expert-modal";
+import { usePwaInstall } from "@/components/pwa/pwa-provider";
 import { useT } from "@/i18n/locale-provider";
 import {
   CONTACT_LIMITS,
@@ -177,6 +179,7 @@ function useScrollReveal() {
 
 export function SchoolLandingPage() {
   const t = useT();
+  const { isStandalone, canShowInstall, promptInstall } = usePwaInstall();
   const pageRef = useScrollReveal();
   const [scrolled, setScrolled] = useState(false);
   const [form, setForm] = useState({
@@ -287,6 +290,17 @@ export function SchoolLandingPage() {
 
           <div className="lp-header-actions">
             <LanguageSwitcher variant="compact" />
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={() => void promptInstall()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700/20 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors cursor-pointer"
+                title={t("pwa.installApp")}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t("pwa.installApp")}</span>
+              </button>
+            )}
             <Link href="/login" className="lp-btn-enter">
               {t("landing.ctaPortal")}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -595,6 +609,16 @@ export function SchoolLandingPage() {
                   {t("landing.ctaPortal")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
+                {!isStandalone && (
+                  <button
+                    type="button"
+                    onClick={() => void promptInstall()}
+                    className="lp-footer-btn-ghost inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {t("pwa.installApp")}
+                  </button>
+                )}
                 <a href="#contact" className="lp-footer-btn-ghost">
                   {t("landing.navContact")}
                 </a>

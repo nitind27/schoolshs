@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronDown,
+  Download,
   History,
   Languages,
   LogOut,
@@ -20,6 +21,7 @@ import { NavbarChatButton } from "@/components/layout/navbar-chat";
 import { NavbarLetterheadButton } from "@/components/layout/navbar-letterhead";
 import { NavbarMegaMenu } from "@/components/layout/navbar-mega-menu";
 import { NavbarGrSearch } from "@/components/layout/navbar-gr-search";
+import { usePwaInstall } from "@/components/pwa/pwa-provider";
 import { toast } from "@/components/ui/toast";
 import { AUTH_CHANGED_EVENT, notifyAuthChanged } from "@/lib/auth-client";
 import "./top-navbar.css";
@@ -54,6 +56,7 @@ export function TopNavbar({
   const router = useRouter();
   const pathname = usePathname();
   const { locale, setLocale } = useLocale();
+  const { isStandalone, canShowInstall, promptInstall } = usePwaInstall();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [todayChip, setTodayChip] = useState("");
   const [langOpen, setLangOpen] = useState(false);
@@ -238,6 +241,17 @@ export function TopNavbar({
             {showLetterhead && <NavbarLetterheadButton role={user?.role} />}
             {showChat && <NavbarChatButton role={user?.role} />}
             {showNotifications && <NotificationBell />}
+            {canShowInstall && (
+              <button
+                type="button"
+                onClick={() => void promptInstall()}
+                className="tn-btn"
+                title={t("pwa.installApp")}
+                aria-label={t("pwa.installApp")}
+              >
+                <Download className="h-[1.05rem] w-[1.05rem]" />
+              </button>
+            )}
           </div>
 
           <span className="tn-divider hidden sm:block" aria-hidden />
@@ -366,6 +380,20 @@ export function TopNavbar({
                     <Palette className="h-4 w-4 text-amber-600" />
                     થીમ સેટિંગ્સ
                   </Link>
+                )}
+
+                {!isStandalone && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      void promptInstall();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
+                  >
+                    <Download className="h-4 w-4 text-emerald-600" />
+                    {t("pwa.installApp")}
+                  </button>
                 )}
 
                 <button

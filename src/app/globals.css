@@ -851,3 +851,23 @@ html.locale-en {
 }
 
 /* Shared dialogs — styles live in components/ui/modal.css */
+
+/* ── PWA / Software-mode polish ────────────────────────────── */
+html[data-pwa-standalone="true"],
+html[data-pwa-standalone="true"] body {
+  overscroll-behavior-y: contain;
+}
+
+html[data-pwa-standalone="true"] .tn-shell,
+html[data-pwa-standalone="true"] .shell-aside,
+html[data-pwa-standalone="true"] .lp-header {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+}

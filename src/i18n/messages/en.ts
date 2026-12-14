@@ -5793,6 +5793,29 @@ const en = {
     back: "Back to gallery",
     notFound: "Activity not found",
   },
+  pwa: {
+    installApp: "Install App",
+    installShort: "Install",
+    installTitle: "Install Codeat Education",
+    installDesc:
+      "Run as desktop or mobile software — quick launch, dedicated app window, and no browser address bar.",
+    installNow: "Install Software",
+    installedToast:
+      "App installed! Open Codeat Education from your desktop or home screen.",
+    iosStep1: "Tap the Share button in Safari",
+    iosStep2: 'Scroll down and tap "Add to Home Screen"',
+    browserHint:
+      "In Chrome or Edge, click the Install icon in the address bar (or browser menu → Install Codeat Education).",
+    updateReady: "New app version ready",
+    updateNow: "Update now",
+    offlineTitle: "You're offline",
+    offlineDesc:
+      "Codeat Education needs an internet connection to sync school records and portals. Reconnect and try again.",
+    offlineBanner: "Offline — waiting for internet connection",
+    backOnline: "Back online",
+    retry: "Try again",
+    dismiss: "Later",
+  },
 } as const;
 
 export type Messages = {

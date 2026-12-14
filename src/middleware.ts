@@ -39,6 +39,10 @@ const PUBLIC_PATHS = [
   "/student-edit",
   "/api/student-edit-link",
   "/logo",
+  "/pwa",
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/offline",
 ];
 
 const ROLE_ROUTES: Record<string, UserRole[]> = {
@@ -473,6 +477,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|apple-touch-icon.png|logo/|shs/|video/|banner/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|apple-touch-icon.png|manifest.webmanifest|sw.js|pwa/|logo/|shs/|video/|banner/).*)",
   ],
 };

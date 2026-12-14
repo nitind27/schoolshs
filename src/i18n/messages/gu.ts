@@ -5736,6 +5736,29 @@ const gu: Messages = {
     back: "ગેલેરી પર પાછા",
     notFound: "પ્રવૃત્તિ મળી નહીં",
   },
+  pwa: {
+    installApp: "એપ ઇન્સ્ટોલ કરો",
+    installShort: "ઇન્સ્ટોલ",
+    installTitle: "Codeat Education ઇન્સ્ટોલ કરો",
+    installDesc:
+      "ડેસ્કટોપ કે મોબાઇલ સોફ્ટવેરની જેમ વાપરો — ઝડપી લોન્ચ, અલગ એપ વિન્ડો અને બ્રાઉઝર બાર વગર.",
+    installNow: "સોફ્ટવેર ઇન્સ્ટોલ કરો",
+    installedToast:
+      "એપ ઇન્સ્ટોલ થઈ ગઈ! હવે ડેસ્કટોપ અથવા હોમ સ્ક્રીન પરથી ખોલો.",
+    iosStep1: "Safari માં Share બટન દબાવો",
+    iosStep2: 'નીચે સ્ક્રોલ કરી "Add to Home Screen" પસંદ કરો',
+    browserHint:
+      "Chrome કે Edge માં એડ્રેસ બારમાં Install આઇકોન (અથવા મેનૂ → Install Codeat Education) પર ક્લિક કરો.",
+    updateReady: "એપનું નવું અપડેટ તૈયાર છે",
+    updateNow: "અપડેટ કરો",
+    offlineTitle: "ઇન્ટરનેટ કનેક્શન નથી",
+    offlineDesc:
+      "શાળાના રેકોર્ડ અને પોર્ટલ સિંક કરવા માટે ઇન્ટરનેટ જરૂરી છે. કનેક્શન ચકાસી ફરી પ્રયાસ કરો.",
+    offlineBanner: "ઓફલાઇન — ઇન્ટરનેટની રાહ જોઈ રહ્યા છીએ",
+    backOnline: "ફરી ઓનલાઇન થયા",
+    retry: "ફરી પ્રયાસ કરો",
+    dismiss: "પછી",
+  },
 };
 
 export default gu;

@@ -19,6 +19,7 @@ import { SidebarCollapseProvider } from "@/components/layout/sidebar-collapse";
 import { SchoolThemeProvider } from "@/components/theme/school-theme";
 import { SchoolFeatureRouteGuard } from "@/components/school/school-feature-route-guard";
 import { NoticePopupModal } from "@/components/layout/notice-popup-modal";
+import { PwaProvider } from "@/components/pwa/pwa-provider";
 
 function LayoutForRole({ role, children }: { role: UserRole; children: React.ReactNode }) {
   switch (role) {
@@ -40,6 +41,7 @@ function LayoutForRole({ role, children }: { role: UserRole; children: React.Rea
 function isPublicPath(pathname: string) {
   return (
     pathname === "/login" ||
+    pathname === "/offline" ||
     pathname === "/privacy" ||
     pathname.startsWith("/privacy/") ||
     pathname === "/contact" ||
@@ -265,15 +267,17 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <LocaleProvider>
-      <SidebarCollapseProvider>
-        <Toaster />
-        <Suspense fallback={null}>
-          <RouteProgressGate />
-        </Suspense>
-        <AppShellInner>{children}</AppShellInner>
-        <SchoolThemeProvider />
-        <HelpChatbot />
-      </SidebarCollapseProvider>
+      <PwaProvider>
+        <SidebarCollapseProvider>
+          <Toaster />
+          <Suspense fallback={null}>
+            <RouteProgressGate />
+          </Suspense>
+          <AppShellInner>{children}</AppShellInner>
+          <SchoolThemeProvider />
+          <HelpChatbot />
+        </SidebarCollapseProvider>
+      </PwaProvider>
     </LocaleProvider>
   );
 }
