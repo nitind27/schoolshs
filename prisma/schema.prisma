@@ -72,6 +72,8 @@ model School {
   helpConversations      HelpConversation[]
   changeLogs             ChangeLog[]
   lcDrafts               StudentLcDraft[]
+  schoolEvents           SchoolEvent[]
+  eventPasses            EventPass[]
 
   @@index([isActive])
   @@index([district])
@@ -785,6 +787,7 @@ model SchoolClass {
   studentEditLinks    StudentEditLink[]
   marksGrants         StaffMarksGrant[]
   supervisorClasses   StaffSupervisorClass[]
+  eventPasses         EventPass[]
 
   @@unique([schoolId, standard, section, stream, academicYear])
   @@index([schoolId])
@@ -1061,6 +1064,7 @@ model Student {
   generalRegisterEntries GeneralRegisterEntry[]
   activityParticipants   ActivityParticipant[]
   lcDraft                StudentLcDraft?
+  eventPasses            EventPass[]
 
   @@unique([schoolId, aadhaarNumber])
   @@index([schoolId])
@@ -1944,4 +1948,62 @@ model GalleryImage {
 
   @@index([titleId])
   @@map("galleryimage")
+}
+
+// ─── School Event Passes (date-wise stored, class-wise A4 printable passes) ───
+model SchoolEvent {
+  id                    String   @id @default(cuid())
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  schoolId              String
+  school                School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name                  String
+  nameGu                String?
+  /// ISO date YYYY-MM-DD — stored date-wise
+  eventDate             String
+  eventTime             String?
+  venue                 String?
+  academicYear          String   @default("2026-27")
+  /// Default number of parents/guests allowed with the student
+  defaultPersonsAllowed Int      @default(3)
+  /// Print density on A4 sheet: 4, 6, or 8 passes per page
+  passPerPage           Int      @default(6)
+  theme                 String   @default("royal")
+  notes                 String?  @db.Text
+  createdById           String?
+
+  passes EventPass[]
+
+  @@index([schoolId, eventDate])
+  @@index([schoolId, createdAt])
+  @@map("schoolevent")
+}
+
+model EventPass {
+  id                  String       @id @default(cuid())
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  eventId             String
+  event               SchoolEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  schoolId            String
+  school              School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  studentId           String
+  student             Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classId             String?
+  schoolClass         SchoolClass? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  passNumber          String
+  personsAllowed      Int          @default(3)
+  classNameSnapshot   String?
+  studentNameSnapshot String
+  grNumberSnapshot    String?
+  rollNumberSnapshot  String?
+  /// ISO date YYYY-MM-DD — date-wise pass storage
+  issuedDate          String
+
+  @@unique([eventId, studentId])
+  @@unique([eventId, passNumber])
+  @@index([schoolId, issuedDate])
+  @@index([eventId, classId])
+  @@index([studentId])
+  @@map("eventpass")
 }

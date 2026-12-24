@@ -310,7 +310,8 @@ export async function middleware(request: NextRequest) {
   if (
     (pathname.startsWith("/api/uploads/students/") ||
       pathname.startsWith("/api/uploads/staff/") ||
-      pathname.startsWith("/api/uploads/gallery/")) &&
+      pathname.startsWith("/api/uploads/gallery/") ||
+      pathname.startsWith("/api/uploads/schools/")) &&
     session.schoolId &&
     ["school_admin", "supervisor", "teacher", "clerk", "ca"].includes(session.role)
   ) {
@@ -356,10 +357,12 @@ export async function middleware(request: NextRequest) {
       "/staff/payroll",
       "/staff/holidays",
       "/activities",
+      "/events",
       "/gallery",
       "/api/staff-hr",
       "/api/holidays",
       "/api/activities",
+      "/api/events",
       "/api/gallery",
       "/api/uploads/gallery",
       "/chat",

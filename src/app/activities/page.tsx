@@ -13,6 +13,7 @@ import {
   MapPin,
   PartyPopper,
   Plus,
+  Ticket,
   Trash2,
   Users,
   X,
@@ -189,10 +190,18 @@ export default function ActivitiesPage() {
         { label: t("activities.title") },
       ]}
       actions={
-        <button type="button" className="act-btn-primary" onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          {t("activities.add")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/events">
+            <Button variant="outline" className="gap-2">
+              <Ticket className="h-4 w-4 text-teal-700" />
+              {t("nav.eventPasses")}
+            </Button>
+          </Link>
+          <button type="button" className="act-btn-primary" onClick={openCreate}>
+            <Plus className="h-4 w-4" />
+            {t("activities.add")}
+          </button>
+        </div>
       }
     >
       <div className="act-page">

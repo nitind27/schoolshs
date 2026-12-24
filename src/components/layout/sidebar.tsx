@@ -39,6 +39,7 @@ import {
   UserX,
   Images,
   Megaphone,
+  Ticket,
 } from "lucide-react";
 import { SchoolLogo } from "@/components/brand/school-logo";
 import { cn } from "@/lib/utils";
@@ -304,6 +305,13 @@ const useNavGroups = (
         href: "/activities",
         label: t("nav.activities"),
         icon: Trophy,
+        featureKey: "activities",
+      },
+      {
+        type: "link",
+        href: "/events",
+        label: t("nav.eventPasses"),
+        icon: Ticket,
         featureKey: "activities",
       },
       {

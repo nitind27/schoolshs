@@ -1,0 +1,845 @@
+/* Event Passes — Executive Perforated Ticket / VIP Pass on Exact A4 Portrait */
+
+.ep-preview-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #f1f5f9 0%, #e2e8f0 100%);
+  overflow-x: auto;
+}
+
+.ep-print-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  align-items: center;
+  font-family: var(--font-noto-gujarati), var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.ep-a4-sheet {
+  width: 198mm;
+  height: 280mm;
+  background: #ffffff;
+  padding: 2mm;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+  border: 1px solid #cbd5e1;
+  border-radius: 2mm;
+  box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+.ep-sheet-hdr {
+  height: 4.5mm;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 7.2pt;
+  color: #475569;
+  border-bottom: 0.25mm solid #cbd5e1;
+  padding-bottom: 0.8mm;
+  line-height: 1;
+}
+
+.ep-sheet-hdr__left {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 72%;
+}
+
+.ep-sheet-hdr__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 1mm;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ep-ico-cut {
+  width: 2.8mm;
+  height: 2.8mm;
+}
+
+/* Grid sizing inside 194mm × 273mm usable inner sheet */
+.ep-sheet-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+}
+
+.ep-sheet-grid--d4 {
+  grid-template-rows: repeat(2, 132.5mm);
+  gap: 3.5mm;
+}
+
+.ep-sheet-grid--d6 {
+  grid-template-rows: repeat(3, 87.5mm);
+  gap: 3mm;
+}
+
+.ep-sheet-grid--d8 {
+  grid-template-rows: repeat(4, 65.2mm);
+  gap: 2.2mm;
+}
+
+.ep-slot {
+  width: 100%;
+  height: 100%;
+  padding: 0.8mm;
+  border: 0.28mm dashed #cbd5e1;
+  border-radius: 2.2mm;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* ── Ticket / VIP Pass Theme Tokens ────────────────────── */
+.ep-tkt {
+  --ep-p1: #0b2343;
+  --ep-p2: #173b6c;
+  --ep-gold: #d4a017;
+  --ep-gold-soft: #fef3c7;
+  --ep-tint: #f1f5fb;
+  --ep-tint-line: #dbe6f5;
+  --ep-stub-bg: #0f294a;
+  --ep-stub-text: #ffffff;
+
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  border: 0.5mm solid var(--ep-p1);
+  border-radius: 2.4mm;
+  overflow: hidden;
+  background: #ffffff;
+  color: #0f172a;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.ep-tkt[data-theme-variant="emerald"] {
+  --ep-p1: #064e3b;
+  --ep-p2: #047857;
+  --ep-gold: #d97706;
+  --ep-gold-soft: #fef3c7;
+  --ep-tint: #eefbf5;
+  --ep-tint-line: #c6eedc;
+  --ep-stub-bg: #053e2f;
+}
+
+.ep-tkt[data-theme-variant="maroon"] {
+  --ep-p1: #721422;
+  --ep-p2: #9b1c31;
+  --ep-gold: #d4a017;
+  --ep-gold-soft: #fef3c7;
+  --ep-tint: #fdf2f4;
+  --ep-tint-line: #f6ced6;
+  --ep-stub-bg: #5e101c;
+}
+
+.ep-tkt[data-theme-variant="indigo"] {
+  --ep-p1: #27246e;
+  --ep-p2: #0f766e;
+  --ep-gold: #38bdf8;
+  --ep-gold-soft: #e0f2fe;
+  --ep-tint: #f0f4ff;
+  --ep-tint-line: #d5e0fc;
+  --ep-stub-bg: #1e1b57;
+}
+
+/* ── Left Main Pass ────────────────────────────────────── */
+.ep-tkt__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.ep-tkt__watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0.06;
+  z-index: 0;
+}
+
+.ep-tkt__watermark-img {
+  width: 28mm;
+  height: 28mm;
+  object-fit: contain;
+  filter: grayscale(30%);
+}
+
+/* Header */
+.ep-tkt__head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+  background: linear-gradient(135deg, var(--ep-p1) 0%, var(--ep-p2) 100%);
+  color: #ffffff;
+  padding: 1.7mm 2.2mm;
+  border-bottom: 0.65mm solid var(--ep-gold);
+  flex-shrink: 0;
+}
+
+.ep-tkt__crest {
+  width: 9mm;
+  height: 9mm;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 0.6mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 0.35mm solid var(--ep-gold);
+  overflow: hidden;
+}
+
+.ep-tkt__logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ep-tkt__school {
+  flex: 1;
+  min-width: 0;
+}
+
+.ep-tkt__trust {
+  margin: 0 0 0.2mm;
+  font-size: 5pt;
+  font-weight: 600;
+  color: #fde68a;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-tkt__school-name {
+  margin: 0;
+  font-size: 8.3pt;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-tkt__school-sub {
+  margin: 0.25mm 0 0;
+  font-size: 5.3pt;
+  color: #e2e8f0;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Event Ribbon */
+.ep-tkt__event {
+  position: relative;
+  z-index: 1;
+  background: var(--ep-tint);
+  border-bottom: 0.25mm solid var(--ep-tint-line);
+  padding: 1.4mm 2.2mm;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7mm;
+  flex-shrink: 0;
+}
+
+.ep-tkt__event-row {
+  display: flex;
+  align-items: center;
+  gap: 1.4mm;
+  min-width: 0;
+}
+
+.ep-tkt__event-pill {
+  flex-shrink: 0;
+  background: var(--ep-p1);
+  color: #fde68a;
+  font-size: 5.2pt;
+  font-weight: 800;
+  padding: 0.45mm 1.3mm;
+  border-radius: 0.9mm;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+}
+
+.ep-tkt__event-name {
+  margin: 0;
+  font-size: 9pt;
+  font-weight: 900;
+  color: var(--ep-p1);
+  line-height: 1.18;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-tkt__event-sub {
+  margin: 0;
+  font-size: 6.4pt;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-tkt__meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2.2mm;
+}
+
+.ep-tkt__meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7mm;
+  font-size: 6.4pt;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.ep-tkt__meta-item--venue {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-tkt__ico {
+  width: 2.5mm;
+  height: 2.5mm;
+  color: var(--ep-p2);
+  flex-shrink: 0;
+}
+
+/* Student Area — Open Typography */
+.ep-tkt__student {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  padding: 1.8mm 2.4mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ep-tkt__lbl {
+  display: block;
+  font-size: 5.5pt;
+  font-weight: 700;
+  color: #64748b;
+  line-height: 1.1;
+  margin-bottom: 0.4mm;
+}
+
+.ep-tkt__student-name {
+  font-size: 10.2pt;
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.22;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.ep-tkt__specs {
+  margin-top: 1.8mm;
+  padding-top: 1.4mm;
+  border-top: 0.25mm solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5mm;
+}
+
+.ep-tkt__spec {
+  min-width: 0;
+  flex: 1;
+}
+
+.ep-tkt__spec span {
+  display: block;
+  font-size: 5.2pt;
+  font-weight: 700;
+  color: #64748b;
+  line-height: 1.1;
+}
+
+.ep-tkt__spec strong {
+  display: block;
+  font-size: 7.8pt;
+  font-weight: 800;
+  color: var(--ep-p1);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-tkt__spec-sep {
+  width: 0.25mm;
+  height: 5.5mm;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+
+/* Minimal Footer */
+.ep-tkt__foot {
+  position: relative;
+  z-index: 1;
+  padding: 1.1mm 2.4mm;
+  border-top: 0.25mm solid #f1f5f9;
+  background: #fafafa;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5mm;
+  font-size: 5.6pt;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+.ep-tkt__code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 5.4pt;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+/* ── Ticket Perforation Seam with Semicircular Notches ── */
+.ep-tkt__perf {
+  width: 0;
+  position: relative;
+  flex-shrink: 0;
+  z-index: 3;
+}
+
+.ep-tkt__perf-line {
+  position: absolute;
+  top: 2mm;
+  bottom: 2mm;
+  left: -0.2mm;
+  border-left: 0.4mm dashed rgba(255, 255, 255, 0.55);
+  box-shadow: -0.2mm 0 0 rgba(15, 23, 42, 0.18);
+}
+
+.ep-tkt__notch {
+  position: absolute;
+  left: -1.7mm;
+  width: 3.4mm;
+  height: 3.4mm;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 0.45mm solid var(--ep-p1);
+  box-sizing: border-box;
+}
+
+.ep-tkt__notch--top {
+  top: -1.8mm;
+}
+
+.ep-tkt__notch--bot {
+  bottom: -1.8mm;
+}
+
+/* ── Right Gate Stub (High-Contrast VIP Entry Stub) ───── */
+.ep-tkt__stub {
+  width: 24.5mm;
+  flex-shrink: 0;
+  background: linear-gradient(175deg, var(--ep-stub-bg) 0%, var(--ep-p2) 100%);
+  color: var(--ep-stub-text);
+  padding: 1.8mm 1.5mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  position: relative;
+  z-index: 1;
+}
+
+.ep-tkt__stub-top {
+  width: 100%;
+  padding-bottom: 1.1mm;
+  border-bottom: 0.25mm solid rgba(255, 255, 255, 0.18);
+}
+
+.ep-tkt__stub-no {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 7.2pt;
+  font-weight: 800;
+  color: #fde68a;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+}
+
+.ep-tkt__stub-mid {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4mm;
+}
+
+.ep-tkt__stub-kicker {
+  font-size: 5.5pt;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 0.5mm 1.4mm;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.ep-tkt__stub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7mm;
+  width: 100%;
+}
+
+.ep-tkt__stub-line {
+  font-size: 7pt;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.ep-tkt__stub-line strong {
+  font-size: 8.6pt;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.ep-tkt__stub-total {
+  width: 100%;
+  border-radius: 1.4mm;
+  background: var(--ep-gold);
+  color: #1e1b08;
+  padding: 1mm 1mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.ep-tkt__stub-total span {
+  font-size: 5.2pt;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ep-tkt__stub-total strong {
+  font-size: 8.4pt;
+  font-weight: 900;
+}
+
+/* ── Density overrides: 4 per page (large executive pass) ── */
+.ep-tkt--d4 .ep-tkt__head {
+  padding: 2.8mm 3mm;
+  gap: 2.4mm;
+}
+.ep-tkt--d4 .ep-tkt__crest {
+  width: 12.5mm;
+  height: 12.5mm;
+}
+.ep-tkt--d4 .ep-tkt__trust {
+  font-size: 6pt;
+}
+.ep-tkt--d4 .ep-tkt__school-name {
+  font-size: 9.2pt;
+}
+.ep-tkt--d4 .ep-tkt__school-sub {
+  font-size: 6.2pt;
+}
+.ep-tkt--d4 .ep-tkt__event {
+  padding: 2.6mm 3mm;
+  gap: 1.4mm;
+}
+.ep-tkt--d4 .ep-tkt__event-pill {
+  font-size: 6.6pt;
+  padding: 0.7mm 1.8mm;
+}
+.ep-tkt--d4 .ep-tkt__event-name {
+  font-size: 12pt;
+}
+.ep-tkt--d4 .ep-tkt__event-sub {
+  font-size: 7.8pt;
+}
+.ep-tkt--d4 .ep-tkt__meta-item {
+  font-size: 7.6pt;
+}
+.ep-tkt--d4 .ep-tkt__student {
+  padding: 3.5mm 3mm;
+}
+.ep-tkt--d4 .ep-tkt__lbl {
+  font-size: 6.8pt;
+}
+.ep-tkt--d4 .ep-tkt__student-name {
+  font-size: 13pt;
+}
+.ep-tkt--d4 .ep-tkt__specs {
+  margin-top: 3.5mm;
+  padding-top: 2.5mm;
+}
+.ep-tkt--d4 .ep-tkt__spec span {
+  font-size: 6.4pt;
+}
+.ep-tkt--d4 .ep-tkt__spec strong {
+  font-size: 9.6pt;
+}
+.ep-tkt--d4 .ep-tkt__spec-sep {
+  height: 7.5mm;
+}
+.ep-tkt--d4 .ep-tkt__foot {
+  padding: 1.8mm 3mm;
+  font-size: 6.8pt;
+}
+.ep-tkt--d4 .ep-tkt__code {
+  font-size: 6.4pt;
+}
+.ep-tkt--d4 .ep-tkt__watermark-img {
+  width: 38mm;
+  height: 38mm;
+}
+.ep-tkt--d4 .ep-tkt__stub {
+  width: 28mm;
+  padding: 2.8mm 1.8mm;
+}
+.ep-tkt--d4 .ep-tkt__stub-no {
+  font-size: 8.6pt;
+}
+.ep-tkt--d4 .ep-tkt__stub-kicker {
+  font-size: 6.8pt;
+  padding: 0.8mm 1.8mm;
+}
+.ep-tkt--d4 .ep-tkt__stub-line {
+  font-size: 8.8pt;
+}
+.ep-tkt--d4 .ep-tkt__stub-line strong {
+  font-size: 10.6pt;
+}
+.ep-tkt--d4 .ep-tkt__stub-total {
+  padding: 1.8mm 1.2mm;
+}
+.ep-tkt--d4 .ep-tkt__stub-total span {
+  font-size: 6.4pt;
+}
+.ep-tkt--d4 .ep-tkt__stub-total strong {
+  font-size: 10.6pt;
+}
+
+/* ── Density overrides: 8 per page (sleek compact ticket) ─ */
+.ep-tkt--d8 .ep-tkt__head {
+  padding: 1.2mm 1.8mm;
+  gap: 1.5mm;
+}
+.ep-tkt--d8 .ep-tkt__crest {
+  width: 7mm;
+  height: 7mm;
+  padding: 0.45mm;
+}
+.ep-tkt--d8 .ep-tkt__school-name {
+  font-size: 7.4pt;
+}
+.ep-tkt--d8 .ep-tkt__school-sub {
+  font-size: 4.8pt;
+  margin-top: 0.1mm;
+}
+.ep-tkt--d8 .ep-tkt__event {
+  padding: 1mm 1.8mm;
+  gap: 0.45mm;
+}
+.ep-tkt--d8 .ep-tkt__event-pill {
+  font-size: 4.6pt;
+  padding: 0.35mm 1mm;
+}
+.ep-tkt--d8 .ep-tkt__event-name {
+  font-size: 7.8pt;
+}
+.ep-tkt--d8 .ep-tkt__meta-item {
+  font-size: 5.6pt;
+}
+.ep-tkt--d8 .ep-tkt__student {
+  padding: 1.2mm 1.8mm;
+}
+.ep-tkt--d8 .ep-tkt__lbl {
+  font-size: 4.7pt;
+  margin-bottom: 0.2mm;
+}
+.ep-tkt--d8 .ep-tkt__student-name {
+  font-size: 8.6pt;
+  white-space: nowrap;
+  display: block;
+}
+.ep-tkt--d8 .ep-tkt__specs {
+  margin-top: 1.1mm;
+  padding-top: 0.9mm;
+}
+.ep-tkt--d8 .ep-tkt__spec span {
+  font-size: 4.6pt;
+}
+.ep-tkt--d8 .ep-tkt__spec strong {
+  font-size: 6.8pt;
+}
+.ep-tkt--d8 .ep-tkt__spec-sep {
+  height: 4.2mm;
+}
+.ep-tkt--d8 .ep-tkt__foot {
+  padding: 0.8mm 1.8mm;
+  font-size: 4.8pt;
+}
+.ep-tkt--d8 .ep-tkt__code {
+  font-size: 4.7pt;
+}
+.ep-tkt--d8 .ep-tkt__watermark-img {
+  width: 20mm;
+  height: 20mm;
+}
+.ep-tkt--d8 .ep-tkt__stub {
+  width: 21.5mm;
+  padding: 1.2mm 1.1mm;
+}
+.ep-tkt--d8 .ep-tkt__stub-top {
+  padding-bottom: 0.7mm;
+}
+.ep-tkt--d8 .ep-tkt__stub-no {
+  font-size: 6.4pt;
+}
+.ep-tkt--d8 .ep-tkt__stub-kicker {
+  font-size: 4.7pt;
+  padding: 0.35mm 1mm;
+}
+.ep-tkt--d8 .ep-tkt__stub-line {
+  font-size: 6pt;
+}
+.ep-tkt--d8 .ep-tkt__stub-line strong {
+  font-size: 7pt;
+}
+.ep-tkt--d8 .ep-tkt__stub-total {
+  padding: 0.7mm 0.8mm;
+}
+.ep-tkt--d8 .ep-tkt__stub-total span {
+  font-size: 4.6pt;
+}
+.ep-tkt--d8 .ep-tkt__stub-total strong {
+  font-size: 7pt;
+}
+
+/* ── Print Mode — strict A4 Portrait, 1 sheet per chunk ── */
+@media print {
+  @page event-pass-a4 {
+    size: A4 portrait;
+    margin: 6mm;
+  }
+
+  body:has(.ep-print-root) {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body:has(.ep-print-root) aside,
+  body:has(.ep-print-root) nav,
+  body:has(.ep-print-root) header.tn-shell,
+  body:has(.ep-print-root) .shell-menu-btn,
+  body:has(.ep-print-root) footer:not(.ep-tkt__foot),
+  body:has(.ep-print-root) .ep-no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  body:has(.ep-print-root) main,
+  body:has(.ep-print-root) .shell-main,
+  body:has(.ep-print-root) .shell-main > div {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+
+  .ep-print-root,
+  .ep-print-root * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .ep-print-root {
+    page: event-pass-a4;
+    display: block !important;
+    position: static !important;
+    width: 198mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .ep-preview-stage {
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .ep-a4-sheet {
+    page: event-pass-a4;
+    width: 198mm !important;
+    height: 280mm !important;
+    max-height: 280mm !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .ep-a4-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}

@@ -293,6 +293,7 @@ export function hrefToFeature(href: string): SchoolFeatureKey | null {
     "/results": "results",
     "/attendance": "attendance",
     "/activities": "activities",
+    "/events": "activities",
     "/gallery": "gallery",
     "/timetable": "classes",
     "/students/new": "students",

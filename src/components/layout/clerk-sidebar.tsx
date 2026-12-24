@@ -38,6 +38,7 @@ import {
   BadgeCheck,
   Images,
   Megaphone,
+  Ticket,
 } from "lucide-react";
 import { useT } from "@/i18n/locale-provider";
 import { isFeatureEnabled } from "@/lib/school-features";
@@ -61,6 +62,12 @@ export function ClerkLayout({ children }: { children: React.ReactNode }) {
       href: "/activities",
       label: t("nav.activities"),
       icon: Trophy,
+    },
+    {
+      type: "link",
+      href: "/events",
+      label: t("nav.eventPasses"),
+      icon: Ticket,
     },
     {
       type: "link",

@@ -10,7 +10,7 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 /** Bump when schema changes — forces fresh client in dev HMR */
-const SCHEMA_VERSION = 49;
+const SCHEMA_VERSION = 50;
 
 function isClientFresh(client: PrismaClient): boolean {
   const hasLoginSecurity =
@@ -70,7 +70,9 @@ function isClientFresh(client: PrismaClient): boolean {
     hasBirthPlace &&
     hasPatrakFonts &&
     "changeLog" in client &&
-    "studentLcDraft" in client
+    "studentLcDraft" in client &&
+    "schoolEvent" in client &&
+    "eventPass" in client
   );
 }
 

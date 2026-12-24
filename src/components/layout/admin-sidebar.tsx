@@ -21,6 +21,7 @@ import {
   UserCog,
   KeyRound,
   Languages,
+  Ticket,
   type LucideIcon,
 } from "lucide-react";
 
@@ -68,6 +69,12 @@ const NAV_ITEMS: NavItem[] = [
     href: "/admin/formats",
     labelKey: "admin.navFormats",
     icon: FolderKanban,
+    groupKey: "admin.navGroupSchools",
+  },
+  {
+    href: "/admin/events",
+    labelKey: "admin.navEvents",
+    icon: Ticket,
     groupKey: "admin.navGroupSchools",
   },
   {
