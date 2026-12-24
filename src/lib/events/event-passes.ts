@@ -229,7 +229,6 @@ function passSelect() {
         standard: true,
         section: true,
         classId: true,
-        photoPath: true,
         schoolClass: {
           select: { id: true, name: true, standard: true, section: true },
         },

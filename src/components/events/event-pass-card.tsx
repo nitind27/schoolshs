@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
-import {
-  studentDisplayFatherName,
-  studentListName,
-} from "@/lib/student-names";
+import { studentListName } from "@/lib/student-names";
 import { CalendarDays, MapPin, Clock, Scissors } from "lucide-react";
 import "./event-pass.css";
 
@@ -67,7 +64,6 @@ export type EventPassRecord = {
     rollNumber?: string | null;
     standard?: string | null;
     section?: string | null;
-    photoPath?: string | null;
     schoolClass?: {
       id: string;
       name: string;
@@ -80,19 +76,19 @@ export type EventPassRecord = {
 export type EventPassLabels = {
   entryPass: string;
   studentNameLabel: string;
-  fatherNameLabel: string;
+  fatherNameLabel?: string;
   grNo: string;
   rollNo: string;
   className: string;
-  passNo: string;
-  academicYear: string;
-  schoolCode: string;
+  passNo?: string;
+  academicYear?: string;
+  schoolCode?: string;
   oneStudentWith: string;
   studentUnit: string;
   parentsUnit: string;
   totalLabel: string;
   personUnit: string;
-  principal: string;
+  principal?: string;
   validNote: string;
 };
 
@@ -118,11 +114,6 @@ function uploadUrl(path?: string | null): string {
   return `/api/uploads/${path.replace(/^uploads\//, "")}`;
 }
 
-function studentPhotoUrl(path?: string | null): string | null {
-  if (!path) return null;
-  return uploadUrl(path);
-}
-
 function chunkPasses<T>(items: T[], size: number): T[][] {
   const pages: T[][] = [];
   for (let i = 0; i < items.length; i += size) {
@@ -134,7 +125,7 @@ function chunkPasses<T>(items: T[], size: number): T[][] {
 function SchoolCrestImg({
   logoPath,
   schoolName,
-  className = "ep-pass__logo",
+  className = "ep-tkt__logo",
 }: {
   logoPath?: string | null;
   schoolName: string;
@@ -157,33 +148,6 @@ function SchoolCrestImg({
   );
 }
 
-function StudentPhoto({
-  photoPath,
-  studentName,
-}: {
-  photoPath?: string | null;
-  studentName: string;
-}) {
-  const src = studentPhotoUrl(photoPath);
-  const [failed, setFailed] = useState(false);
-  if (!src || failed) {
-    return (
-      <div className="ep-pass__photo ep-pass__photo--empty" aria-hidden>
-        <span>{studentName.slice(0, 1)}</span>
-      </div>
-    );
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt={studentName}
-      className="ep-pass__photo"
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
 export function EventPassCard({
   pass,
   event,
@@ -199,7 +163,6 @@ export function EventPassCard({
 }) {
   const studentName =
     studentListName(pass.student) || pass.studentNameSnapshot || "—";
-  const fatherName = studentDisplayFatherName(pass.student);
   const grNo = pass.student.grNumber || pass.grNumberSnapshot || "—";
   const rollNo = pass.student.rollNumber || pass.rollNumberSnapshot || "—";
   const rawClassLabel =
@@ -212,6 +175,7 @@ export function EventPassCard({
   const classLabel = formatGujaratiClassLabel(rawClassLabel);
 
   const schoolDisplayName = school.nameGu || school.name;
+  const schoolSub = school.sectionGu?.trim() || school.address?.trim() || "";
   const eventDisplayName = event.nameGu?.trim() || event.name;
   const eventSecondaryName =
     event.nameGu?.trim() && event.nameGu.trim() !== event.name.trim()
@@ -220,137 +184,127 @@ export function EventPassCard({
 
   const parentsCount = Math.max(0, Number(pass.personsAllowed ?? 3));
   const totalCount = 1 + parentsCount;
-  const showPhoto = density !== 8;
-  const showFather = Boolean(fatherName) && density === 4;
-  const signatureSrc = school.signaturePath
-    ? uploadUrl(school.signaturePath)
-    : null;
 
   return (
     <article
-      className={`ep-pass ep-pass--d${density}`}
+      className={`ep-tkt ep-tkt--d${density}`}
       data-theme-variant={event.theme || "royal"}
     >
-      <div className="ep-pass__watermark" aria-hidden>
-        <SchoolCrestImg
-          logoPath={school.logoPath}
-          schoolName=""
-          className="ep-pass__watermark-img"
-        />
-      </div>
-
-      <header className="ep-pass__head">
-        <div className="ep-pass__crest">
+      <div className="ep-tkt__main">
+        <div className="ep-tkt__watermark" aria-hidden>
           <SchoolCrestImg
             logoPath={school.logoPath}
             schoolName={schoolDisplayName}
+            className="ep-tkt__watermark-img"
           />
         </div>
-        <div className="ep-pass__brand">
-          {school.trustGu ? (
-            <p className="ep-pass__trust">{school.trustGu}</p>
-          ) : null}
-          <h3 className="ep-pass__school">{schoolDisplayName}</h3>
-          <p className="ep-pass__section">
-            {school.sectionGu || school.address || `${labels.schoolCode}: ${school.code}`}
-          </p>
-        </div>
-        <div className="ep-pass__badge">
-          <span>{labels.entryPass}</span>
-          <strong>{pass.passNumber}</strong>
-        </div>
-      </header>
 
-      <div className="ep-pass__event">
-        <div className="ep-pass__event-main">
-          {event.academicYear ? (
-            <p className="ep-pass__year">
-              {labels.academicYear} {event.academicYear}
-            </p>
-          ) : null}
-          <h4 className="ep-pass__event-name">{eventDisplayName}</h4>
-          {eventSecondaryName && density !== 8 ? (
-            <p className="ep-pass__event-sub">{eventSecondaryName}</p>
-          ) : null}
-        </div>
-        <div className="ep-pass__when">
-          <span>
-            <CalendarDays className="ep-pass__ico" />
-            {formatEventDateDisplay(event.eventDate)}
-          </span>
-          {event.eventTime ? (
-            <span>
-              <Clock className="ep-pass__ico" />
-              {event.eventTime}
-            </span>
-          ) : null}
-          {event.venue ? (
-            <span className="ep-pass__venue">
-              <MapPin className="ep-pass__ico" />
-              {event.venue}
-            </span>
-          ) : null}
-        </div>
-      </div>
+        <header className="ep-tkt__head">
+          <div className="ep-tkt__crest">
+            <SchoolCrestImg
+              logoPath={school.logoPath}
+              schoolName={schoolDisplayName}
+              className="ep-tkt__logo"
+            />
+          </div>
+          <div className="ep-tkt__school">
+            {school.trustGu ? (
+              <p className="ep-tkt__trust">{school.trustGu}</p>
+            ) : null}
+            <h3 className="ep-tkt__school-name">{schoolDisplayName}</h3>
+            {schoolSub ? (
+              <p className="ep-tkt__school-sub">{schoolSub}</p>
+            ) : null}
+          </div>
+        </header>
 
-      <div className="ep-pass__body">
-        {showPhoto ? (
-          <StudentPhoto
-            photoPath={pass.student.photoPath}
-            studentName={studentName}
-          />
-        ) : null}
-        <div className="ep-pass__who">
-          <span className="ep-pass__lbl">{labels.studentNameLabel}</span>
-          <div className="ep-pass__student-name">{studentName}</div>
-          {showFather ? (
-            <p className="ep-pass__father">
-              {labels.fatherNameLabel}: <strong>{fatherName}</strong>
-            </p>
+        <div className="ep-tkt__event">
+          <div className="ep-tkt__event-row">
+            <span className="ep-tkt__event-pill">{labels.entryPass}</span>
+            <h4 className="ep-tkt__event-name">{eventDisplayName}</h4>
+          </div>
+          {eventSecondaryName && density === 4 ? (
+            <p className="ep-tkt__event-sub">{eventSecondaryName}</p>
           ) : null}
-          <div className="ep-pass__facts">
-            <div>
-              <span>{labels.grNo}</span>
-              <strong>{grNo}</strong>
-            </div>
-            <div>
+          <div className="ep-tkt__meta-row">
+            <span className="ep-tkt__meta-item">
+              <CalendarDays className="ep-tkt__ico" />
+              {formatEventDateDisplay(event.eventDate)}
+            </span>
+            {event.eventTime ? (
+              <span className="ep-tkt__meta-item">
+                <Clock className="ep-tkt__ico" />
+                {event.eventTime}
+              </span>
+            ) : null}
+            {event.venue ? (
+              <span className="ep-tkt__meta-item ep-tkt__meta-item--venue">
+                <MapPin className="ep-tkt__ico" />
+                {event.venue}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="ep-tkt__student">
+          <span className="ep-tkt__lbl">{labels.studentNameLabel}</span>
+          <div className="ep-tkt__student-name">{studentName}</div>
+
+          <div className="ep-tkt__specs">
+            <div className="ep-tkt__spec">
               <span>{labels.className}</span>
               <strong>{classLabel}</strong>
             </div>
-            <div>
+            <div className="ep-tkt__spec-sep" aria-hidden />
+            <div className="ep-tkt__spec">
+              <span>{labels.grNo}</span>
+              <strong>{grNo}</strong>
+            </div>
+            <div className="ep-tkt__spec-sep" aria-hidden />
+            <div className="ep-tkt__spec">
               <span>{labels.rollNo}</span>
               <strong>{rollNo}</strong>
             </div>
           </div>
         </div>
+
+        <footer className="ep-tkt__foot">
+          <span>{labels.validNote}</span>
+          <span className="ep-tkt__code">#{school.code}</span>
+        </footer>
       </div>
 
-      <footer className="ep-pass__foot">
-        <div className="ep-pass__admit">
-          <p>
-            1 {labels.studentUnit} {labels.oneStudentWith} {parentsCount}{" "}
-            {labels.parentsUnit}
-          </p>
+      <div className="ep-tkt__perf" aria-hidden>
+        <span className="ep-tkt__notch ep-tkt__notch--top" />
+        <span className="ep-tkt__perf-line" />
+        <span className="ep-tkt__notch ep-tkt__notch--bot" />
+      </div>
+
+      <aside className="ep-tkt__stub">
+        <div className="ep-tkt__stub-top">
+          <span className="ep-tkt__stub-no">{pass.passNumber}</span>
+        </div>
+
+        <div className="ep-tkt__stub-mid">
+          <span className="ep-tkt__stub-kicker">{labels.entryPass}</span>
+          <div className="ep-tkt__stub-list">
+            <div className="ep-tkt__stub-line">
+              <strong>1</strong> {labels.studentUnit}
+            </div>
+            <div className="ep-tkt__stub-line">
+              {labels.oneStudentWith} <strong>{parentsCount}</strong>{" "}
+              {labels.parentsUnit}
+            </div>
+          </div>
+        </div>
+
+        <div className="ep-tkt__stub-total">
+          <span>{labels.totalLabel}</span>
           <strong>
-            {labels.totalLabel}: {totalCount} {labels.personUnit}
+            {totalCount} {labels.personUnit}
           </strong>
         </div>
-        <div className="ep-pass__meta">
-          <span>{labels.validNote}</span>
-          <span>
-            {labels.schoolCode}: {school.code}
-          </span>
-        </div>
-        <div className="ep-pass__sign">
-          {signatureSrc && density !== 8 ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={signatureSrc} alt="" className="ep-pass__sign-img" />
-          ) : (
-            <span className="ep-pass__sign-line" />
-          )}
-          <em>{labels.principal}</em>
-        </div>
-      </footer>
+      </aside>
     </article>
   );
 }
@@ -386,12 +340,7 @@ export function EventPassA4SheetBundle({
         >
           <div className="ep-sheet-hdr">
             <span className="ep-sheet-hdr__left">
-              <SchoolCrestImg
-                logoPath={school.logoPath}
-                schoolName={schoolDisplayName}
-                className="ep-sheet-hdr__logo"
-              />
-              <strong>{schoolDisplayName}</strong>
+              <strong>{schoolDisplayName}</strong>{" "}
               <span>
                 ({school.code}) · {eventDisplayName} ·{" "}
                 {formatEventDateDisplay(event.eventDate)}

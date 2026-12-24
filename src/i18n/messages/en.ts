@@ -5735,7 +5735,7 @@ const en = {
     fieldName: "Event Name",
     fieldNamePlaceholder: "e.g. Annual Function 2026",
     fieldNameGu: "Event Name (Gujarati, optional)",
-    fieldNameGuPlaceholder: "દા.ત. વાર્ષિકોત્સવ ૨૦૨૬",
+    fieldNameGuPlaceholder: "દા.ત. વાર્ષિક મહોત્સવ ૨૦૨૬",
     fieldDate: "Event Date",
     fieldTime: "Time (optional)",
     fieldTimePlaceholder: "e.g. 09:00 AM",
@@ -5794,7 +5794,7 @@ const en = {
       pageOf: "Page {{page}} / {{total}}",
     },
     themes: {
-      royal: "School Maroon & Gold",
+      royal: "Royal Blue & Gold",
       emerald: "Emerald & Gold",
       maroon: "Crimson & Gold",
       indigo: "Indigo & Teal",
