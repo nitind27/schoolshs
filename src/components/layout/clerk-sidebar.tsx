@@ -65,7 +65,7 @@ export function ClerkLayout({ children }: { children: React.ReactNode }) {
     },
     {
       type: "link",
-      href: "/events",
+      href: "/event",
       label: t("nav.eventPasses"),
       icon: Ticket,
     },

@@ -309,7 +309,7 @@ const useNavGroups = (
       },
       {
         type: "link",
-        href: "/events",
+        href: "/event",
         label: t("nav.eventPasses"),
         icon: Ticket,
         featureKey: "activities",

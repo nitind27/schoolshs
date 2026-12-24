@@ -1,0 +1,211 @@
+<!doctype html>
+<html class="locale-gu" lang="gu">
+  <head>
+    <meta charset="utf-8" />
+    <title>Event pass disco preview</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src-pass.css" />
+    <style>
+      :root { --font-noto-gujarati: "Noto Sans Gujarati", sans-serif; --font-geist-sans: "Noto Sans Gujarati", sans-serif; }
+      body { margin: 0; background: #f3e6d4; font-family: "Noto Sans Gujarati", sans-serif; }
+      .stage { width: 980px; margin: 24px auto; }
+      .ep-wp { width: 980px; height: auto; aspect-ratio: 1465 / 957; }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <article class="ep-wp ep-wp--d4 ep-wp--hero" data-theme-variant="royal">
+        <svg class="ep-wp__disco" viewBox="0 0 1000 680" preserveAspectRatio="none" aria-hidden>
+          <defs>
+            <linearGradient id="night" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fff4df" />
+              <stop offset="38%" stop-color="#ffe7f2" />
+              <stop offset="72%" stop-color="#f7e7ff" />
+              <stop offset="100%" stop-color="#fff1d2" />
+            </linearGradient>
+            <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+              <stop offset="0%" stop-color="#fff7d2" stop-opacity="0.95" />
+              <stop offset="55%" stop-color="#ffd6ee" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#fff8f1" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="floor" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#f6c84a" stop-opacity="0" />
+              <stop offset="100%" stop-color="#e8a0c8" stop-opacity="0.34" />
+            </linearGradient>
+            <linearGradient id="goldBeam" x1="50%" y1="0%" x2="50%" y2="100%">
+              <stop offset="0%" stop-color="#ffe08a" stop-opacity="0.78" />
+              <stop offset="100%" stop-color="#ffe08a" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="pinkBeam" x1="50%" y1="0%" x2="50%" y2="100%">
+              <stop offset="0%" stop-color="#ff9ad4" stop-opacity="0.62" />
+              <stop offset="100%" stop-color="#ff9ad4" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="violetBeam" x1="50%" y1="0%" x2="50%" y2="100%">
+              <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.55" />
+              <stop offset="100%" stop-color="#c4b5fd" stop-opacity="0" />
+            </linearGradient>
+            <clipPath id="clip"><circle r="92" /></clipPath>
+            <radialGradient id="shine" cx="35%" cy="30%" r="70%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <rect x="0" y="148" width="1000" height="532" fill="url(#night)" />
+          <rect x="0" y="148" width="1000" height="532" fill="url(#glow)" />
+          <rect x="0" y="500" width="1000" height="180" fill="url(#floor)" />
+          <path d="M168 168 L40 620 L250 620 Z" fill="url(#pinkBeam)" />
+          <path d="M832 168 L750 620 L960 620 Z" fill="url(#goldBeam)" />
+          <path d="M500 176 L360 630 L470 630 Z" fill="url(#goldBeam)" opacity="0.85" />
+          <path d="M500 176 L530 630 L640 630 Z" fill="url(#pinkBeam)" opacity="0.8" />
+          <path d="M500 176 L210 600 L300 620 Z" fill="url(#violetBeam)" />
+          <path d="M500 176 L700 620 L790 600 Z" fill="url(#violetBeam)" />
+          <g id="lights"></g>
+          <g opacity="0.42" id="ball-main"></g>
+          <g id="ball-left"></g>
+          <g id="ball-right"></g>
+          <g id="confetti"></g>
+          <path d="M46 236 l3.2 7.2 7.2 3.2 -7.2 3.2 -3.2 7.2 -3.2 -7.2 -7.2 -3.2 7.2 -3.2 z" fill="#f0c14a" />
+          <path d="M952 232 l3.2 7.2 7.2 3.2 -7.2 3.2 -3.2 7.2 -3.2 -7.2 -7.2 -3.2 7.2 -3.2 z" fill="#ff8ec4" />
+          <path d="M70 560 l2.6 6 6 2.6 -6 2.6 -2.6 6 -2.6 -6 -6 -2.6 6 -2.6 z" fill="#c084fc" />
+          <path d="M928 556 l2.6 6 6 2.6 -6 2.6 -2.6 6 -2.6 -6 -6 -2.6 6 -2.6 z" fill="#f6c84a" />
+        </svg>
+
+        <header class="ep-wp__hdr">
+          <svg class="ep-wp__hdr-svg" viewBox="0 0 1000 345" preserveAspectRatio="none" aria-hidden>
+            <defs>
+              <linearGradient id="hdrNavy" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#4a1248" />
+                <stop offset="55%" stop-color="#7a1f68" />
+                <stop offset="100%" stop-color="#a33b82" />
+              </linearGradient>
+              <linearGradient id="hdrGold" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#c48916" />
+                <stop offset="28%" stop-color="#f6de86" />
+                <stop offset="62%" stop-color="#d9a12a" />
+                <stop offset="100%" stop-color="#f8e7a0" />
+              </linearGradient>
+            </defs>
+            <path d="M0 0 H1000 V345 H0 Z" fill="url(#hdrNavy)" />
+            <path d="M-4 176 C 38 188, 74 212, 124 250" fill="none" stroke="url(#hdrGold)" stroke-width="11" stroke-linecap="round" />
+            <path d="M-4 204 C 34 216, 68 236, 116 270" fill="none" stroke="url(#hdrGold)" stroke-width="6.5" stroke-linecap="round" opacity="0.9" />
+            <path d="M1004 148 C 940 156, 886 176, 836 210" fill="none" stroke="url(#hdrGold)" stroke-width="18" stroke-linecap="round" />
+            <path d="M1004 180 C 938 190, 882 212, 828 250" fill="none" stroke="url(#hdrGold)" stroke-width="12" stroke-linecap="round" />
+            <path d="M0 274 C 118 266, 196 256, 268 246 C 340 236, 404 226, 478 230 C 568 236, 668 246, 764 262 C 848 276, 922 310, 1000 342 L 1000 345 L 0 345 Z" fill="#fff6ea" />
+            <path d="M0 274 C 118 266, 196 256, 268 246 C 340 236, 404 226, 478 230 C 568 236, 668 246, 764 262 C 848 276, 922 310, 1000 342" fill="none" stroke="url(#hdrGold)" stroke-width="9" />
+          </svg>
+          <div class="ep-wp__hdr-inner">
+            <div class="ep-wp__crest"><img class="ep-wp__logo" src="/logo/school-logo-clear.png" alt="" /></div>
+            <div class="ep-wp__hdr-sep"></div>
+            <div class="ep-wp__school">
+              <p class="ep-wp__trust">સાર્વજનિક એજ્યુકેશન સોસાયટી સોનગઢ, સંચાલિત</p>
+              <h3 class="ep-wp__school-name">સાર્વજનિક હાઈસ્કુલ, ફોર્ટ-સોનગઢ</h3>
+              <p class="ep-wp__school-sub">માધ્યમિક અને ઉચ્ચતર માધ્યમિક વિભાગ - ફોર્ટ-સોનગઢ</p>
+            </div>
+            <div class="ep-wp__passno-wrap">
+              <svg class="ep-wp__passno-svg" viewBox="0 0 188 58" aria-hidden>
+                <path d="M46 3 H174 Q184 3 184 13 V45 Q184 55 174 55 H46 L6 29 Z" fill="#f6c84a" stroke="#8a5a08" stroke-width="1.8" />
+                <circle cx="34" cy="29" r="4.2" fill="#4a1248" />
+              </svg>
+              <span class="ep-wp__passno">EP-0001</span>
+            </div>
+          </div>
+        </header>
+
+        <div class="ep-wp__event-zone">
+          <div class="ep-wp__event-row">
+            <svg class="ep-wp__laurel ep-wp__laurel--left" viewBox="0 0 48 78"><path d="M32 76 C16 62, 10 42, 20 6" fill="none" stroke="#b8860b" stroke-width="1.8" /><ellipse cx="16" cy="22" rx="10" ry="3.4" transform="rotate(-40 16 22)" fill="#d4a02a" /><ellipse cx="29" cy="38" rx="9" ry="3" transform="rotate(28 29 38)" fill="#f0c85a" /><ellipse cx="15" cy="58" rx="9" ry="3" fill="#d4a02a" /></svg>
+            <div class="ep-wp__event-pill">
+              <svg class="ep-wp__event-shape" viewBox="0 0 420 64" preserveAspectRatio="none">
+                <path d="M46 6 H374 Q390 6 398 16 L414 32 L398 48 Q390 58 374 58 H46 Q30 58 22 48 L6 32 L22 16 Q30 6 46 6 Z" fill="#f6d36a" stroke="#c4921a" stroke-width="2.6" />
+              </svg>
+              <h4 class="ep-wp__event-name">વાર્ષિક મહોત્સવ ૨૦૨૬</h4>
+            </div>
+            <svg class="ep-wp__laurel ep-wp__laurel--right" viewBox="0 0 48 78"><path d="M32 76 C16 62, 10 42, 20 6" fill="none" stroke="#b8860b" stroke-width="1.8" /><ellipse cx="16" cy="22" rx="10" ry="3.4" transform="rotate(-40 16 22)" fill="#d4a02a" /><ellipse cx="29" cy="38" rx="9" ry="3" transform="rotate(28 29 38)" fill="#f0c85a" /><ellipse cx="15" cy="58" rx="9" ry="3" fill="#d4a02a" /></svg>
+          </div>
+          <div class="ep-wp__date-bar">
+            <span class="ep-wp__date-rule"></span>
+            <div class="ep-wp__date-pill"><span class="ep-wp__meta-item">30-12-2026</span></div>
+            <span class="ep-wp__date-rule"></span>
+          </div>
+        </div>
+
+        <div class="ep-wp__body">
+          <div class="ep-wp__student-box">
+            <div class="ep-wp__name-sec">
+              <div class="ep-wp__lbl-row"><span class="ep-wp__lbl">Student Name</span></div>
+              <div class="ep-wp__name-pill"><span class="ep-wp__student-name">અંકિતા દિપકભાઈ શિંદે</span></div>
+            </div>
+            <div class="ep-wp__specs">
+              <div class="ep-wp__spec"><div class="ep-wp__spec-lbl"><span>Std</span></div><strong>ધો. 10-A</strong></div>
+              <div class="ep-wp__spec-sep"></div>
+              <div class="ep-wp__spec"><div class="ep-wp__spec-lbl"><span>G.R. No</span></div><strong>23554</strong></div>
+              <div class="ep-wp__spec-sep"></div>
+              <div class="ep-wp__spec"><div class="ep-wp__spec-lbl"><span>Roll No</span></div><strong>1</strong></div>
+            </div>
+          </div>
+          <aside class="ep-wp__gate-box">
+            <div class="ep-wp__gate-pill"><span>✦</span> EVENT PASS <span>✦</span></div>
+            <div class="ep-wp__gate-mid">
+              <span class="ep-wp__gate-icon">
+                <svg class="ep-wp__ico-users" viewBox="0 0 24 24"><circle cx="8.2" cy="8" r="3.15" fill="currentColor" /><circle cx="15.6" cy="8.5" r="2.55" fill="currentColor" /><path d="M2.4 19.4c0-3.15 2.55-5.15 5.8-5.15s5.8 2 5.8 5.15v.7H2.4v-.7z" fill="currentColor" /><path d="M13.7 14.7c2.35.35 4.15 1.9 4.15 4.35v1.05h-3.55v-.85c0-1.7-.2-3.15-.6-4.55z" fill="currentColor" /></svg>
+              </span>
+              <div class="ep-wp__gate-lines">
+                <div class="ep-wp__gate-line"><strong>1</strong> Student</div>
+                <div class="ep-wp__gate-line">+ <strong>3</strong> Parents</div>
+              </div>
+            </div>
+            <div class="ep-wp__gate-total"><span>Total</span><strong>4 Persons</strong></div>
+          </aside>
+        </div>
+
+        <footer class="ep-wp__foot">
+          <svg class="ep-wp__foot-svg" viewBox="0 0 1000 100" preserveAspectRatio="none">
+            <path d="M0 0 H1000 V100 H0 Z" fill="#fff6ea" />
+            <path d="M0 34 C 150 18, 320 22, 500 30 C 690 40, 840 22, 1000 16 L 1000 100 L 0 100 Z" fill="#7a1f68" />
+          </svg>
+          <div class="ep-wp__foot-inner">
+            <span class="ep-wp__foot-note">Show this pass at the school gate.</span>
+            <span class="ep-wp__foot-sep">|</span>
+            <span class="ep-wp__foot-code">#24261004405</span>
+          </div>
+        </footer>
+      </article>
+    </div>
+    <script>
+      const colors = ["#fffdf6","#f6d36a","#fff4c8","#f0b7d4","#e7c56a","#ffe9a3","#f7e7ff","#f3c1dc","#fff8e4","#d9b24a"];
+      function facets() {
+        const out = [];
+        for (let row = -8; row <= 8; row++) {
+          for (let col = -8; col <= 8; col++) {
+            const x = col * 15, y = row * 15;
+            if (x * x + y * y > (92 - 15 * 0.35) ** 2) continue;
+            out.push(`<rect x="${x}" y="${y}" width="13.2" height="13.2" rx="1.4" fill="${colors[(row * 5 + col * 3 + 18) % colors.length]}" stroke="#fff8e8" stroke-width="0.7" />`);
+          }
+        }
+        return out.join("");
+      }
+      function ball(x, y, scale) {
+        return `<g transform="translate(${x} ${y}) scale(${scale})">
+          <line x1="0" y1="-148" x2="0" y2="-96" stroke="#f0c85a" stroke-width="2.4" />
+          <circle cx="0" cy="-150" r="3.4" fill="#f6d36a" stroke="#b8860b" stroke-width="0.8" />
+          <circle r="96" fill="#d4a84a" />
+          <g clip-path="url(#clip)">${facets()}<ellipse cx="-28" cy="-34" rx="26" ry="16" fill="url(#shine)" /></g>
+          <circle r="96" fill="none" stroke="#b8860b" stroke-width="3" />
+          <circle r="90" fill="none" stroke="#fff6d4" stroke-width="1.4" opacity="0.85" />
+        </g>`;
+      }
+      const lights = [
+        [48,268,46,"#ff7eb8",0.42],[148,318,28,"#f6c84a",0.4],[86,430,36,"#c084fc",0.3],[42,548,30,"#ffb4d8",0.34],
+        [952,262,48,"#f0b429",0.4],[868,324,26,"#ff8ec4",0.38],[930,438,34,"#a78bfa",0.28],[958,552,28,"#f6d36a",0.36],
+        [250,292,18,"#ffe08a",0.46],[748,288,16,"#ffd0ea",0.46],[500,560,54,"#f6c84a",0.22],[330,548,20,"#ff9ad0",0.28],[680,540,18,"#c4b5fd",0.26]
+      ];
+      document.getElementById("lights").innerHTML = lights.map(([cx,cy,r,fill,o]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" opacity="${o}" />`).join("");
+      document.getElementById("ball-main").innerHTML = ball(500, 430, 1.18);
+      document.getElementById("ball-left").innerHTML = ball(118, 292, 0.42);
+      document.getElementById("ball-right").innerHTML = ball(882, 292, 0.42);
+      const confetti = [[36,248,-28,"#f0c14a",11,5],[92,286,34,"#ff8ec4",8,8],[64,356,16,"#e8b43a",10,4],[28,470,-40,"#c084fc",9,4],[74,522,22,"#f6d36a",8,8],[118,590,-18,"#ff9ad0",10,4],[948,244,26,"#ffe08a",11,5],[902,292,-32,"#f472b6",8,8],[936,360,14,"#e8b43a",10,4],[968,468,38,"#a78bfa",9,4],[914,528,-20,"#f6c84a",8,8],[880,588,24,"#ffb4d8",10,4],[210,268,-12,"#f6c84a",8,3.5],[790,262,18,"#ff8ec4",8,3.5],[300,604,30,"#e8b43a",9,4],[700,600,-26,"#f472b6",9,4]];
+      document.getElementById("confetti").innerHTML = confetti.map(([x,y,r,c,w,h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.4" fill="${c}" opacity="0.9" transform="rotate(${r} ${x + w/2} ${y + h/2})" />`).join("");
+    </script>
+  </body>
+</html>

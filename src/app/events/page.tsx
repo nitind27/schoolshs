@@ -1,7 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { EventPassAdmin } from "@/components/events/event-pass-admin";
-
-export default function EventsPassPage() {
-  return <EventPassAdmin mode="school" />;
+export default function EventsPassRedirectPage() {
+  redirect("/event");
 }

@@ -191,7 +191,7 @@ export default function ActivitiesPage() {
       ]}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/events">
+          <Link href="/event">
             <Button variant="outline" className="gap-2">
               <Ticket className="h-4 w-4 text-teal-700" />
               {t("nav.eventPasses")}

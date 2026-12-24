@@ -358,6 +358,7 @@ export async function middleware(request: NextRequest) {
       "/staff/holidays",
       "/activities",
       "/events",
+      "/event",
       "/gallery",
       "/api/staff-hr",
       "/api/holidays",

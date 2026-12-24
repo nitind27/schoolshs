@@ -11,6 +11,7 @@ import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
 import { studentListName } from "@/lib/student-names";
 import {
   EventPassA4SheetBundle,
+  EventPassHeroPreview,
   formatEventDateDisplay,
   type EventPassEventMeta,
   type EventPassRecord,
@@ -1361,6 +1362,14 @@ export function EventPassAdmin({
               : "hidden print:block"
           }
         >
+          {studioTab === "preview" ? (
+            <EventPassHeroPreview
+              pass={filteredPasses[0]}
+              event={eventDetail}
+              school={school}
+              labels={passLabels}
+            />
+          ) : null}
           <EventPassA4SheetBundle
             passes={filteredPasses}
             event={eventDetail}
