@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="gu">
+<head>
+  <meta charset="utf-8" />
+  <title>Event pass preview</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@500;700;800;900&display=swap" />
+  <link rel="stylesheet" href="/_ep-preview.css" />
+  <style>
+    body { margin: 0; background: #e8d7c2; font-family: "Noto Sans Gujarati", sans-serif; }
+    .wrap { padding: 16px; display: flex; flex-direction: column; gap: 24px; align-items: center; }
+    .ep-print-root { font-family: "Noto Sans Gujarati", sans-serif; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="ep-print-root">
+      <section class="ep-a4-sheet ep-a4-sheet--d6">
+        <div class="ep-sheet-hdr">
+          <span class="ep-sheet-hdr__left">
+            <img class="ep-sheet-hdr__logo" src="/logo/school-logo.png" alt="" />
+            <strong>સાર્વજનિક હાઈસ્કુલ ફોર્ટ-સોનગઢ</strong>
+            <span>(24261004404) · વાર્ષિકોત્સવ ૨૦૨૬ · 26-12-2026</span>
+          </span>
+          <span class="ep-sheet-hdr__right">તૂટક લાઇનથી કાપો · પેજ 1 / 1</span>
+        </div>
+        <div class="ep-sheet-grid ep-sheet-grid--d6">
+          <div class="ep-slot" id="slot-a"></div>
+          <div class="ep-slot" id="slot-b"></div>
+          <div class="ep-slot" id="slot-c"></div>
+          <div class="ep-slot" id="slot-d"></div>
+          <div class="ep-slot" id="slot-e"></div>
+          <div class="ep-slot" id="slot-f"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <template id="pass">
+    <article class="ep-pass ep-pass--d6" data-theme-variant="royal">
+      <div class="ep-pass__watermark" aria-hidden>
+        <img class="ep-pass__watermark-img" src="/logo/school-logo.png" alt="" />
+      </div>
+      <header class="ep-pass__head">
+        <div class="ep-pass__crest">
+          <img class="ep-pass__logo" src="/logo/school-logo.png" alt="school" />
+        </div>
+        <div class="ep-pass__brand">
+          <p class="ep-pass__trust">સાર્વજનિક એજ્યુકેશન સોસાયટી સોનગઢ, સંચાલિત</p>
+          <h3 class="ep-pass__school">સાર્વજનિક હાઈસ્કુલ ફોર્ટ-સોનગઢ</h3>
+          <p class="ep-pass__section">ઉચ્ચ પ્રાથમિક વિભાગ · ફોર્ટ-સોનગઢ, જિ. તાપી</p>
+        </div>
+        <div class="ep-pass__badge">
+          <span>પ્રવેશ પાસ</span>
+          <strong>EP-0042</strong>
+        </div>
+      </header>
+      <div class="ep-pass__event">
+        <div class="ep-pass__event-main">
+          <p class="ep-pass__year">વર્ષ 2026-27</p>
+          <h4 class="ep-pass__event-name">વાર્ષિકોત્સવ ૨૦૨૬</h4>
+          <p class="ep-pass__event-sub">Annual Function 2026</p>
+        </div>
+        <div class="ep-pass__when">
+          <span>26-12-2026</span>
+          <span>સવારે 09:00</span>
+          <span class="ep-pass__venue">શાળાનું મેદાન</span>
+        </div>
+      </div>
+      <div class="ep-pass__body">
+        <div class="ep-pass__photo ep-pass__photo--empty"><span>ન</span></div>
+        <div class="ep-pass__who">
+          <span class="ep-pass__lbl">વિદ્યાર્થીનું નામ</span>
+          <div class="ep-pass__student-name">નિતિન રમેશભાઈ પટેલ</div>
+          <div class="ep-pass__facts">
+            <div><span>G.R. નં.</span><strong>1042</strong></div>
+            <div><span>ધોરણ</span><strong>ધો. 7-A</strong></div>
+            <div><span>રોલ નં.</span><strong>18</strong></div>
+          </div>
+        </div>
+      </div>
+      <footer class="ep-pass__foot">
+        <div class="ep-pass__admit">
+          <p>1 વિદ્યાર્થી સાથે 3 વાલી</p>
+          <strong>કુલ: 4 વ્યક્તિ</strong>
+        </div>
+        <div class="ep-pass__meta">
+          <span>પ્રવેશ સમયે આ પાસ ગેટ પર બતાવવો.</span>
+          <span>શાળા કોડ: 24261004404</span>
+        </div>
+        <div class="ep-pass__sign">
+          <span class="ep-pass__sign-line"></span>
+          <em>આચાર્યશ્રી</em>
+        </div>
+      </footer>
+    </article>
+  </template>
+  <script>
+    const tpl = document.getElementById("pass");
+    ["a","b","c","d","e","f"].forEach((id, i) => {
+      const node = tpl.content.cloneNode(true);
+      const strong = node.querySelector(".ep-pass__badge strong");
+      strong.textContent = "EP-" + String(40 + i).padStart(4, "0");
+      document.getElementById("slot-" + id).appendChild(node);
+    });
+  </script>
+</body>
+</html>
