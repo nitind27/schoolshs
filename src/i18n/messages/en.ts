@@ -5776,9 +5776,13 @@ const en = {
     passLabels: {
       entryPass: "EVENT PASS",
       studentNameLabel: "Student Name",
+      fatherNameLabel: "Father",
       grNo: "G.R. No",
       rollNo: "Roll No",
       className: "Std",
+      passNo: "Pass No.",
+      academicYear: "Year",
+      schoolCode: "School Code",
       oneStudentWith: "+",
       studentUnit: "Student",
       parentsUnit: "Parents",
@@ -5790,7 +5794,7 @@ const en = {
       pageOf: "Page {{page}} / {{total}}",
     },
     themes: {
-      royal: "Royal Navy & Gold",
+      royal: "School Maroon & Gold",
       emerald: "Emerald & Gold",
       maroon: "Crimson & Gold",
       indigo: "Indigo & Teal",

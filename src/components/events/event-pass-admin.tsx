@@ -543,9 +543,13 @@ export function EventPassAdmin({
     () => ({
       entryPass: t("eventPasses.passLabels.entryPass"),
       studentNameLabel: t("eventPasses.passLabels.studentNameLabel"),
+      fatherNameLabel: t("eventPasses.passLabels.fatherNameLabel"),
       grNo: t("eventPasses.passLabels.grNo"),
       rollNo: t("eventPasses.passLabels.rollNo"),
       className: t("eventPasses.passLabels.className"),
+      passNo: t("eventPasses.passLabels.passNo"),
+      academicYear: t("eventPasses.passLabels.academicYear"),
+      schoolCode: t("eventPasses.passLabels.schoolCode"),
       oneStudentWith: t("eventPasses.passLabels.oneStudentWith"),
       studentUnit: t("eventPasses.passLabels.studentUnit"),
       parentsUnit: t("eventPasses.passLabels.parentsUnit"),
