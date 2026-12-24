@@ -3,7 +3,17 @@
 import { useMemo, useState } from "react";
 import { SCHOOL_LOGO_URL } from "@/lib/school-assets";
 import { studentListName } from "@/lib/student-names";
-import { CalendarDays, MapPin, Clock, Scissors } from "lucide-react";
+import {
+  CalendarDays,
+  MapPin,
+  Clock,
+  Scissors,
+  User,
+  GraduationCap,
+  ScanBarcode,
+  IdCard,
+  Users,
+} from "lucide-react";
 import "./event-pass.css";
 
 export type EventPassSchoolBrand = {
@@ -125,7 +135,7 @@ function chunkPasses<T>(items: T[], size: number): T[][] {
 function SchoolCrestImg({
   logoPath,
   schoolName,
-  className = "ep-tkt__logo",
+  className = "ep-wp__logo",
 }: {
   logoPath?: string | null;
   schoolName: string;
@@ -145,6 +155,32 @@ function SchoolCrestImg({
         if (src !== SCHOOL_LOGO_URL) setFailedSrc(primarySrc);
       }}
     />
+  );
+}
+
+function LaurelSprig({ side }: { side: "left" | "right" }) {
+  return (
+    <svg
+      viewBox="0 0 36 52"
+      className={`ep-wp__laurel ep-wp__laurel--${side}`}
+      aria-hidden
+    >
+      <path
+        d="M27 48 C15 39, 10 24, 15 6"
+        fill="none"
+        stroke="#b47b16"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <ellipse cx="14" cy="11" rx="4.6" ry="2.3" transform="rotate(-32 14 11)" fill="#d49b2a" />
+      <ellipse cx="10" cy="19" rx="5" ry="2.4" transform="rotate(-24 10 19)" fill="#c98e1c" />
+      <ellipse cx="10" cy="28" rx="5.2" ry="2.5" transform="rotate(-14 10 28)" fill="#d49b2a" />
+      <ellipse cx="13" cy="37" rx="5.2" ry="2.4" transform="rotate(2 13 37)" fill="#c98e1c" />
+      <ellipse cx="19" cy="44" rx="4.8" ry="2.2" transform="rotate(18 19 44)" fill="#b47b16" />
+      <ellipse cx="20" cy="15" rx="4.2" ry="2.1" transform="rotate(30 20 15)" fill="#e2b042" />
+      <ellipse cx="18" cy="24" rx="4.5" ry="2.2" transform="rotate(24 18 24)" fill="#d49b2a" />
+      <ellipse cx="19" cy="33" rx="4.6" ry="2.2" transform="rotate(18 19 33)" fill="#e2b042" />
+    </svg>
   );
 }
 
@@ -177,134 +213,234 @@ export function EventPassCard({
   const schoolDisplayName = school.nameGu || school.name;
   const schoolSub = school.sectionGu?.trim() || school.address?.trim() || "";
   const eventDisplayName = event.nameGu?.trim() || event.name;
-  const eventSecondaryName =
-    event.nameGu?.trim() && event.nameGu.trim() !== event.name.trim()
-      ? event.name
-      : null;
 
   const parentsCount = Math.max(0, Number(pass.personsAllowed ?? 3));
   const totalCount = 1 + parentsCount;
 
+  const safeId = pass.id.replace(/[^a-zA-Z0-9_-]/g, "");
+
   return (
     <article
-      className={`ep-tkt ep-tkt--d${density}`}
+      className={`ep-wp ep-wp--d${density}`}
       data-theme-variant={event.theme || "royal"}
     >
-      <div className="ep-tkt__main">
-        <div className="ep-tkt__watermark" aria-hidden>
-          <SchoolCrestImg
-            logoPath={school.logoPath}
-            schoolName={schoolDisplayName}
-            className="ep-tkt__watermark-img"
-          />
-        </div>
+      {/* Subtle School Watermark */}
+      <div className="ep-wp__watermark" aria-hidden>
+        <SchoolCrestImg
+          logoPath={school.logoPath}
+          schoolName={schoolDisplayName}
+          className="ep-wp__watermark-img"
+        />
+      </div>
 
-        <header className="ep-tkt__head">
-          <div className="ep-tkt__crest">
+      {/* Top Curved Navy Banner + Gold Accent Wave */}
+      <header className="ep-wp__hdr">
+        <svg
+          className="ep-wp__hdr-svg"
+          viewBox="0 0 1000 220"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <defs>
+            <linearGradient id={`hdrNavy-${safeId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="var(--ep-navy-1)" />
+              <stop offset="55%" stopColor="var(--ep-navy-2)" />
+              <stop offset="100%" stopColor="var(--ep-navy-3)" />
+            </linearGradient>
+            <linearGradient id={`hdrGold-${safeId}`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#b87e14" />
+              <stop offset="35%" stopColor="#fae08c" />
+              <stop offset="70%" stopColor="#d99b26" />
+              <stop offset="100%" stopColor="#fef08a" />
+            </linearGradient>
+          </defs>
+          {/* Gold wave ribbon peeking below navy arc */}
+          <path
+            d="M0 170 Q 170 218, 430 185 T 1000 132 L 1000 162 Q 790 138, 520 184 Q 210 225, 0 198 Z"
+            fill={`url(#hdrGold-${safeId})`}
+          />
+          {/* Navy wave main shape */}
+          <path
+            d="M0 0 L 1000 0 L 1000 130 Q 740 186, 440 184 Q 170 182, 0 162 Z"
+            fill={`url(#hdrNavy-${safeId})`}
+          />
+        </svg>
+
+        <div className="ep-wp__hdr-inner">
+          <div className="ep-wp__crest">
             <SchoolCrestImg
               logoPath={school.logoPath}
               schoolName={schoolDisplayName}
-              className="ep-tkt__logo"
+              className="ep-wp__logo"
             />
           </div>
-          <div className="ep-tkt__school">
-            {school.trustGu ? (
-              <p className="ep-tkt__trust">{school.trustGu}</p>
-            ) : null}
-            <h3 className="ep-tkt__school-name">{schoolDisplayName}</h3>
-            {schoolSub ? (
-              <p className="ep-tkt__school-sub">{schoolSub}</p>
-            ) : null}
-          </div>
-        </header>
 
-        <div className="ep-tkt__event">
-          <div className="ep-tkt__event-row">
-            <span className="ep-tkt__event-pill">{labels.entryPass}</span>
-            <h4 className="ep-tkt__event-name">{eventDisplayName}</h4>
+          <div className="ep-wp__hdr-sep" aria-hidden />
+
+          <div className="ep-wp__school">
+            {school.trustGu ? (
+              <p className="ep-wp__trust">{school.trustGu}</p>
+            ) : null}
+            <h3 className="ep-wp__school-name">{schoolDisplayName}</h3>
+            {schoolSub ? (
+              <p className="ep-wp__school-sub">{schoolSub}</p>
+            ) : null}
           </div>
-          {eventSecondaryName && density === 4 ? (
-            <p className="ep-tkt__event-sub">{eventSecondaryName}</p>
-          ) : null}
-          <div className="ep-tkt__meta-row">
-            <span className="ep-tkt__meta-item">
-              <CalendarDays className="ep-tkt__ico" />
+
+          <div className="ep-wp__passno-wrap">
+            <span className="ep-wp__passno">{pass.passNumber}</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Center Event Laurel Ribbon & Date Pill */}
+      <div className="ep-wp__event-zone">
+        <div className="ep-wp__event-row">
+          <LaurelSprig side="left" />
+          <div className="ep-wp__event-pill">
+            <h4 className="ep-wp__event-name">{eventDisplayName}</h4>
+          </div>
+          <LaurelSprig side="right" />
+        </div>
+
+        <div className="ep-wp__date-bar">
+          <span className="ep-wp__date-rule" aria-hidden />
+          <div className="ep-wp__date-pill">
+            <span className="ep-wp__meta-item">
+              <CalendarDays className="ep-wp__ico-meta" />
               {formatEventDateDisplay(event.eventDate)}
             </span>
             {event.eventTime ? (
-              <span className="ep-tkt__meta-item">
-                <Clock className="ep-tkt__ico" />
+              <span className="ep-wp__meta-item">
+                <Clock className="ep-wp__ico-meta" />
                 {event.eventTime}
               </span>
             ) : null}
             {event.venue ? (
-              <span className="ep-tkt__meta-item ep-tkt__meta-item--venue">
-                <MapPin className="ep-tkt__ico" />
+              <span className="ep-wp__meta-item ep-wp__meta-item--venue">
+                <MapPin className="ep-wp__ico-meta" />
                 {event.venue}
               </span>
             ) : null}
           </div>
+          <span className="ep-wp__date-rule" aria-hidden />
         </div>
+      </div>
 
-        <div className="ep-tkt__student">
-          <span className="ep-tkt__lbl">{labels.studentNameLabel}</span>
-          <div className="ep-tkt__student-name">{studentName}</div>
+      {/* Lower Split Body: Student Card (Left) + Gate Entry Allowance (Right) */}
+      <div className="ep-wp__body">
+        <div className="ep-wp__student-box">
+          <div className="ep-wp__name-sec">
+            <div className="ep-wp__lbl-row">
+              <span className="ep-wp__lbl-icon" aria-hidden>
+                <User className="ep-wp__ico-badge" />
+              </span>
+              <span className="ep-wp__lbl">{labels.studentNameLabel}</span>
+            </div>
+            <div className="ep-wp__name-pill">
+              <span className="ep-wp__student-name">{studentName}</span>
+            </div>
+          </div>
 
-          <div className="ep-tkt__specs">
-            <div className="ep-tkt__spec">
-              <span>{labels.className}</span>
+          <div className="ep-wp__specs">
+            <div className="ep-wp__spec">
+              <div className="ep-wp__spec-lbl">
+                <GraduationCap className="ep-wp__ico-spec" />
+                <span>{labels.className}</span>
+              </div>
               <strong>{classLabel}</strong>
             </div>
-            <div className="ep-tkt__spec-sep" aria-hidden />
-            <div className="ep-tkt__spec">
-              <span>{labels.grNo}</span>
+            <div className="ep-wp__spec-sep" aria-hidden />
+            <div className="ep-wp__spec">
+              <div className="ep-wp__spec-lbl">
+                <ScanBarcode className="ep-wp__ico-spec" />
+                <span>{labels.grNo}</span>
+              </div>
               <strong>{grNo}</strong>
             </div>
-            <div className="ep-tkt__spec-sep" aria-hidden />
-            <div className="ep-tkt__spec">
-              <span>{labels.rollNo}</span>
+            <div className="ep-wp__spec-sep" aria-hidden />
+            <div className="ep-wp__spec">
+              <div className="ep-wp__spec-lbl">
+                <IdCard className="ep-wp__ico-spec" />
+                <span>{labels.rollNo}</span>
+              </div>
               <strong>{rollNo}</strong>
             </div>
           </div>
         </div>
 
-        <footer className="ep-tkt__foot">
-          <span>{labels.validNote}</span>
-          <span className="ep-tkt__code">#{school.code}</span>
-        </footer>
-      </div>
+        <aside className="ep-wp__gate-box">
+          <div className="ep-wp__gate-pill">{labels.entryPass}</div>
 
-      <div className="ep-tkt__perf" aria-hidden>
-        <span className="ep-tkt__notch ep-tkt__notch--top" />
-        <span className="ep-tkt__perf-line" />
-        <span className="ep-tkt__notch ep-tkt__notch--bot" />
-      </div>
-
-      <aside className="ep-tkt__stub">
-        <div className="ep-tkt__stub-top">
-          <span className="ep-tkt__stub-no">{pass.passNumber}</span>
-        </div>
-
-        <div className="ep-tkt__stub-mid">
-          <span className="ep-tkt__stub-kicker">{labels.entryPass}</span>
-          <div className="ep-tkt__stub-list">
-            <div className="ep-tkt__stub-line">
-              <strong>1</strong> {labels.studentUnit}
-            </div>
-            <div className="ep-tkt__stub-line">
-              {labels.oneStudentWith} <strong>{parentsCount}</strong>{" "}
-              {labels.parentsUnit}
+          <div className="ep-wp__gate-mid">
+            <Users className="ep-wp__ico-users" aria-hidden />
+            <div className="ep-wp__gate-lines">
+              <div className="ep-wp__gate-line">
+                <strong>1</strong> {labels.studentUnit}
+              </div>
+              <div className="ep-wp__gate-line">
+                {labels.oneStudentWith} <strong>{parentsCount}</strong>{" "}
+                {labels.parentsUnit}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="ep-tkt__stub-total">
-          <span>{labels.totalLabel}</span>
-          <strong>
-            {totalCount} {labels.personUnit}
-          </strong>
+          <div className="ep-wp__gate-total">
+            <span>{labels.totalLabel}</span>
+            <strong>
+              {totalCount} {labels.personUnit}
+            </strong>
+          </div>
+        </aside>
+      </div>
+
+      {/* Bottom Curved Navy & Gold Wave Footer */}
+      <footer className="ep-wp__foot">
+        <svg
+          className="ep-wp__foot-svg"
+          viewBox="0 0 1000 72"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <defs>
+            <linearGradient id={`ftNavy-${safeId}`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="var(--ep-navy-1)" />
+              <stop offset="50%" stopColor="var(--ep-navy-2)" />
+              <stop offset="100%" stopColor="var(--ep-navy-1)" />
+            </linearGradient>
+            <linearGradient id={`ftGold-${safeId}`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#d49520" />
+              <stop offset="50%" stopColor="#fde68a" />
+              <stop offset="100%" stopColor="#c48617" />
+            </linearGradient>
+          </defs>
+          {/* Left & Right diagonal gold sweep accents */}
+          <path
+            d="M0 0 Q 120 18, 250 32 L 0 42 Z"
+            fill={`url(#ftGold-${safeId})`}
+          />
+          <path
+            d="M1000 0 Q 870 18, 740 32 L 1000 44 Z"
+            fill={`url(#ftGold-${safeId})`}
+          />
+          {/* Navy bottom wave staying high & solid under all footer text */}
+          <path
+            d="M0 24 Q 240 8, 500 12 Q 760 16, 1000 18 L 1000 72 L 0 72 Z"
+            fill={`url(#ftNavy-${safeId})`}
+          />
+        </svg>
+
+        <div className="ep-wp__foot-inner">
+          <span className="ep-wp__foot-note">
+            <MapPin className="ep-wp__ico-foot" />
+            {labels.validNote}
+          </span>
+          <span className="ep-wp__foot-sep" aria-hidden>
+            |
+          </span>
+          <span className="ep-wp__foot-code">#{school.code}</span>
         </div>
-      </aside>
+      </footer>
     </article>
   );
 }
