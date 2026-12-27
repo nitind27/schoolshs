@@ -27,10 +27,12 @@ const VOWEL = /[aeiou]/;
 const NO_SCHWA_PAIRS = new Set([
   "bh", "ch", "dh", "gh", "jh", "kh", "ph", "sh", "th", "wh",
   "br", "cr", "dr", "fr", "gr", "kr", "pr", "tr", "vr", "wr",
+  "vy", "ny", "dy", "ty", "ky", "py", "sy", "hy", "ly", "my", "ry",
+  "dw", "sw", "tw", "kw", "gw", "gn", "shr", "ksh",
   "nd", "ng", "nj", "nk", "nm", "nn", "nt", "ny",
-  "ld", "lk", "lm", "lp", "lt", "lv", "mb", "mp", "nd", "nk", "nt",
-  "rd", "rk", "rm", "rn", "rp", "rt", "rv", "sk", "sp", "st", "sw",
-  "rk", "sh", "sm", "sn", "sp", "st", "sw",
+  "ld", "lk", "lm", "lp", "lt", "lv", "mb", "mp",
+  "rd", "rk", "rm", "rn", "rp", "rt", "rv", "sk", "sp", "st",
+  "sm", "sn",
 ]);
 
 /**
@@ -723,6 +725,61 @@ function buildCompoundSuggestions(original: string): GujaratiSuggestion[] {
   return out;
 }
 
+/** Canonical Gujarati words for common Gujarat places, LC terms & surnames */
+const CANONICAL_GU_WORDS: Record<string, string> = {
+  vyara: "વ્યારા",
+  songadh: "સોનગઢ",
+  sonagadh: "સોનગઢ",
+  fort: "ફોર્ટ",
+  tapi: "તાપી",
+  surat: "સુરત",
+  navsari: "નવસારી",
+  valsad: "વલસાડ",
+  bharuch: "ભરૂચ",
+  dang: "ડાંગ",
+  bardoli: "બારડોલી",
+  uchchhal: "ઉચ્છલ",
+  nizar: "નિઝર",
+  valod: "વાલોડ",
+  dolvan: "ડોલવણ",
+  kukarmunda: "કુકરમુંડા",
+  ahmedabad: "અમદાવાદ",
+  vadodara: "વડોદરા",
+  rajkot: "રાજકોટ",
+  ankleshwar: "અંકલેશ્વર",
+  mandvi: "માંડવી",
+  taluka: "તાલુકો",
+  ta: "તા.",
+  dist: "જિ.",
+  di: "જિ.",
+  jilla: "જિ.",
+  jillo: "જિલ્લો",
+  district: "જિલ્લો",
+  gam: "ગામ",
+  gaon: "ગામ",
+  hospital: "હોસ્પિટલ",
+  general: "જનરલ",
+  school: "શાળા",
+  highschool: "હાઈસ્કૂલ",
+  sari: "સારી",
+  khub: "ખૂબ",
+  uttam: "ઉત્તમ",
+  santoshkarak: "સંતોષકારક",
+  aagal: "આગળ",
+  abhyas: "અભ્યાસ",
+  badli: "બદલી",
+  shinde: "શિંદે",
+  patil: "પાટીલ",
+  chaudhari: "ચૌધરી",
+  gamit: "ગામીત",
+  vasava: "વસાવા",
+  patel: "પટેલ",
+  maratha: "મરાઠા",
+  hindu: "હિન્દુ",
+  muslim: "મુસ્લિમ",
+  musalman: "મુસલમાન",
+};
+
 /** Multiple Gujarati candidates for one latin word — fully dynamic, any input.
  *  Case is preserved so that bhashaime can distinguish retroflex (D/Dh/T/Th/N/L)
  *  from dental (d/dh/t/th/n/l). */
@@ -751,10 +808,11 @@ export function getGujaratiSuggestions(latinWord: string, max = 9): GujaratiSugg
   const merged: GujaratiSuggestion[] = [];
   const seenGu = new Set<string>();
 
-  const canonicalSuffix = SUFFIX_GU_CANONICAL[originalLower];
-  if (canonicalSuffix) {
-    seenGu.add(canonicalSuffix);
-    merged.push({ gujarati: canonicalSuffix, latin: originalLower, preferred: true });
+  const canonicalWord =
+    CANONICAL_GU_WORDS[originalLower] || SUFFIX_GU_CANONICAL[originalLower];
+  if (canonicalWord) {
+    seenGu.add(canonicalWord);
+    merged.push({ gujarati: canonicalWord, latin: originalLower, preferred: true });
   }
 
   for (const item of compoundFirst) {

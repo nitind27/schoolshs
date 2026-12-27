@@ -209,8 +209,14 @@ export function LeavingCertificateView({
   const religionCasteGu = lcPrinted(p?.religionCasteGu, lcReligionCasteGu(S));
   const motherEn = lcPrinted(p?.motherEn, lcMotherEn(S));
   const motherGu = lcPrinted(p?.motherGu, lcMotherGu(S));
-  const birthPlaceEn = lcPrinted(p?.birthPlaceEn, lcBirthPlaceEn(S));
-  const birthPlaceGu = lcPrinted(p?.birthPlaceGu, lcBirthPlaceGu(S));
+  const birthPlaceEn = lcPrinted(
+    p?.birthPlaceEn?.trim() ? p.birthPlaceEn : undefined,
+    lcBirthPlaceEn(S),
+  );
+  const birthPlaceGu = lcPrinted(
+    p?.birthPlaceGu?.trim() ? p.birthPlaceGu : undefined,
+    lcBirthPlaceGu(S),
+  );
   const rawDob = S.dateOfBirth || "";
   const dob = formatDateDMYSlash(rawDob);
   const dobWordsEn = lcPrinted(p?.dobWordsEn, dateToWords(rawDob, "en"));

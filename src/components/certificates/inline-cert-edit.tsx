@@ -2,6 +2,11 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cleanLcFonts, type LcFontMap } from "@/lib/certificates/lc-fonts";
+import {
+  InlineGujaratiSuggestionsPopup,
+  isGujaratiEditableKey,
+  useInlineGujaratiIme,
+} from "@/components/certificates/inline-gujarati-ime";
 
 const FONT_MIN = 8;
 const FONT_MAX = 18;
@@ -309,8 +314,14 @@ export function CertEdit({
   multiline?: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const [focusedEl, setFocusedEl] = useState<HTMLSpanElement | null>(null);
   const fonts = useContext(FontScope);
   const px = fonts?.sizeOf(sizeKey);
+  const ime = useInlineGujaratiIme({
+    enabled: isGujaratiEditableKey(sizeKey),
+    elRef: ref,
+    onChange,
+  });
 
   useEffect(() => {
     const el = ref.current;
@@ -337,37 +348,52 @@ export function CertEdit({
   };
 
   return (
-    <span
-      ref={ref}
-      data-lc-key={sizeKey}
-      data-lc-role={label ? "label" : undefined}
-      className={`cert-inline-edit${px ? " cert-sized" : ""}${className ? ` ${className}` : ""}`}
-      style={style}
-      contentEditable
-      suppressContentEditableWarning
-      spellCheck={false}
-      onFocus={(event) => fonts?.focus(sizeKey, event.currentTarget)}
-      onInput={(event) => {
-        onChange(readLive(event.currentTarget));
-      }}
-      onBlur={(event) => {
-        fonts?.blur(sizeKey);
-        const next = readLive(event.currentTarget).trim();
-        onChange(next);
-        onCommit?.(next);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && !multiline) {
+    <>
+      <span
+        ref={ref}
+        data-lc-key={sizeKey}
+        data-lc-role={label ? "label" : undefined}
+        className={`cert-inline-edit${px ? " cert-sized" : ""}${className ? ` ${className}` : ""}`}
+        style={style}
+        contentEditable
+        suppressContentEditableWarning
+        spellCheck={false}
+        onFocus={(event) => {
+          setFocusedEl(event.currentTarget);
+          fonts?.focus(sizeKey, event.currentTarget);
+        }}
+        onInput={(event) => {
+          onChange(readLive(event.currentTarget));
+        }}
+        onBlur={(event) => {
+          setFocusedEl(null);
+          fonts?.blur(sizeKey);
+          ime.resetIme();
+          const next = readLive(event.currentTarget).trim();
+          onChange(next);
+          onCommit?.(next);
+        }}
+        onKeyDown={(event) => {
+          if (ime.handleImeKeyDown(event)) return;
+          if (event.key === "Enter" && !multiline) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        onPaste={(event) => {
           event.preventDefault();
-          event.currentTarget.blur();
-        }
-      }}
-      onPaste={(event) => {
-        event.preventDefault();
-        const text = event.clipboardData.getData("text/plain");
-        document.execCommand("insertText", false, multiline ? text : text.replace(/\s+/g, " "));
-      }}
-    />
+          const text = event.clipboardData.getData("text/plain");
+          document.execCommand("insertText", false, multiline ? text : text.replace(/\s+/g, " "));
+        }}
+      />
+      <InlineGujaratiSuggestionsPopup
+        anchorEl={focusedEl}
+        open={ime.imeOpen}
+        suggestions={ime.suggestions}
+        selectedIdx={ime.selectedIdx}
+        onPick={ime.pickSuggestion}
+      />
+    </>
   );
 }
 

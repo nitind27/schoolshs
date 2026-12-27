@@ -15,6 +15,7 @@ export function CertificatePrintShell({
   onPreview,
   onExitPreview,
   onBeforePrint,
+  onPrintClick,
   canPrint = true,
   hidePrint = false,
   printMargin,
@@ -28,6 +29,7 @@ export function CertificatePrintShell({
   onPreview?: () => void;
   onExitPreview?: () => void;
   onBeforePrint?: () => void | Promise<void>;
+  onPrintClick?: () => void;
   canPrint?: boolean;
   /** Hide the header Print button when page has its own */
   hidePrint?: boolean;
@@ -99,6 +101,10 @@ export function CertificatePrintShell({
               <Button
                 size="sm"
                 onClick={() => {
+                  if (onPrintClick) {
+                    onPrintClick();
+                    return;
+                  }
                   void (async () => {
                     await onBeforePrint?.();
                     window.print();

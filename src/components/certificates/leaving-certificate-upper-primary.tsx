@@ -24,6 +24,11 @@ import {
   lcReligionCasteEn,
   lcReligionCasteGu,
 } from "@/lib/certificates/lc-bilingual";
+import {
+  InlineGujaratiSuggestionsPopup,
+  isGujaratiEditableKey,
+  useInlineGujaratiIme,
+} from "@/components/certificates/inline-gujarati-ime";
 import "./lc-upper-primary.css";
 
 const FONT =
@@ -288,8 +293,14 @@ function Editable({
   sizeKey: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const [focusedEl, setFocusedEl] = useState<HTMLSpanElement | null>(null);
   const fonts = useContext(FontScope);
   const px = fonts?.sizeOf(sizeKey);
+  const ime = useInlineGujaratiIme({
+    enabled: isGujaratiEditableKey(sizeKey),
+    elRef: ref,
+    onChange,
+  });
 
   useEffect(() => {
     const el = ref.current;
@@ -316,38 +327,53 @@ function Editable({
   };
 
   return (
-    <span
-      ref={ref}
-      data-lc-key={sizeKey}
-      data-lc-role={isLcLabelKey(sizeKey) ? "label" : undefined}
-      className={`lc-up-edit${px ? " lc-up-sized" : ""}${className ? ` ${className}` : ""}`}
-      style={style}
-      contentEditable
-      suppressContentEditableWarning
-      spellCheck={false}
-      onFocus={(event) => fonts?.focus(sizeKey, event.currentTarget)}
-      onInput={(e) => {
-        onChange(readLive(e.currentTarget));
-      }}
-      onBlur={(e) => {
-        fonts?.blur(sizeKey);
-        const next = readLive(e.currentTarget).trim();
-        onChange(next);
-        fonts?.commit?.();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !multiline) {
+    <>
+      <span
+        ref={ref}
+        data-lc-key={sizeKey}
+        data-lc-role={isLcLabelKey(sizeKey) ? "label" : undefined}
+        className={`lc-up-edit${px ? " lc-up-sized" : ""}${className ? ` ${className}` : ""}`}
+        style={style}
+        contentEditable
+        suppressContentEditableWarning
+        spellCheck={false}
+        onFocus={(event) => {
+          setFocusedEl(event.currentTarget);
+          fonts?.focus(sizeKey, event.currentTarget);
+        }}
+        onInput={(e) => {
+          onChange(readLive(e.currentTarget));
+        }}
+        onBlur={(e) => {
+          setFocusedEl(null);
+          fonts?.blur(sizeKey);
+          ime.resetIme();
+          const next = readLive(e.currentTarget).trim();
+          onChange(next);
+          fonts?.commit?.();
+        }}
+        onKeyDown={(e) => {
+          if (ime.handleImeKeyDown(e)) return;
+          if (e.key === "Enter" && !multiline) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.blur();
+          }
+        }}
+        onPaste={(e) => {
           e.preventDefault();
-          e.stopPropagation();
-          e.currentTarget.blur();
-        }
-      }}
-      onPaste={(e) => {
-        e.preventDefault();
-        const text = e.clipboardData.getData("text/plain");
-        document.execCommand("insertText", false, multiline ? text : text.replace(/\s+/g, " "));
-      }}
-    />
+          const text = e.clipboardData.getData("text/plain");
+          document.execCommand("insertText", false, multiline ? text : text.replace(/\s+/g, " "));
+        }}
+      />
+      <InlineGujaratiSuggestionsPopup
+        anchorEl={focusedEl}
+        open={ime.imeOpen}
+        suggestions={ime.suggestions}
+        selectedIdx={ime.selectedIdx}
+        onPick={ime.pickSuggestion}
+      />
+    </>
   );
 }
 
@@ -592,8 +618,14 @@ function buildFields(data: LCData, school: ReturnType<typeof useCertificateBrand
   const religionCasteGu = lcPrinted(p?.religionCasteGu, lcReligionCasteGu(S));
   const motherEn = lcPrinted(p?.motherEn, lcMotherEn(S));
   const motherGu = lcPrinted(p?.motherGu, lcMotherGu(S));
-  const birthPlaceEn = lcPrinted(p?.birthPlaceEn, lcBirthPlaceEn(S));
-  const birthPlaceGu = lcPrinted(p?.birthPlaceGu, lcBirthPlaceGu(S));
+  const birthPlaceEn = lcPrinted(
+    p?.birthPlaceEn?.trim() ? p.birthPlaceEn : undefined,
+    lcBirthPlaceEn(S),
+  );
+  const birthPlaceGu = lcPrinted(
+    p?.birthPlaceGu?.trim() ? p.birthPlaceGu : undefined,
+    lcBirthPlaceGu(S),
+  );
   // Native place stays blank by default (never fallback to implicit Songadh/Tapi) unless explicitly edited.
   const explicitNative =
     data.nativePlace && !isImplicitSongadhTapiPlace(data.nativePlace)

@@ -87,6 +87,7 @@ export function GujaratiImeInput({
   const onChangeRef = useRef(onChange);
   const wordGuLockedRef = useRef<Record<string, string>>({});
   const wordChoicesRef = useRef<Record<string, number>>({});
+  const prefixGuRef = useRef("");
   onChangeRef.current = onChange;
 
   const [mode, setMode] = useState<InputMode>("free");
@@ -98,7 +99,9 @@ export function GujaratiImeInput({
   const [googleByLatin, setGoogleByLatin] = useState<Record<string, string>>({});
 
   const pushGu = useCallback((gu: string) => {
-    onChangeRef.current(gu);
+    const prefix = prefixGuRef.current;
+    const combined = prefix ? (gu ? `${prefix} ${gu}` : prefix) : gu;
+    onChangeRef.current(combined);
   }, []);
 
   const rebuildAndPush = useCallback(
@@ -268,7 +271,8 @@ export function GujaratiImeInput({
       setSuggestionsClosed(true);
 
       const { display: gu } = buildGujaratiDisplay(latinFull, idx, nextChoices, nextLocked);
-      onChangeRef.current(gu);
+      const prefix = prefixGuRef.current;
+      onChangeRef.current(prefix ? (gu ? `${prefix} ${gu}` : prefix) : gu);
 
       skipFocusHandlerRef.current = true;
       requestAnimationFrame(() => {
@@ -310,23 +314,25 @@ export function GujaratiImeInput({
   const enterFreeEdit = useCallback(
     (nextValue: string) => {
       markManualGu();
+      prefixGuRef.current = "";
       setMode("free");
       setLatinFull("");
       setSuggestionsClosed(true);
-      pushGu(nextValue);
+      onChangeRef.current(nextValue);
     },
-    [markManualGu, pushGu]
+    [markManualGu]
   );
 
   const handleFreeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = e.target.value;
     if (!next) {
       manualGuRef.current = false;
+      prefixGuRef.current = "";
       setMode("free");
       setLatinFull("");
       setWordChoices({});
       setWordGuLocked({});
-      pushGu("");
+      onChangeRef.current("");
       return;
     }
     enterFreeEdit(next);
@@ -342,6 +348,8 @@ export function GujaratiImeInput({
         !e.altKey
       ) {
         e.preventDefault();
+        const trimmedExisting = value.trim();
+        prefixGuRef.current = trimmedExisting && trimmedExisting !== "-" ? trimmedExisting : "";
         setMode("ime");
         setLatinFull(e.key);
         setSelectedIdx(0);
@@ -383,15 +391,18 @@ export function GujaratiImeInput({
       e.preventDefault();
       setSuggestionsClosed(false);
       if (!latinFull) {
+        prefixGuRef.current = "";
         setMode("free");
-        pushGu("");
+        onChangeRef.current("");
         return;
       }
       const next = latinFull.slice(0, -1);
       if (!next) {
+        const prefix = prefixGuRef.current;
+        prefixGuRef.current = "";
         setMode("free");
         setLatinFull("");
-        pushGu("");
+        onChangeRef.current(prefix);
         return;
       }
       applyLatin(next);
@@ -447,8 +458,14 @@ export function GujaratiImeInput({
 
   const handleBlur = () => {
     if (mode === "ime" && suggestionsClosed) {
+      prefixGuRef.current = "";
       setMode("free");
       setLatinFull("");
+    } else if (mode === "ime") {
+      prefixGuRef.current = "";
+      setMode("free");
+      setLatinFull("");
+      setSuggestionsClosed(true);
     }
   };
 

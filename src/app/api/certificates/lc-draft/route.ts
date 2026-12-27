@@ -368,7 +368,13 @@ export async function PUT(request: NextRequest) {
     }
 
     const editedBirthEn = p.birthPlaceEn?.trim();
-    if (editedBirthEn && editedBirthEn !== lcBirthPlaceEn(student).trim()) {
+    if (editedBirthEn === "-" && student.birthPlace && student.birthPlace.trim() !== "-") {
+      studentPatch.birthPlace = null;
+    } else if (
+      editedBirthEn &&
+      editedBirthEn !== "-" &&
+      editedBirthEn !== lcBirthPlaceEn(student).trim()
+    ) {
       studentPatch.birthPlace = editedBirthEn;
     }
 
@@ -455,6 +461,16 @@ export async function PUT(request: NextRequest) {
       grPatch.motherName = p.motherGu?.trim() || studentPatch.motherNameGu;
     }
     if (cleaned.extra.leavingDate) grPatch.leavingDate = cleaned.extra.leavingDate;
+    if (p.birthPlaceGu?.trim() && p.birthPlaceGu.trim() !== "-") {
+      grPatch.birthPlaceJson = JSON.stringify(
+        p.birthPlaceGu
+          .split(/,\s*/)
+          .map((part) => part.trim())
+          .filter(Boolean),
+      );
+    } else if (p.birthPlaceGu?.trim() === "-" && studentPatch.birthPlace === null) {
+      grPatch.birthPlaceJson = "[]";
+    }
     if (p.progressGu?.trim()) grPatch.progress = p.progressGu.trim();
     if (p.conductGu?.trim()) grPatch.conduct = p.conductGu.trim();
     if (p.remarksGu?.trim()) grPatch.remarks = p.remarksGu.trim();

@@ -287,16 +287,28 @@ const PLACE_GU: Record<string, string> = {
   songadh: "સોનગઢ",
   "fort-songadh": "ફોર્ટ-સોનગઢ",
   "fort songadh": "ફોર્ટ-સોનગઢ",
+  vyara: "વ્યારા",
+  uchchhal: "ઉચ્છલ",
+  nizar: "નિઝર",
+  valod: "વાલોડ",
+  dolvan: "ડોલવણ",
+  bardoli: "બારડોલી",
   surat: "સુરત",
   navsari: "નવસારી",
   valsad: "વલસાડ",
   dang: "ડાંગ",
   bharuch: "ભરૂચ",
+  dhule: "ધુલે",
+  maharashtra: "મહારાષ્ટ્ર",
+  gujarat: "ગુજરાત",
+  hospital: "હોસ્પિટલ",
+  general: "જનરલ",
 };
 
 const PHRASE_GU: Record<string, string> = {
   "further education": "આગળ અભ્યાસ",
   good: "સારી",
+  "very good": "ખૂબ સારી",
   satisfactory: "સંતોષકારક",
   excellent: "ઉત્તમ",
   average: "સામાન્ય",
@@ -304,7 +316,13 @@ const PHRASE_GU: Record<string, string> = {
   std: "ધોરણ",
   "std.": "ધોરણ",
   "ta.": "તા.",
+  ta: "તા.",
+  tal: "તા.",
+  "tal.": "તા.",
   "dist.": "જિ.",
+  dist: "જિ.",
+  "di.": "જિ.",
+  di: "જિ.",
 };
 
 function lookup(map: Record<string, string>, raw: string): string | null {
@@ -342,8 +360,15 @@ export function lcGuText(en?: string | null, gu?: string | null): string {
   const phrase = mappedGu(raw);
   if (phrase) return shapeGujaratiForDisplay(phrase);
 
+  const preNormalized = raw
+    .replace(/\b(Dist|Di|District)\.\s*/gi, "જિ. ")
+    .replace(/\b(Ta|Tal|Taluka)\.\s*/gi, "તા. ");
+
+  const phraseAfterAbbrev = mappedGu(preNormalized);
+  if (phraseAfterAbbrev) return shapeGujaratiForDisplay(phraseAfterAbbrev);
+
   return shapeGujaratiForDisplay(
-    raw
+    preNormalized
       .split(/(\s+|\/|,|\(|\)|\.|-)/g)
       .map((part) => {
         if (!part.trim() || /^[\s/,().-]+$/.test(part)) return part;
@@ -527,6 +552,28 @@ function formatStoredBirthPlace(raw?: string | null): string {
     .join(", ");
 }
 
+/** True when Place of Birth is blank or an implicit Songadh/Tapi fallback — show "-" until admin fills real place. */
+export function isImplicitSongadhTapiBirth(value?: string | null): boolean {
+  const s = String(value || "").trim();
+  if (!s || s === "-") return true;
+  const norm = s
+    .toLowerCase()
+    .replace(/[\s,.\-_/|]+/g, " ")
+    .trim();
+  return (
+    norm === "songadh" ||
+    norm === "tapi" ||
+    norm === "songadh tapi" ||
+    norm === "songadh dist tapi" ||
+    norm === "songadh di tapi" ||
+    norm === "સોનગઢ" ||
+    norm === "તાપી" ||
+    norm === "સોનગઢ તાપી" ||
+    norm === "સોનગઢ જિ તાપી" ||
+    norm === "સોનગઢ દીસ્ત તાપી"
+  );
+}
+
 export function lcBirthPlaceEn(s: {
   birthPlace?: string | null;
   currentCity?: string | null;
@@ -534,14 +581,8 @@ export function lcBirthPlaceEn(s: {
   currentDistrict?: string | null;
 }): string {
   const stored = formatStoredBirthPlace(s.birthPlace);
-  if (stored) return stored;
-  return [
-    s.currentCity,
-    s.birthTaluka ? `Ta. ${s.birthTaluka}` : null,
-    s.currentDistrict ? `Dist. ${s.currentDistrict}` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  if (stored && !isImplicitSongadhTapiBirth(stored)) return stored;
+  return "-";
 }
 
 export function lcPlaceGu(parts: Array<string | null | undefined>): string {
@@ -559,10 +600,6 @@ export function lcBirthPlaceGu(s: {
   currentDistrict?: string | null;
 }): string {
   const stored = formatStoredBirthPlace(s.birthPlace);
-  if (stored) return lcGuText(stored);
-  return lcPlaceGu([
-    s.currentCity,
-    s.birthTaluka ? `Ta. ${s.birthTaluka}` : null,
-    s.currentDistrict ? `Dist. ${s.currentDistrict}` : null,
-  ]);
+  if (stored && !isImplicitSongadhTapiBirth(stored)) return lcGuText(stored);
+  return "-";
 }
