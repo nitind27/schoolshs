@@ -18,6 +18,7 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { useLocale } from "@/i18n/locale-provider";
+import { AUTH_CHANGED_EVENT } from "@/lib/auth-client";
 import { parseWakeWord } from "@/lib/voice/assistant-parser";
 
 type VoiceStudentSummary = {
@@ -203,6 +204,8 @@ export function VoiceAssistant() {
   const localeRef = useRef(locale);
   const speakingRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
+  const recSessionIdRef = useRef(0);
+  const noSpeechRetriesRef = useRef(0);
 
   useEffect(() => {
     panelOpenRef.current = panelOpen;
@@ -271,22 +274,28 @@ export function VoiceAssistant() {
       if (active) setSpeechSupported(supported);
     });
 
-    fetch("/api/auth/me", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { user?: { role?: string } } | null) => {
-        if (!active) return;
-        const ok = Boolean(data?.user?.role && STAFF_ROLES.has(data.user.role));
-        setRoleAllowed(ok);
-        if (ok && savedHandsFree) {
-          setHandsFree(true);
-        }
-      })
-      .catch(() => {
-        if (active) setRoleAllowed(false);
-      });
+    const loadAuth = () => {
+      fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { user?: { role?: string } } | null) => {
+          if (!active) return;
+          const ok = Boolean(data?.user?.role && STAFF_ROLES.has(data.user.role));
+          setRoleAllowed(ok);
+          if (ok && savedHandsFree) {
+            setHandsFree(true);
+          }
+        })
+        .catch(() => {
+          if (active) setRoleAllowed(false);
+        });
+    };
+
+    loadAuth();
+    window.addEventListener(AUTH_CHANGED_EVENT, loadAuth);
 
     return () => {
       active = false;
+      window.removeEventListener(AUTH_CHANGED_EVENT, loadAuth);
     };
   }, [hidden, locale]);
 
@@ -498,111 +507,177 @@ export function VoiceAssistant() {
   const startRecognition = useCallback(
     (listenKind: "active" | "wake") => {
       if (typeof window === "undefined" || speakingRef.current) return;
+      if (
+        !window.isSecureContext &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+      ) {
+        setErrorText(
+          "માઇક્રોફોન ફક્ત HTTPS અથવા localhost પર ચાલે છે. અહીં નીચે લખીને આદેશ ચલાવી શકો છો. (Mic requires HTTPS/localhost)",
+        );
+        setMode("idle");
+        return;
+      }
       const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!Ctor) {
         setSpeechSupported(false);
+        setErrorText(
+          "આ બ્રાઉઝરમાં SpeechRecognition ઉપલબ્ધ નથી. કૃપા કરીને Chrome/Edge વાપરો અથવા નીચે લખો.",
+        );
+        setMode("idle");
         return;
       }
 
+      const hadPrev = Boolean(recognitionRef.current);
       stopRecognition();
-      const rec = new Ctor();
-      rec.lang = voiceLangRef.current;
-      rec.continuous = listenKind === "wake";
-      rec.interimResults = true;
+      const sessionId = ++recSessionIdRef.current;
 
-      rec.onresult = (event) => {
-        let finalSeg = "";
-        let interimSeg = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const item = event.results[i];
-          const text = item?.[0]?.transcript || "";
-          if (item.isFinal) finalSeg += ` ${text}`;
-          else interimSeg += ` ${text}`;
-        }
+      const boot = () => {
+        if (recSessionIdRef.current !== sessionId || speakingRef.current) return;
+        const rec = new Ctor();
+        rec.lang = voiceLangRef.current;
+        rec.continuous = listenKind === "wake";
+        rec.interimResults = true;
 
-        const live = (finalSeg || interimSeg).trim();
-        if (!live) return;
+        rec.onresult = (event) => {
+          if (recSessionIdRef.current !== sessionId) return;
+          noSpeechRetriesRef.current = 0;
+          let finalSeg = "";
+          let interimSeg = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const item = event.results[i];
+            const text = item?.[0]?.transcript || "";
+            if (item.isFinal) finalSeg += ` ${text}`;
+            else interimSeg += ` ${text}`;
+          }
 
-        if (listenKind === "wake") {
-          const { woke, trailingCommand } = parseWakeWord(live);
-          if (woke) {
-            playWakeChime();
-            setPanelOpen(true);
-            keepLoopRef.current = true;
-            if (trailingCommand && finalSeg.trim()) {
-              void executeVoiceText(trailingCommand);
-            } else if (!trailingCommand) {
-              speakResponse(
-                "હા જી, બોલો — GR નંબર કે કોઈ કામ કહો.",
-                "Yes, I am listening. Speak a GR number or command.",
-                true,
-              );
+          const live = (finalSeg || interimSeg).trim();
+          if (!live) return;
+
+          if (listenKind === "wake") {
+            const { woke, trailingCommand } = parseWakeWord(live);
+            if (woke) {
+              playWakeChime();
+              setPanelOpen(true);
+              keepLoopRef.current = true;
+              if (trailingCommand && finalSeg.trim()) {
+                void executeVoiceText(trailingCommand);
+              } else if (!trailingCommand) {
+                speakResponse(
+                  "હા જી, બોલો — GR નંબર કે કોઈ કામ કહો.",
+                  "Yes, I am listening. Speak a GR number or command.",
+                  true,
+                );
+              }
+            }
+            return;
+          }
+
+          setInterimText(interimSeg.trim());
+          if (finalSeg.trim()) {
+            const { woke, trailingCommand } = parseWakeWord(finalSeg.trim());
+            const cmd = woke ? trailingCommand : finalSeg.trim();
+            if (cmd) {
+              void executeVoiceText(cmd);
+            } else {
+              playWakeChime();
+              speakResponse("હા જી, બોલો.", "Yes, go ahead.", true);
             }
           }
-          return;
-        }
+        };
 
-        setInterimText(interimSeg.trim());
-        if (finalSeg.trim()) {
-          const { woke, trailingCommand } = parseWakeWord(finalSeg.trim());
-          const cmd = woke ? trailingCommand : finalSeg.trim();
-          if (cmd) {
-            void executeVoiceText(cmd);
-          } else {
-            playWakeChime();
-            speakResponse(
-              "હા જી, બોલો.",
-              "Yes, go ahead.",
-              true,
+        rec.onerror = (ev) => {
+          if (recSessionIdRef.current !== sessionId) return;
+          if (ev.error === "aborted") return;
+
+          if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            setErrorText(
+              "માઇક પરમિશન બ્લોક છે — બ્રાઉઝર સેટિંગ્સમાંથી Mic Allow કરો અથવા નીચે લખો. (Microphone permission blocked)",
             );
+            setHandsFree(false);
+            localStorage.setItem(HANDSFREE_KEY, "0");
+            keepLoopRef.current = false;
+            setMode("idle");
+            return;
           }
-        }
-      };
+          if (ev.error === "audio-capture") {
+            setErrorText(
+              "માઇક્રોફોન ડિવાઇસ મળ્યો નથી — Mic કનેક્ટ કરો અથવા નીચે લખીને ચલાવો. (No microphone found)",
+            );
+            keepLoopRef.current = false;
+            setMode("idle");
+            return;
+          }
+          if (ev.error === "network") {
+            setErrorText(
+              "બ્રાઉઝર વોઇસ-ટુ-ટેક્સ્ટ નેટવર્ક એરર (Speech API offline/blocked). ઇન્ટરનેટ ચકાસો અથવા નીચે ટાઇપ કરો.",
+            );
+            keepLoopRef.current = false;
+            setMode("idle");
+            return;
+          }
+          if (ev.error === "language-not-supported") {
+            const fallbackLang: VoiceLang = voiceLangRef.current === "gu-IN" ? "hi-IN" : "en-IN";
+            voiceLangRef.current = fallbackLang;
+            setVoiceLang(fallbackLang);
+            localStorage.setItem(LANG_KEY, fallbackLang);
+            restartTimerRef.current = window.setTimeout(() => {
+              startRecognitionRef.current(listenKind);
+            }, 150);
+            return;
+          }
+          if (ev.error === "no-speech" && listenKind === "active" && keepLoopRef.current) {
+            noSpeechRetriesRef.current += 1;
+            if (noSpeechRetriesRef.current >= 3) {
+              noSpeechRetriesRef.current = 0;
+              keepLoopRef.current = false;
+              setErrorText("અવાજ સંભળાયો નથી — ફરી માઇક દબાવો અથવા નીચે લખો.");
+              setMode(handsFreeRef.current ? "wake" : "idle");
+              return;
+            }
+            restartTimerRef.current = window.setTimeout(() => {
+              if (keepLoopRef.current && panelOpenRef.current && !speakingRef.current) {
+                startRecognitionRef.current("active");
+              }
+            }, 300);
+          }
+        };
 
-      rec.onerror = (ev) => {
-        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-          setErrorText("Microphone permission blocked. Allow mic in browser settings or type below.");
-          setHandsFree(false);
-          localStorage.setItem(HANDSFREE_KEY, "0");
-          keepLoopRef.current = false;
+        rec.onend = () => {
+          if (recSessionIdRef.current !== sessionId || speakingRef.current) return;
+          if (listenKind === "wake" && handsFreeRef.current && !panelOpenRef.current) {
+            restartTimerRef.current = window.setTimeout(() => {
+              if (handsFreeRef.current && !speakingRef.current) {
+                startRecognitionRef.current("wake");
+              }
+            }, 450);
+          } else if (listenKind === "active" && keepLoopRef.current && panelOpenRef.current) {
+            restartTimerRef.current = window.setTimeout(() => {
+              if (keepLoopRef.current && panelOpenRef.current && !speakingRef.current) {
+                startRecognitionRef.current("active");
+              }
+            }, 350);
+          } else if (!handsFreeRef.current) {
+            setMode("idle");
+          }
+        };
+
+        recognitionRef.current = rec;
+        try {
+          setErrorText("");
+          setMode(listenKind);
+          rec.start();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Could not start voice listener";
+          setErrorText(`Voice listener busy (${msg}). Click Mic again.`);
           setMode("idle");
-          return;
-        }
-        if (ev.error === "no-speech" && listenKind === "active" && keepLoopRef.current) {
-          restartTimerRef.current = window.setTimeout(() => {
-            if (keepLoopRef.current && panelOpenRef.current && !speakingRef.current) {
-              startRecognitionRef.current("active");
-            }
-          }, 300);
         }
       };
 
-      rec.onend = () => {
-        if (speakingRef.current) return;
-        if (listenKind === "wake" && handsFreeRef.current && !panelOpenRef.current) {
-          restartTimerRef.current = window.setTimeout(() => {
-            if (handsFreeRef.current && !speakingRef.current) {
-              startRecognitionRef.current("wake");
-            }
-          }, 450);
-        } else if (listenKind === "active" && keepLoopRef.current && panelOpenRef.current) {
-          restartTimerRef.current = window.setTimeout(() => {
-            if (keepLoopRef.current && panelOpenRef.current && !speakingRef.current) {
-              startRecognitionRef.current("active");
-            }
-          }, 350);
-        } else if (!handsFreeRef.current) {
-          setMode("idle");
-        }
-      };
-
-      recognitionRef.current = rec;
-      try {
-        setErrorText("");
-        setMode(listenKind);
-        rec.start();
-      } catch {
-        setMode("idle");
+      if (hadPrev) {
+        restartTimerRef.current = window.setTimeout(boot, 110);
+      } else {
+        boot();
       }
     },
     [executeVoiceText, speakResponse, stopRecognition],
@@ -993,11 +1068,12 @@ export function VoiceAssistant() {
                       "પ્રિન્ટ કરો",
                     ]
                   : [
+                      "આજની હાજરી કેટલી છે",
                       "GR 6731",
                       "રિઝલ્ટ ખોલો",
                       "વિદ્યાર્થીઓ બતાવો",
-                      "લિવિંગ સર્ટિફિકેટ",
-                      "હાજરી પત્રક",
+                      "ઇવેન્ટ પાસ",
+                      "સ્ટાફ પગાર",
                     ]
                 ).map((chip) => (
                   <button

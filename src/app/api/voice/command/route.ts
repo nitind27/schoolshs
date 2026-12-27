@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { AuthError, requireSchoolAuth, type SessionUser } from "@/lib/auth";
+import { AuthError, requireAuth, type SessionUser } from "@/lib/auth";
 import { getSupervisorClassIds } from "@/lib/supervisor-scope";
 import { findStudentsByGrNumber } from "@/lib/gr-student-sync";
 import { searchStudentIds } from "@/lib/student-search.server";
@@ -65,9 +65,35 @@ export type VoiceExamSummary = {
   subjects: { id: string; name: string; maxMarks: number }[];
 };
 
-const CERT_ROLES = new Set(["school_admin", "clerk", "supervisor"]);
-const MARKS_ROLES = new Set(["school_admin", "teacher", "clerk", "supervisor"]);
-const ACCOUNTING_ROLES = new Set(["school_admin", "clerk", "ca"]);
+const CERT_ROLES = new Set(["school_admin", "clerk", "supervisor", "super_admin"]);
+const MARKS_ROLES = new Set(["school_admin", "teacher", "clerk", "supervisor", "super_admin"]);
+const ACCOUNTING_ROLES = new Set(["school_admin", "clerk", "ca", "super_admin"]);
+
+let lcDraftTableEnsured = false;
+async function ensureLcDraftTableSafe() {
+  if (lcDraftTableEnsured) return;
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`studentlcdraft\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        \`schoolId\` VARCHAR(191) NOT NULL,
+        \`studentId\` VARCHAR(191) NOT NULL,
+        \`extraJson\` JSON NULL,
+        \`printJson\` JSON NULL,
+        \`fieldsJson\` JSON NULL,
+        PRIMARY KEY (\`id\`),
+        UNIQUE INDEX \`studentlcdraft_studentId_key\`(\`studentId\`),
+        UNIQUE INDEX \`studentlcdraft_schoolId_studentId_key\`(\`schoolId\`, \`studentId\`),
+        INDEX \`studentlcdraft_schoolId_idx\`(\`schoolId\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    `);
+    lcDraftTableEnsured = true;
+  } catch {
+    /* ignore if already present or read-only */
+  }
+}
 
 const STUDENT_SELECT = {
   id: true,
@@ -422,6 +448,7 @@ async function applyVoiceFieldUpdate(opts: {
   }
 
   // Keep StudentLcDraft in sync so LC & profile stay consistent permanently
+  await ensureLcDraftTableSafe();
   const existingDraft = await prisma.studentLcDraft.findUnique({
     where: { schoolId_studentId: { schoolId: session.schoolId, studentId: student.id } },
   });
@@ -686,13 +713,27 @@ async function applyVoiceMarksUpdate(opts: {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireSchoolAuth([
+    const authUser = await requireAuth([
       "school_admin",
       "teacher",
       "clerk",
       "supervisor",
       "ca",
+      "super_admin",
     ]);
+    const effectiveSchoolId = authUser.activeSchoolId || authUser.schoolId || "";
+    if (!effectiveSchoolId) {
+      return NextResponse.json({
+        ok: false,
+        intent: "help",
+        speechGu: "કૃપા કરીને પહેલા તમારી શાળા પસંદ કરો (/admin માંથી કોઈ એક શાળામાં જાઓ).",
+        speechEn: "Please select a school first before running school voice commands.",
+      });
+    }
+    const session: SessionUser & { schoolId: string } = {
+      ...authUser,
+      schoolId: effectiveSchoolId,
+    };
     const body = (await request.json().catch(() => ({}))) as {
       text?: string;
       activeStudentId?: string | null;
@@ -705,6 +746,68 @@ export async function POST(request: NextRequest) {
 
     const supervisorClassIds = await getSupervisorClassIds(session);
     const parsed: VoiceActionTarget = parseVoiceCommand(rawText, Boolean(body.activeStudentId));
+
+    if (parsed.type === "daily_summary") {
+      const now = new Date();
+      const istParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(now);
+      const y = Number(istParts.find((p) => p.type === "year")?.value || now.getFullYear());
+      const m = Number(istParts.find((p) => p.type === "month")?.value || now.getMonth() + 1);
+      const dKey = String(Number(istParts.find((p) => p.type === "day")?.value || now.getDate()));
+
+      const [enrolledCount, monthRows] = await Promise.all([
+        prisma.student.count({
+          where: {
+            schoolId: session.schoolId,
+            status: { notIn: ["archived", "left", "inactive"] },
+            ...(supervisorClassIds ? { classId: { in: supervisorClassIds } } : {}),
+          },
+        }),
+        prisma.studentAttendanceMonth.findMany({
+          where: {
+            schoolId: session.schoolId,
+            month: m,
+            year: y,
+            ...(supervisorClassIds ? { classId: { in: supervisorClassIds } } : {}),
+          },
+          select: { daysJson: true },
+          take: 5000,
+        }),
+      ]);
+
+      let presentToday = 0;
+      let absentToday = 0;
+      for (const row of monthRows) {
+        try {
+          const days = JSON.parse(row.daysJson || "{}") as Record<string, string>;
+          const val = String(days[dKey] || "").toUpperCase();
+          if (val === "P" || val === "1" || val === "PRESENT") presentToday += 1;
+          else if (val === "A" || val === "0" || val === "ABSENT") absentToday += 1;
+        } catch {
+          /* ignore malformed daysJson */
+        }
+      }
+
+      const attendanceNoteGu =
+        presentToday + absentToday > 0
+          ? `આજે ${presentToday} વિદ્યાર્થી હાજર અને ${absentToday} ગેરહાજર નોંધાયેલા છે.`
+          : "આજની હાજરી હજી નોંધાઈ નથી.";
+      const attendanceNoteEn =
+        presentToday + absentToday > 0
+          ? `Today's attendance: ${presentToday} present, ${absentToday} absent.`
+          : "Today's attendance has not been marked yet.";
+
+      return NextResponse.json({
+        ok: true,
+        intent: "daily_summary",
+        speechGu: `શાળામાં કુલ ${enrolledCount} સક્રિય વિદ્યાર્થીઓ છે. ${attendanceNoteGu} તમે શું ખોલવા માંગો છો?`,
+        speechEn: `Total active students: ${enrolledCount}. ${attendanceNoteEn} What would you like to open?`,
+      });
+    }
 
     if (parsed.type === "stop") {
       return NextResponse.json({

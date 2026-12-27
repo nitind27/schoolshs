@@ -131,6 +131,7 @@ function isSchoolAdminRoute(pathname: string): boolean {
   // Must use pathMatches — `startsWith("/api/help")` wrongly matches `/api/holidays`
   if (pathMatches(pathname, "/api/help")) return false;
   if (pathMatches(pathname, "/api/notifications")) return false;
+  if (pathMatches(pathname, "/api/voice")) return false;
   return pathname.startsWith("/api/") || !pathname.startsWith("/_next");
 }
 

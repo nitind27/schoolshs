@@ -52,11 +52,10 @@ const SPOKEN_NUMBER_WORDS: Record<string, string> = {
 };
 
 export function normalizeVoiceText(raw: string): string {
-  const withDigits = toLatinDigits(String(raw || ""))
+  return toLatinDigits(String(raw || ""))
     .replace(/[०-९]/g, (ch) => DEVANAGARI_TO_LATIN[ch] ?? ch)
     .replace(/\s+/g, " ")
     .trim();
-  return withDigits;
 }
 
 const WAKE_WORD_RE =
@@ -74,18 +73,6 @@ export function parseWakeWord(raw: string): { woke: boolean; trailingCommand: st
   return { woke: true, trailingCommand: after };
 }
 
-export type VoiceActionTarget =
-  | { type: "stop" }
-  | { type: "help" }
-  | { type: "print" }
-  | { type: "back" }
-  | { type: "locale"; locale: "gu" | "en" }
-  | { type: "navigate"; path: string; label: string; labelGu: string }
-  | { type: "student_doc"; doc: "lc" | "bonafide" | "character" | "gr" | "profile" | "edit" | "analysis" | "marks"; studentQuery?: string }
-  | { type: "marks_update"; subjectQuery: string; marks: number | null; isAbsent: boolean; studentQuery?: string }
-  | { type: "field_update"; field: VoiceEditableField; value: string; studentQuery?: string }
-  | { type: "lookup_student"; query: string; isGr: boolean };
-
 export type VoiceEditableField =
   | "birthPlace"
   | "nativePlace"
@@ -98,21 +85,72 @@ export type VoiceEditableField =
   | "conduct"
   | "remarks";
 
+export type VoiceActionTarget =
+  | { type: "stop" }
+  | { type: "help" }
+  | { type: "print" }
+  | { type: "back" }
+  | { type: "locale"; locale: "gu" | "en" }
+  | { type: "daily_summary"; focus?: "attendance" | "students" | "general" }
+  | { type: "navigate"; path: string; label: string; labelGu: string }
+  | {
+      type: "student_doc";
+      doc: "lc" | "bonafide" | "character" | "gr" | "profile" | "edit" | "analysis" | "marks";
+      studentQuery?: string;
+    }
+  | {
+      type: "marks_update";
+      subjectQuery: string;
+      marks: number | null;
+      isAbsent: boolean;
+      studentQuery?: string;
+    }
+  | {
+      type: "field_update";
+      field: VoiceEditableField;
+      value: string;
+      studentQuery?: string;
+    }
+  | { type: "lookup_student"; query: string; isGr: boolean };
+
+/**
+ * Extracts explicit GR reference ("GR 6731", "જીઆર 6731") OR leading/possessive student GR ("6731 no lc", "6731 ka result", "6731 gujarati 85").
+ */
 function extractStudentReference(text: string): { grNumber: string | null; cleanedWithoutGr: string } {
-  // Match explicit GR patterns first: "GR 6731", "G.R. 6731", "જીઆર નંબર 6731", "6731"
   const explicitGr = text.match(
     /(?:g\.?\s*r\.?\s*(?:no\.?|number|નંબર|નં\.?)?|જીઆર\s*(?:નંબર|નં\.?)?|जीआर\s*(?:नंबर|नं\.?)?)\s*[:#-]?\s*(\d{1,8})/i,
   );
-  if (explicitGr) {
+  if (explicitGr && explicitGr.index != null) {
     const cleaned = (
       text.slice(0, explicitGr.index) +
       " " +
-      text.slice((explicitGr.index || 0) + explicitGr[0].length)
+      text.slice(explicitGr.index + explicitGr[0].length)
     )
       .replace(/\s+/g, " ")
       .trim();
     return { grNumber: explicitGr[1], cleanedWithoutGr: cleaned };
   }
+
+  // Leading GR number paired with possessive/locative connectors ("6731 no lc", "6731 ka result", "6731 ma gujarati 85")
+  const connectorGr = text.match(
+    /(?:^|\s)(\d{1,7})\s+(?:no|nu|ni|na|ne|ma|ka|ki|ke|ko|me|mein|નો|નું|ની|ના|ને|માં|કા|કી|કે|કો|में|का|की|के|को)(?=$|\s)/i,
+  );
+  if (connectorGr && connectorGr.index != null) {
+    const num = connectorGr[1];
+    const start = connectorGr.index;
+    const end = start + connectorGr[0].length;
+    const cleaned = (text.slice(0, start) + " " + text.slice(end)).replace(/\s+/g, " ").trim();
+    return { grNumber: num, cleanedWithoutGr: cleaned };
+  }
+
+  // Unprefixed 3-7 digit GR at start of a multi-word command ("6731 gujarati 85", "6731 leaving certificate")
+  const leadingMultiWordGr = text.match(/^(\d{3,7})\s+(?=\S)/);
+  if (leadingMultiWordGr) {
+    const num = leadingMultiWordGr[1];
+    const cleaned = text.slice(leadingMultiWordGr[0].length).trim();
+    return { grNumber: num, cleanedWithoutGr: cleaned };
+  }
+
   return { grNumber: null, cleanedWithoutGr: text };
 }
 
@@ -133,36 +171,54 @@ const DOC_PATTERNS: Array<{
   {
     doc: "lc",
     patterns: [
-      /(?:^|[\s,.;:!?])l\.?\s*c\.?(?=$|[\s,.;:!?])/i,
+      /(?:^|[\s,.;:!?])(?:l\.?\s*c\.?|t\.?\s*c\.?)(?=$|[\s,.;:!?])/i,
       /leaving\s*cert/i,
+      /transfer\s*cert/i,
       /એલ\.?\s*સી/,
       /લિવિંગ/,
       /લીવીંગ/,
       /શાળા\s*છોડ્યા/,
       /एल\.?\s*सी/,
+      /टी\.?\s*सी/,
       /लिविंग/,
     ],
   },
   {
     doc: "bonafide",
-    patterns: [/bonafide/i, /બોનાફાઈડ/, /બોનાફાઇડ/, /बोनाफाइड/],
+    patterns: [/bonafide/i, /bona\s*fide/i, /bonafaid/i, /બોનાફાઈડ/, /બોનાફાઇડ/, /बोनाफाइड/],
   },
   {
     doc: "character",
-    patterns: [/character/i, /કેરેક્ટર/, /ચારિત્ર્ય/, /कैरेक्टर/],
+    patterns: [/character/i, /charitra/i, /કેરેક્ટર/, /ચરિત્ર/, /ચારિત્ર્ય/, /कैरेक्टर/, /चरित्र/],
   },
   {
     doc: "gr",
-    patterns: [/general\s*register/i, /જનરલ\s*રજિસ્ટર/, /જનરલ\s*રજીસ્ટર/, /जनरल\s*रजिस्टर/],
+    patterns: [
+      /general\s*register/i,
+      /\bgr\s*register\b/i,
+      /\bgr\s*book\b/i,
+      /જનરલ\s*રજિસ્ટર/,
+      /જનરલ\s*રજીસ્ટર/,
+      /जनरल\s*रजिस्टर/,
+    ],
   },
   {
     doc: "analysis",
-    patterns: [/\bresult/i, /\bmarksheet/i, /પરિણામ/, /માર્કશીટ/, /रिजल्ट/, /मार्कशीट/],
+    patterns: [
+      /\bresults?\b/i,
+      /\bmarksheets?\b/i,
+      /\bparinam\b/i,
+      /પરિણામ/,
+      /રિઝલ્ટ/,
+      /માર્કશીટ/,
+      /रिजल्ट/,
+      /मार्कशीट/,
+    ],
   },
   {
     doc: "marks",
     patterns: [
-      /\b(?:add|enter|open|update)?\s*marks?\b/i,
+      /\b(?:add|enter|open|update|dal|dalo|rakh|rakho)?\s*marks?\b/i,
       /માર્ક(?:સ)?\s*(?:ઉમેરો|લખો|એન્ટ્રી|ખોલો|નાખો)?/,
       /માર્કસ/,
       /मार्क(?:्स)?/,
@@ -171,11 +227,20 @@ const DOC_PATTERNS: Array<{
   },
   {
     doc: "edit",
-    patterns: [/\bedit\b/i, /સુધારો/, /બદલો/, /ફેરફાર/, /सुधार/, /बदलें/],
+    patterns: [/\bedit\b/i, /\bsudharo\b/i, /\bbadlo\b/i, /સુધારો/, /બદલો/, /ફેરફાર/, /सुधार/, /बदलें/],
   },
   {
     doc: "profile",
-    patterns: [/\bprofile\b/i, /\bdetails?\b/i, /\bdocuments?\b/i, /પ્રોફાઈલ/, /વિગત/, /ડોક્યુમેન્ટ/],
+    patterns: [
+      /\bprofile\b/i,
+      /\bdetails?\b/i,
+      /\bvigat\b/i,
+      /\bjankari\b/i,
+      /\bdocuments?\b/i,
+      /પ્રોફાઈલ/,
+      /વિગત/,
+      /ડોક્યુમેન્ટ/,
+    ],
   },
 ];
 
@@ -195,67 +260,214 @@ const NAV_ROUTES: Array<{
     path: "/students/new",
     label: "Add New Student",
     labelGu: "નવો વિદ્યાર્થી ઉમેરો",
-    patterns: [/\bnew\s*student/i, /\badd\s*student/i, /નવો\s*વિદ્યાર્થી/, /नया\s*छात्र/],
+    patterns: [
+      /\bnew\s*student/i,
+      /\badd\s*student/i,
+      /\badmission\b/i,
+      /\bnavo\s*vidyarthi\b/i,
+      /નવો\s*વિદ્યાર્થી/,
+      /પ્રવેશ/,
+      /नया\s*छात्र/,
+    ],
+  },
+  {
+    path: "/students/roll-numbers",
+    label: "Roll Numbers",
+    labelGu: "રોલ નંબર",
+    patterns: [/\broll\s*numbers?\b/i, /રોલ\s*નંબર/, /रोल\s*नंबर/],
+  },
+  {
+    path: "/students/scholarship-gaps",
+    label: "Scholarship Tracker",
+    labelGu: "શિષ્યવૃત્તિ",
+    patterns: [/\bscholarship/i, /શિષ્યવૃત્તિ/, /સ્કોલરશીપ/, /छात्रवृत्ति/],
+  },
+  {
+    path: "/students/board-records",
+    label: "Board Records",
+    labelGu: "બોર્ડ રેકોર્ડ",
+    patterns: [/\bboard\s*records?\b/i, /બોર્ડ\s*રેકોર્ડ/],
   },
   {
     path: "/students",
     label: "Students",
     labelGu: "વિદ્યાર્થીઓ",
-    patterns: [/\bstudents?\s*(?:list|page)?\b/i, /વિદ્યાર્થીઓ/, /વિદ્યાર્થી\s*(?:યાદી|લિસ્ટ)/, /छात्र\s*सूची/],
+    patterns: [
+      /\bstudents?\s*(?:list|page)?\b/i,
+      /\bvidyarthi\s*list\b/i,
+      /વિદ્યાર્થીઓ/,
+      /વિદ્યાર્થી\s*(?:યાદી|લિસ્ટ)/,
+      /छात्र\s*सूची/,
+    ],
   },
   {
     path: "/classes",
     label: "Classes",
     labelGu: "વર્ગો",
-    patterns: [/\bclass(?:es)?\b/i, /વર્ગ(?:ો)?/, /ધોરણ/, /कक्षा/],
+    patterns: [/\bclass(?:es)?\b/i, /\bdhoran\b/i, /વર્ગ(?:ો)?/, /ધોરણ/, /कक्षा/],
+  },
+  {
+    path: "/subjects",
+    label: "Subjects",
+    labelGu: "વિષયો",
+    patterns: [/\bsubjects?\b/i, /\bvishay\b/i, /વિષયો/, /વિષય\s*લિસ્ટ/],
+  },
+  {
+    path: "/attendance/reports",
+    label: "Attendance Reports",
+    labelGu: "હાજરી રિપોર્ટ",
+    patterns: [/\battendance\s*reports?\b/i, /\bhajri\s*report\b/i, /હાજરી\s*રિપોર્ટ/],
+  },
+  {
+    path: "/certificates/daily-attendance-book",
+    label: "Daily Attendance Book",
+    labelGu: "દૈનિક હાજરી નોંધ",
+    patterns: [/\bdaily\s*attendance/i, /\battendance\s*book/i, /દૈનિક\s*હાજરી/],
+  },
+  {
+    path: "/certificates/monthly-attendance",
+    label: "Monthly Attendance",
+    labelGu: "માસિક હાજરી પત્રક",
+    patterns: [/\bmonthly\s*attendance/i, /\bmasik\s*hajri/i, /માસિક\s*હાજરી/],
   },
   {
     path: "/attendance",
     label: "Attendance",
     labelGu: "હાજરી",
-    patterns: [/\battendance\b/i, /હાજરી/, /उपस्थिति/, /हाजिरी/],
+    patterns: [/\battendance\b/i, /\bhajri\b/i, /\bhajari\b/i, /હાજરી/, /उपस्थिति/, /हाजिरी/],
+  },
+  {
+    path: "/exams",
+    label: "Exams",
+    labelGu: "પરીક્ષાઓ",
+    patterns: [/\bexams?\b/i, /\bpariksha\b/i, /પરીક્ષા(?:ઓ)?/, /परीक्षा/],
+  },
+  {
+    path: "/exam-seat-numbers",
+    label: "Exam Seat Numbers",
+    labelGu: "પરીક્ષા બેઠક નંબર",
+    patterns: [/\bseat\s*numbers?\b/i, /\bexam\s*seat\b/i, /બેઠક\s*નંબર/],
+  },
+  {
+    path: "/exam-id-cards",
+    label: "Exam Hall Tickets",
+    labelGu: "પરીક્ષા હોલ ટિકિટ",
+    patterns: [/\bhall\s*tickets?\b/i, /\bexam\s*id\s*cards?\b/i, /\badmit\s*cards?\b/i, /હોલ\s*ટિકિટ/],
+  },
+  {
+    path: "/id-cards",
+    label: "Student ID Cards",
+    labelGu: "વિદ્યાર્થી આઈડી કાર્ડ",
+    patterns: [/\bid\s*cards?\b/i, /\bidentity\s*cards?\b/i, /આઈડી\s*કાર્ડ/, /ઓળખપત્ર/],
+  },
+  {
+    path: "/results/gun-patrak",
+    label: "Gun Patrak",
+    labelGu: "ગુણ પત્રક",
+    patterns: [/\bgun\s*patrak\b/i, /ગુણ\s*પત્રક/, /ગુણપત્રક/],
   },
   {
     path: "/results/entry",
     label: "Marks Entry",
     labelGu: "માર્ક્સ એન્ટ્રી",
-    patterns: [/\bmarks?\s*entry/i, /\benter\s*marks?/i, /માર્ક(?:સ)?\s*એન્ટ્રી/],
+    patterns: [
+      /\bmarks?\s*entry\b/i,
+      /\benter\s*marks?\b/i,
+      /માર્ક(?:સ)?\s*એન્ટ્રી/,
+      /માર્ક(?:સ)?\s*નાખવા/,
+    ],
   },
   {
     path: "/results",
     label: "Results",
     labelGu: "પરિણામ",
-    patterns: [/\bresults?\b/i, /પરિણામ/, /રિઝલ્ટ/, /रिजल्ट/],
+    patterns: [/\bresults?\b/i, /\bparinam\b/i, /પરિણામ/, /રિઝલ્ટ/, /रिजल्ट/],
   },
   {
     path: "/events",
     label: "Event Passes",
     labelGu: "ઇવેન્ટ પાસ",
-    patterns: [/\bevent\s*pass(?:es)?/i, /\bevents?\b/i, /ઇવેન્ટ\s*પાસ/, /ઈવેન્ટ/, /इवेंट\s*पास/],
+    patterns: [
+      /\bevent\s*pass(?:es)?/i,
+      /\bevents?\b/i,
+      /\bannual\s*function\b/i,
+      /ઇવેન્ટ\s*પાસ/,
+      /ઈવેન્ટ/,
+      /વાર્ષિકોત્સવ/,
+      /इवेंट\s*पास/,
+    ],
   },
   {
     path: "/certificates",
     label: "Certificates Hub",
     labelGu: "પ્રમાણપત્ર હબ",
-    patterns: [/\bcertificates?\b/i, /પ્રમાણપત્ર/, /सर्टिफिकेट/],
+    patterns: [/\bcertificates?\b/i, /\bpramanpatra\b/i, /પ્રમાણપત્ર/, /सर्टिफिकेट/],
+  },
+  {
+    path: "/staff/payroll",
+    label: "Staff Payroll & Salary",
+    labelGu: "સ્ટાફ પગાર",
+    patterns: [/\bpayroll\b/i, /\bsalary\b/i, /\bpagar\b/i, /પગાર/, /સેલેરી/, /वेतन/],
+  },
+  {
+    path: "/staff/holidays",
+    label: "Holidays Calendar",
+    labelGu: "રજા કેલેન્ડર",
+    patterns: [/\bholidays?\b/i, /\braja\b/i, /રજા(?:ઓ)?/, /છુટ્ટી/, /छुट्टी/],
+  },
+  {
+    path: "/staff/attendance",
+    label: "Staff Attendance",
+    labelGu: "સ્ટાફ હાજરી",
+    patterns: [/\bstaff\s*attendance\b/i, /સ્ટાફ\s*હાજરી/],
+  },
+  {
+    path: "/staff",
+    label: "Staff",
+    labelGu: "સ્ટાફ",
+    patterns: [/\bstaff\b/i, /\bteachers?\b/i, /\bshikshak\b/i, /સ્ટાફ/, /શિક્ષકો/, /स्टाफ/],
+  },
+  {
+    path: "/accounting/vouchers/new",
+    label: "New Accounting Voucher",
+    labelGu: "નવું વાઉચર",
+    patterns: [/\bnew\s*voucher\b/i, /\bvoucher\b/i, /વાઉચર/, /नया\s*वाउचर/],
+  },
+  {
+    path: "/accounting/day-book",
+    label: "Day Book",
+    labelGu: "રોજમેળ",
+    patterns: [/\bday\s*book\b/i, /\brojmelo\b/i, /રોજમેળ/],
   },
   {
     path: "/accounting",
     label: "Accounting",
     labelGu: "હિસાબ",
-    patterns: [/\baccounting\b/i, /\bvouchers?\b/i, /હિસાબ/, /વાઉચર/, /अकाउंट/],
+    patterns: [/\baccounting\b/i, /\bhisab\b/i, /\bfees?\b/i, /હિસાબ/, /ફી/, /अकाउंट/],
   },
   {
     path: "/notices",
     label: "Notices",
     labelGu: "નોટિસ",
-    patterns: [/\bnotices?\b/i, /નોટિસ/, /सूचना/],
+    patterns: [/\bnotices?\b/i, /\bcircular\b/i, /નોટિસ/, /सूचना/],
   },
   {
     path: "/timetable",
     label: "Timetable",
     labelGu: "ટાઇમટેબલ",
-    patterns: [/\btimetable\b/i, /ટાઇમટેબલ/, /સમયપત્રક/],
+    patterns: [/\btimetable\b/i, /\btime\s*table\b/i, /ટાઇમટેબલ/, /સમયપત્રક/],
+  },
+  {
+    path: "/gallery",
+    label: "Photo Gallery",
+    labelGu: "ફોટો ગેલેરી",
+    patterns: [/\bgallery\b/i, /\bphotos?\b/i, /ગેલેરી/, /ફોટા/],
+  },
+  {
+    path: "/chat",
+    label: "Staff Chat",
+    labelGu: "સ્ટાફ ચેટ",
+    patterns: [/\bchat\b/i, /\bmessages?\b/i, /ચેટ/, /મેસેજ/],
   },
   {
     path: "/activity/changes",
@@ -264,10 +476,10 @@ const NAV_ROUTES: Array<{
     patterns: [/\bchange\s*log/i, /\bhistory\b/i, /કોણે\s*શું\s*બદલ્યું/, /હિસ્ટ્રી/, /इतिहास/],
   },
   {
-    path: "/staff",
-    label: "Staff",
-    labelGu: "સ્ટાફ",
-    patterns: [/\bstaff\b/i, /સ્ટાફ/, /શિક્ષકો/, /स्टाफ/],
+    path: "/profile",
+    label: "My Profile",
+    labelGu: "મારી પ્રોફાઇલ",
+    patterns: [/\bmy\s*profile\b/i, /મારી\s*પ્રોફાઇલ/],
   },
 ];
 
@@ -277,23 +489,27 @@ const FIELD_PATTERNS: Array<{
 }> = [
   {
     field: "nativePlace",
-    patterns: [/(?:native\s*place|native|વતન|वतन)/i],
+    patterns: [/(?:native\s*place|native|vatan|વતન|वतन)/i],
   },
   {
     field: "birthPlace",
-    patterns: [/(?:birth\s*place|place\s*of\s*birth|જન્મ\s*સ્થળ|જન્મસ્થળ|जन्म\s*स्थान)/i],
+    patterns: [
+      /(?:birth\s*place|place\s*of\s*birth|janam?\s*sthal|janm\s*sthal|જન્મ\s*સ્થળ|જન્મસ્થળ|जन्म\s*स्थान)/i,
+    ],
   },
   {
     field: "motherName",
-    patterns: [/(?:mother(?:'s)?\s*name|mother|માતા(?:નું)?\s*નામ|માતા|माता\s*का\s*नाम)/i],
+    patterns: [
+      /(?:mother(?:'s)?\s*name|mata\s*(?:nu|no|ka)?\s*naam|mother|માતા(?:નું)?\s*નામ|માતા|माता\s*का\s*नाम)/i,
+    ],
   },
   {
     field: "mobileNumber",
-    patterns: [/(?:mobile\s*(?:no\.?|number)?|phone|મોબાઇલ|ફોન|मोबाइल)/i],
+    patterns: [/(?:mobile\s*(?:no\.?|number)?|phone\s*(?:no\.?|number)?|મોબાઇલ(?:\s*નંબર)?|ફોન|मोबाइल)/i],
   },
   {
     field: "admissionDate",
-    patterns: [/(?:admission\s*date|date\s*of\s*admission|પ્રવેશ\s*તારીખ|પ્રવેશ|प्रवेश\s*तारीख)/i],
+    patterns: [/(?:admission\s*date|date\s*of\s*admission|પ્રવેશ\s*તારીખ|દાખલ\s*તારીખ|પ્રવેશ|प्रवेश\s*तारीख)/i],
   },
   {
     field: "leavingDate",
@@ -301,59 +517,82 @@ const FIELD_PATTERNS: Array<{
   },
   {
     field: "reason",
-    patterns: [/(?:reason(?:\s*for\s*leaving)?|કારણ|શાળા\s*છોડ્યાનું\s*કારણ|कारण)/i],
+    patterns: [/(?:reason(?:\s*for\s*leaving)?|karan|કારણ|શાળા\s*છોડ્યાનું\s*કારણ|कारण)/i],
   },
   {
     field: "progress",
-    patterns: [/(?:progress|પ્રગતિ|प्रगति)/i],
+    patterns: [/(?:progress|pragati|પ્રગતિ|प्रगति)/i],
   },
   {
     field: "conduct",
-    patterns: [/(?:conduct|વર્તણૂંક|વર્તણૂક|વર્તન|आचरण)/i],
+    patterns: [/(?:conduct|vartanuk|વર્તણૂંક|વર્તણૂક|વર્તન|आचरण)/i],
   },
   {
     field: "remarks",
-    patterns: [/(?:remarks?|નોંધ|વિશેષ\s*નોંધ|રિમાર્ક|टिप्पणी)/i],
+    patterns: [/(?:remarks?|nondh|નોંધ|વિશેષ\s*નોંધ|રિમાર્ક|टिप्पणी)/i],
   },
 ];
 
 function stripCommandFiller(value: string): string {
   return value
     .replace(
-      /^(?:માં|મા|ને|નું|ની|ના|છે|કરો|રાખો|લખો|ઉમેરો|બદલો|સેટ\s*કરો|करो|रखो|लिखो|डालें|बदलें|to|as|is|=|:|-)+\s*/gi,
+      /^(?:is|as|to|in|at|for|no|nu|ni|na|ne|ma|ka|ki|ke|ko|me|mein|છે|કે|નો|નું|ની|ના|ને|માં|का|की|के|को|में|है)\s+/gi,
       "",
     )
-    .replace(/\s*(?:કરો|રાખો|લખો|ઉમેરો|બદલો|સેટ\s*કરો|સાચવો|करो|रखो|लिखो|सेव\s*करो|save|set|update)$/gi, "")
+    .replace(
+      /\s+(?:karo|kardo|kar\s*do|rakh\s*do|rakho|likho|dal\s*do|daal\s*do|set|update|save|lakho|kholo|banao|nikalo|dikhao|કરો|લખો|રાખો|સેવ|સુધારો|બદલો|करो|लिखो|रखो|बदलो|है)\s*$/gi,
+      "",
+    )
     .trim();
 }
 
 export const SUBJECT_SYNONYMS: Array<{ canonical: string[]; match: RegExp }> = [
-  { canonical: ["Gujarati", "ગુજરાતી"], match: /(?:gujarati|gujrati|ગુજરાતી|गुजराती)/i },
-  { canonical: ["English", "અંગ્રેજી"], match: /(?:english|અંગ્રેજી|ઈંગ્લીશ|અંગ્રેજીમાં|अंग्रेजी|इंग्लिश)/i },
-  { canonical: ["Maths", "Mathematics", "ગણિત"], match: /(?:math(?:s|ematics)?|ગણિત|गणित)/i },
-  { canonical: ["Science", "વિજ્ઞાન"], match: /(?:science(?:\s*&\s*tech)?|વિજ્ઞાન|વિજ્ઞાન\s*અને\s*ટેકનોલોજી|विज्ञान)/i },
-  { canonical: ["Social Science", "SS", "સામાજિક વિજ્ઞાન"], match: /(?:social\s*science|s\.?\s*s\.?|સામાજિક\s*વિજ્ઞાન|સામાજીક|सामाजिक\s*विज्ञान)/i },
-  { canonical: ["Hindi", "હિન્દી"], match: /(?:hindi|હિન્દી|હિંદી|हिंदी|हिन्दी)/i },
-  { canonical: ["Sanskrit", "સંસ્કૃત"], match: /(?:sanskrit|સંસ્કૃત|संस्कृत)/i },
-  { canonical: ["Computer", "કમ્પ્યુટર"], match: /(?:computer|કમ્પ્યુટર|કોમ્પ્યુટર|कंप्यूटर)/i },
-  { canonical: ["Environment", "Paryavaran", "પર્યાવરણ"], match: /(?:environment|paryavaran|પર્યાવરણ|પયાવરણ|पर्यावरण)/i },
-  { canonical: ["Drawing", "Chitra", "ચિત્ર"], match: /(?:drawing|chitra|ચિત્ર|चित्र)/i },
-  { canonical: ["PT", "Physical Education", "પી.ટી."], match: /(?:physical|\bp\.?\s*t\.?\b|પી\.?\s*ટી\.?|યોગ)/i },
-  { canonical: ["Physics", "ભૌતિક વિજ્ઞાન"], match: /(?:physics|ભૌતિક)/i },
-  { canonical: ["Chemistry", "રસાયણ વિજ્ઞાન"], match: /(?:chemistry|રસાયણ)/i },
-  { canonical: ["Biology", "જીવ વિજ્ઞાન"], match: /(?:biology|જીવ)/i },
-  { canonical: ["Account", "નામાનાં મૂળતત્ત્વો", "Accountancy"], match: /(?:account(?:ancy|s)?|નામાના)/i },
-  { canonical: ["Statistics", "આંકડાશાસ્ત્ર"], match: /(?:statistics|stat|આંકડા)/i },
-  { canonical: ["Economics", "અર્થશાસ્ત્ર"], match: /(?:economics|અર્થશાસ્ત્ર)/i },
+  { canonical: ["Gujarati", "ગુજરાતી"], match: /\bguj(?:arati|rati)?\b|ગુજરાતી|ગુજ|गुजराती/i },
+  { canonical: ["Hindi", "હિન્દી"], match: /\bhindi\b|હિન્દી|हिन्दी|हिंदी/i },
+  { canonical: ["English", "અંગ્રેજી"], match: /\beng(?:lish)?\b|\bangrej[iy]\b|અંગ્રેજી|अंग्रेजी/i },
+  {
+    canonical: ["Mathematics", "Maths", "ગણિત"],
+    match: /\bmath(?:s|ematics)?\b|\bganit\b|ગણિત|गणित/i,
+  },
+  {
+    canonical: ["Science", "વિજ્ઞાન"],
+    match: /\bsci(?:ence)?\b|\bvigyan\b|\bvignan\b|વિજ્ઞાન|विज्ञान/i,
+  },
+  {
+    canonical: ["Social Science", "સામાજિક વિજ્ઞાન"],
+    match: /\bsocial\b|\bs\.?\s*s\.?\b|\bsst\b|\bsamaj(?:ik)?\b|સામાજિક|સામાજીક|સમાજવિદ્યા|सामाजिक/i,
+  },
+  {
+    canonical: ["Sanskrit", "સંસ્કૃત"],
+    match: /\bsanskr[iu]t\b|સંસ્કૃત|संस्कृत/i,
+  },
+  {
+    canonical: ["Computer", "કોમ્પ્યુટર"],
+    match: /\bcomp(?:uter)?\b|કોમ્પ્યુટર|કમ્પ્યુટર|कंप्यूटर/i,
+  },
+  {
+    canonical: ["Drawing", "ચિત્ર"],
+    match: /\bdrawing\b|\bart\b|\bchitra\b|ચિત્ર|चित्र/i,
+  },
+  {
+    canonical: ["PT", "P.T.", "શારીરિક શિક્ષણ"],
+    match: /\bp\.?\s*t\.?\b|\bphysical\b|શારીરિક/i,
+  },
+  {
+    canonical: ["Environment", "પર્યાવરણ"],
+    match: /\benv(?:s|ironment)?\b|\bparyavaran\b|પર્યાવરણ/i,
+  },
 ];
 
 function extractMarksCommand(
   text: string,
   studentQuery?: string,
 ): VoiceActionTarget | null {
-  const isAbsent = /\babsent\b|ગેરહાજર|अनुपस्थित/i.test(text);
+  const isAbsent = /(?:absent|\bab\b|ગેરહાજર|ગેર\s*હાજર|अनुपस्थित|गैर\s*हाजिर)/i.test(text);
   const marksCue =
-    /\bmarks?\b|માર્ક(?:સ|્સ)?|માર્ક|ગુણ|ઉમેરો|લખો|અપડેટ|अंक|नंबर/i.test(text);
+    /(?:marks?|score|number|ank|માર્ક(?:સ)?|માર્કસ|અંક|ઉમેરો|લખો|રાખો|નાખો|સુધારો|બદલો|dal|dalo|rakh|rakho|set|add|update|mark|करो|मार्क(?:्स)?|अंक|नंबर|में|मा|મા)/i.test(
+      text,
+    );
 
   for (const subj of SUBJECT_SYNONYMS) {
     const m = subj.match.exec(text);
@@ -383,7 +622,7 @@ function extractMarksCommand(
 }
 
 /**
- * Parse natural spoken Gujarati / Hindi / English text into a structured portal command.
+ * Parse natural spoken Gujarati / Hindi / Hinglish / Gujlish / English text into a structured portal command.
  */
 export function parseVoiceCommand(
   rawText: string,
@@ -400,33 +639,66 @@ export function parseVoiceCommand(
     return { type: "stop" };
   }
 
-  if (/^(?:help|હેલ્પ(?:\s*કરો)?|મદદ(?:\s*કરો)?|શું\s*કરી\s*શકે|हेल्प|मदद(?:\s*करो)?|क्या\s*कर\s*सकते)$/i.test(normalized)) {
+  if (
+    /^(?:help|હેલ્પ(?:\s*કરો)?|મદદ(?:\s*કરો)?|શું\s*કરી\s*શકે|हेल्प|मदद(?:\s*करो)?|क्या\s*कर\s*सकते)$/i.test(
+      normalized,
+    )
+  ) {
     return { type: "help" };
   }
 
-  if (/(?:^|\b)(?:print\s*(?:karo|page|it)?|છાપો|પ્રિન્ટ\s*કરો|પ્રિન્ટ|प्रिंट\s*करो)(?:\b|$)/i.test(normalized)) {
+  if (
+    /(?:^|[\s,.;:!?])(?:print\s*(?:karo|nikalo|page|it)?|છાપો|પ્રિન્ટ\s*(?:કરો|નિકાળો)?|प्रिंट\s*(?:करो|निकालो)?)(?=$|[\s,.;:!?])/i.test(
+      normalized,
+    )
+  ) {
     return { type: "print" };
   }
 
-  if (/^(?:go\s*back|back|પાછા\s*જાઓ|પાછા|पीछे\s*जाओ)$/i.test(normalized)) {
+  if (/^(?:go\s*back|back|pichhe|પાછા\s*જાઓ|પાછા|पीछे\s*जाओ)$/i.test(normalized)) {
     return { type: "back" };
   }
 
-  if (/(?:gujarati\s*language|switch\s*to\s*gujarati|ગુજરાતી\s*ભાષા|ગુજરાતી\s*કરો|ગુજરાતીમાં\s*કરો)/i.test(normalized)) {
+  if (
+    !/\d|marks?|number|માર્ક/i.test(normalized) &&
+    /(?:gujarati\s*language|switch\s*to\s*gujarati|gujarati\s*(?:me|ma)\s*(?:karo|bolo)|ગુજરાતી\s*ભાષા|ગુજરાતી\s*કરો|ગુજરાતીમાં\s*(?:કરો|બદલો))/i.test(
+      normalized,
+    )
+  ) {
     return { type: "locale", locale: "gu" };
   }
 
-  if (/(?:english\s*language|english\s*mode|switch\s*to\s*english|અંગ્રેજી\s*કરો|અંગ્રેજી\s*ભાષા)/i.test(normalized)) {
+  if (
+    !/\d|marks?|number|માર્ક/i.test(normalized) &&
+    /(?:english\s*language|english\s*mode|switch\s*to\s*english|english\s*(?:me|ma)\s*(?:karo|bolo)|અંગ્રેજી\s*કરો|અંગ્રેજી\s*ભાષા)/i.test(
+      normalized,
+    )
+  ) {
     return { type: "locale", locale: "en" };
   }
 
-  const { grNumber, cleanedWithoutGr } = extractStudentReference(normalized);
+  // Spoken daily live school summary ("aaj ki hajri kitni hai", "આજની હાજરી બતાવો", "today summary", "ketla students che")
+  if (
+    /(?:aaj\s*(?:ki|ni|no|ka)?\s*(?:hajri|hajari|attendance|summary|report)|today(?:'s)?\s*(?:attendance|summary|report)|આજની\s*(?:હાજરી|સમરી|વિગત)|આજના\s*(?:સમાચાર|રિપોર્ટ)|કેટલા\s*વિદ્યાર્થી|કુલ\s*વિદ્યાર્થી|કુલ\s*હાજરી|कितने\s*छात्र|आज\s*की\s*हाजिरी)/i.test(
+      normalized,
+    )
+  ) {
+    const focus = /hajri|hajari|attendance|હાજરી|हाजिरी/i.test(normalized)
+      ? "attendance"
+      : /student|વિદ્યાર્થી|छात्र/i.test(normalized)
+        ? "students"
+        : "general";
+    return { type: "daily_summary", focus };
+  }
+
   const pureDigits = isPureDigitsCommand(normalized);
   if (pureDigits) {
     return { type: "lookup_student", query: pureDigits, isGr: true };
   }
 
-  // Try field updates ("native place વ્યારા લખો", "GR 6731 birth place વ્યારા કરો")
+  const { grNumber, cleanedWithoutGr } = extractStudentReference(normalized);
+
+  // Field updates ("native place વ્યારા લખો", "6731 no vatan songadh", "mother name sunitaben")
   for (const fp of FIELD_PATTERNS) {
     for (const pat of fp.patterns) {
       const m = pat.exec(cleanedWithoutGr);
@@ -439,7 +711,6 @@ export function parseVoiceCommand(
         const digits = val.replace(/\D/g, "");
         if (digits.length >= 10) val = digits.slice(-10);
       } else if (fp.field === "birthPlace" || fp.field === "nativePlace" || fp.field === "motherName") {
-        // Auto-convert Gujarati transliteration if user said English phrase
         if (/[A-Za-z]/.test(val) && !/[\u0A80-\u0AFF]/.test(val)) {
           val = `${val}|||${lcGuText(val)}`;
         }
@@ -453,7 +724,7 @@ export function parseVoiceCommand(
     }
   }
 
-  // Try subject + marks update ("ગુજરાતીમાં 85 માર્ક્સ", "GR 6731 Maths 92")
+  // Subject + marks update ("ગુજરાતીમાં 85 માર્ક્સ", "6731 gujarati me 85 marks", "math 92")
   const marksIntent = extractMarksCommand(cleanedWithoutGr, grNumber || undefined);
   if (marksIntent) {
     return marksIntent;
@@ -468,10 +739,9 @@ export function parseVoiceCommand(
     }
   }
 
-  // If explicit GR or active student was referenced alongside a document/action keyword
+  // Student document / action keyword
   for (const dp of DOC_PATTERNS) {
     if (dp.patterns.some((p) => p.test(cleanedWithoutGr))) {
-      // Check if an unprefixed student name/GR was mentioned alongside document keyword
       const fallbackNum = cleanedWithoutGr.match(/\b(\d{2,8})\b/)?.[1];
       return {
         type: "student_doc",
@@ -481,7 +751,7 @@ export function parseVoiceCommand(
     }
   }
 
-  // General navigation ("events", "students", "attendance", "notices", etc.)
+  // General navigation fallback
   if (!grNumber) {
     for (const nav of NAV_ROUTES) {
       if (nav.patterns.some((p) => p.test(normalized))) {
@@ -494,9 +764,12 @@ export function parseVoiceCommand(
     return { type: "lookup_student", query: grNumber, isGr: true };
   }
 
-  // Student lookup by name ("વિદ્યાર્થી અંકિતા", "અંકિતા શિંદે")
+  // Student lookup by name ("વિદ્યાર્થી અંકિતા", "ankita shinde ko dhundo")
   const strippedLookup = normalized
-    .replace(/(?:^|\b)(?:find|search|open|show|select|student|વિદ્યાર્થી|શોધો|બતાવો|ખોલો|छात्र|खोजो)(?:\b|$)/gi, " ")
+    .replace(
+      /(?:^|[\s,.;:!?])(?:find|search|open|show|select|student|dhundo|dikhao|batao|kholo|nikaalo|nikalo|ko|ka|ki|ke|વિદ્યાર્થી|શોધો|બતાવો|ખોલો|ગોતો|छात्र|खोजो|दिखाओ|खोलो)(?=$|[\s,.;:!?])/gi,
+      " ",
+    )
     .replace(/\s+/g, " ")
     .trim();
 
