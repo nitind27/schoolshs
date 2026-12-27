@@ -18,6 +18,7 @@ import { useLocale, useT } from "@/i18n/locale-provider";
 import { LOCALES, type Locale } from "@/i18n/types";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { NavbarChatButton } from "@/components/layout/navbar-chat";
+import { NavbarVoiceButton } from "@/components/voice/navbar-voice-button";
 import { NavbarLetterheadButton } from "@/components/layout/navbar-letterhead";
 import { NavbarMegaMenu } from "@/components/layout/navbar-mega-menu";
 import { NavbarGrSearch } from "@/components/layout/navbar-gr-search";
@@ -239,6 +240,7 @@ export function TopNavbar({
               </Link>
             )}
             {showLetterhead && <NavbarLetterheadButton role={user?.role} />}
+            <NavbarVoiceButton role={user?.role} />
             {showChat && <NavbarChatButton role={user?.role} />}
             {showNotifications && <NotificationBell />}
             {canShowInstall && (

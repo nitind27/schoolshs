@@ -175,6 +175,7 @@ export function HelpChatbot() {
     pathname === "/letterhead" ||
     pathname.startsWith("/m/") ||
     pathname.startsWith("/staff-result/") ||
+    pathname.startsWith("/student-result/") ||
     pathname.startsWith("/verify/result/")
   ) {
     return null;

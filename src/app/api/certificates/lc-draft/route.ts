@@ -9,6 +9,8 @@ import {
   parseFlexibleDateParts,
 } from "@/lib/certificates/gujarati-date";
 import {
+  isImplicitSongadhTapiBirth,
+  isImplicitSongadhTapiPlace,
   lcNameEn,
   lcNameGu,
   lcMotherEn,
@@ -263,6 +265,14 @@ export async function GET(request: NextRequest) {
       print: row.printJson,
       fields: row.fieldsJson,
     });
+    if (isImplicitSongadhTapiBirth(cleaned.print.birthPlaceEn)) cleaned.print.birthPlaceEn = "";
+    if (isImplicitSongadhTapiBirth(cleaned.print.birthPlaceGu)) cleaned.print.birthPlaceGu = "";
+    if (isImplicitSongadhTapiPlace(cleaned.print.nativeEn)) cleaned.print.nativeEn = "";
+    if (isImplicitSongadhTapiPlace(cleaned.print.nativeGu)) cleaned.print.nativeGu = "";
+    if (isImplicitSongadhTapiBirth(cleaned.fields.birthEn)) delete cleaned.fields.birthEn;
+    if (isImplicitSongadhTapiBirth(cleaned.fields.birthGu)) delete cleaned.fields.birthGu;
+    if (isImplicitSongadhTapiPlace(cleaned.fields.nativeEn)) delete cleaned.fields.nativeEn;
+    if (isImplicitSongadhTapiPlace(cleaned.fields.nativeGu)) delete cleaned.fields.nativeGu;
 
     return NextResponse.json({
       draft: {

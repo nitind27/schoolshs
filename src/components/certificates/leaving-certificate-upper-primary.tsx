@@ -12,6 +12,7 @@ import { dateToWords } from "@/lib/certificates/date-to-words";
 import { formatDateDMYSlash, parseFlexibleDateParts } from "@/lib/certificates/gujarati-date";
 import type { LCData } from "@/components/certificates/leaving-certificate";
 import {
+  isImplicitSongadhTapiBirth,
   isImplicitSongadhTapiPlace,
   lcBirthPlaceEn,
   lcBirthPlaceGu,
@@ -812,6 +813,9 @@ export function LeavingCertificateView({
     const next = { ...baseSource };
     for (const [k, v] of Object.entries(directOverrides)) {
       if (k in next && typeof v === "string") {
+        if ((k === "birthEn" || k === "birthGu") && isImplicitSongadhTapiBirth(v)) {
+          continue;
+        }
         (next as Record<string, string>)[k] = v;
       }
     }

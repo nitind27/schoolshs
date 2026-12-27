@@ -6,6 +6,7 @@ import { CertEdit, CertFontScope, CertFontTools, useSheetState } from "@/compone
 import { dateToWords } from "@/lib/certificates/date-to-words";
 import { formatDateDMYSlash } from "@/lib/certificates/gujarati-date";
 import {
+  isImplicitSongadhTapiBirth,
   lcBirthPlaceEn,
   lcBirthPlaceGu,
   lcGuText,
@@ -380,6 +381,9 @@ export function LeavingCertificateView({
     const next = { ...seed };
     for (const [k, v] of Object.entries(directOverrides)) {
       if (k in next && typeof v === "string") {
+        if ((k === "birthPlaceEn" || k === "birthPlaceGu") && isImplicitSongadhTapiBirth(v)) {
+          continue;
+        }
         (next as Record<string, string>)[k] = v;
       }
     }

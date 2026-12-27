@@ -13,6 +13,7 @@ import { isUserRole, type UserRole } from "@/lib/roles";
 import { AUTH_CHANGED_EVENT, notifyAuthChanged } from "@/lib/auth-client";
 import { Toaster } from "@/components/ui/toast";
 import { HelpChatbot } from "@/components/help/help-chatbot";
+import { VoiceAssistant } from "@/components/voice/voice-assistant";
 import { PageLoader } from "@/components/ui/loader";
 import { RouteProgressGate } from "@/components/layout/route-progress";
 import { SidebarCollapseProvider } from "@/components/layout/sidebar-collapse";
@@ -55,6 +56,8 @@ function isPublicPath(pathname: string) {
     pathname.startsWith("/student-edit/") ||
     pathname === "/staff-result" ||
     pathname.startsWith("/staff-result/") ||
+    pathname === "/student-result" ||
+    pathname.startsWith("/student-result/") ||
     pathname === "/verify/result" ||
     pathname.startsWith("/verify/result/")
   );
@@ -275,6 +278,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Suspense>
           <AppShellInner>{children}</AppShellInner>
           <SchoolThemeProvider />
+          <VoiceAssistant />
           <HelpChatbot />
         </SidebarCollapseProvider>
       </PwaProvider>

@@ -9,6 +9,8 @@ import { dateToWords, formatToday } from "@/lib/certificates/date-to-words";
 import { formatDateDMYSlash } from "@/lib/certificates/gujarati-date";
 import { SAMPLE_LC } from "@/lib/certificates/sample-data";
 import {
+  isImplicitSongadhTapiBirth,
+  isImplicitSongadhTapiPlace,
   lcBirthPlaceEn,
   lcBirthPlaceGu,
   lcGuText,
@@ -161,6 +163,8 @@ function formatHistoryDateTime(iso: string): string {
 
 function seedPrintFromStudent(s: LCData["student"], extra: ExtraFields): LCPrintText {
   const dob = extra.dateOfBirth || s.dateOfBirth || "";
+  const bpEn = lcBirthPlaceEn(s);
+  const bpGu = lcBirthPlaceGu(s);
   return {
     nameEn: lcNameEn(s),
     nameGu: lcNameGu(s),
@@ -168,8 +172,8 @@ function seedPrintFromStudent(s: LCData["student"], extra: ExtraFields): LCPrint
     religionCasteGu: lcReligionCasteGu(s),
     motherEn: lcMotherEn(s),
     motherGu: lcMotherGu(s),
-    birthPlaceEn: lcBirthPlaceEn(s),
-    birthPlaceGu: lcBirthPlaceGu(s),
+    birthPlaceEn: bpEn === "-" ? "" : bpEn,
+    birthPlaceGu: bpGu === "-" ? "" : bpGu,
     // Keep Native Place explicitly blank by default until edited by admin
     nativeEn: "",
     nativeGu: "",
@@ -725,13 +729,30 @@ function LCContent() {
         { ...s, dateOfBirth: defaultDob || s.dateOfBirth },
         nextExtra,
       );
+      const rawDraftPrint = draft?.print || {};
       const nextPrint: LCPrintText = {
         ...seededPrint,
-        ...(draft?.print || {}),
-        nativeEn: draft?.print?.nativeEn ?? "",
-        nativeGu: draft?.print?.nativeGu ?? "",
+        ...rawDraftPrint,
+        birthPlaceEn: isImplicitSongadhTapiBirth(rawDraftPrint.birthPlaceEn)
+          ? ""
+          : rawDraftPrint.birthPlaceEn ?? seededPrint.birthPlaceEn,
+        birthPlaceGu: isImplicitSongadhTapiBirth(rawDraftPrint.birthPlaceGu)
+          ? ""
+          : rawDraftPrint.birthPlaceGu ?? seededPrint.birthPlaceGu,
+        nativeEn: isImplicitSongadhTapiPlace(rawDraftPrint.nativeEn)
+          ? ""
+          : rawDraftPrint.nativeEn ?? "",
+        nativeGu: isImplicitSongadhTapiPlace(rawDraftPrint.nativeGu)
+          ? ""
+          : rawDraftPrint.nativeGu ?? "",
       };
-      const nextDirect = draft?.fields || {};
+      const nextDirect = { ...(draft?.fields || {}) };
+      if (isImplicitSongadhTapiBirth(nextDirect.birthEn)) delete nextDirect.birthEn;
+      if (isImplicitSongadhTapiBirth(nextDirect.birthGu)) delete nextDirect.birthGu;
+      if (isImplicitSongadhTapiBirth(nextDirect.birthPlaceEn)) delete nextDirect.birthPlaceEn;
+      if (isImplicitSongadhTapiBirth(nextDirect.birthPlaceGu)) delete nextDirect.birthPlaceGu;
+      if (isImplicitSongadhTapiPlace(nextDirect.nativeEn)) delete nextDirect.nativeEn;
+      if (isImplicitSongadhTapiPlace(nextDirect.nativeGu)) delete nextDirect.nativeGu;
 
       extraRef.current = nextExtra;
       printRef.current = nextPrint;
@@ -778,6 +799,17 @@ function LCContent() {
     autoLoadedRef.current = true;
     void load();
   }, [lockedStudentId, load]);
+
+  useEffect(() => {
+    const onVoiceUpdated = (ev: Event) => {
+      const updatedId = (ev as CustomEvent<{ studentId?: string }>).detail?.studentId;
+      if (updatedId && activeStudentIdRef.current === updatedId) {
+        void load();
+      }
+    };
+    window.addEventListener("shs:voice-data-updated", onVoiceUpdated);
+    return () => window.removeEventListener("shs:voice-data-updated", onVoiceUpdated);
+  }, [load]);
 
   const handlePrintClick = useCallback(() => {
     if (source === "preview") {
