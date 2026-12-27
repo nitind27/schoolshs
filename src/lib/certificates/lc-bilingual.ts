@@ -393,6 +393,10 @@ export type LCPrintText = {
   motherGu?: string;
   birthPlaceEn?: string;
   birthPlaceGu?: string;
+  nativeEn?: string;
+  nativeGu?: string;
+  dobWordsEn?: string;
+  dobWordsGu?: string;
   lastSchoolEn?: string;
   lastSchoolGu?: string;
   reasonGu?: string;
@@ -400,6 +404,25 @@ export type LCPrintText = {
   conductGu?: string;
   remarksGu?: string;
 };
+
+/** True when text is just an implicit Songadh / Tapi default fallback (not an explicit admin-edited native place). */
+export function isImplicitSongadhTapiPlace(value?: string | null): boolean {
+  const norm = String(value || "")
+    .toLowerCase()
+    .replace(/[\s,.\-_/|]+/g, " ")
+    .trim();
+  if (!norm) return true;
+  return (
+    norm === "songadh" ||
+    norm === "tapi" ||
+    norm === "songadh tapi" ||
+    norm === "ta songadh dist tapi" ||
+    norm === "ta songadh di tapi" ||
+    norm === "સોનગઢ" ||
+    norm === "તાપી" ||
+    norm === "સોનગઢ તાપી"
+  );
+}
 
 export function lcPrinted(override: string | undefined, fallback: string): string {
   return typeof override === "string" ? override : fallback;

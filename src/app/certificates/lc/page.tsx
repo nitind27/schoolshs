@@ -5,7 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { CertificatePrintShell } from "@/components/certificates/certificate-print-shell";
 import { CertificateFilters } from "@/components/certificates/certificate-filters";
 import type { LCData } from "@/components/certificates/leaving-certificate";
-import { formatToday } from "@/lib/certificates/date-to-words";
+import { dateToWords, formatToday } from "@/lib/certificates/date-to-words";
+import { formatDateDMYSlash } from "@/lib/certificates/gujarati-date";
 import { SAMPLE_LC } from "@/lib/certificates/sample-data";
 import {
   lcBirthPlaceEn,
@@ -23,20 +24,57 @@ import { getCertificateViewForType } from "@/lib/certificates/resolve-pack";
 import { useSchoolFeatures } from "@/components/school/use-school-features";
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
+import { GujaratiImeInput } from "@/components/forms/gujarati-ime-input";
 import { useT } from "@/i18n/locale-provider";
 import { studentListName } from "@/lib/student-names";
 import { PageLoader } from "@/components/ui/loader";
 import { DEFAULT_ACADEMIC_YEAR } from "@/lib/constants";
 import type { LCExtraFields } from "@/lib/certificates/lc-draft";
-import { Check, Loader2, RotateCcw, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  Calendar,
+  Check,
+  Clock,
+  Edit3,
+  History,
+  Languages,
+  Loader2,
+  MapPin,
+  Printer,
+  RotateCcw,
+  Save,
+  User,
+} from "lucide-react";
 
 type ExtraFields = LCExtraFields;
+
+type StudentChangeLine = { field: string; from: string; to: string };
+
+type LcHistoryEntry = {
+  id: string;
+  createdAt: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  summary: string;
+  lines: StudentChangeLine[];
+};
+
+type LcHistoryPayload = {
+  lastEdit: LcHistoryEntry | null;
+  lastPrint: LcHistoryEntry | null;
+  recentLogs: LcHistoryEntry[];
+};
+
+type EditorTab = "main" | "bilingual" | "history";
 
 const DEFAULT_EXTRA: ExtraFields = {
   reason: "Further Education",
   progress: "Good",
   conduct: "Good",
   leavingDate: "",
+  admissionDate: "",
+  dateOfBirth: "",
   sscExam: "2026",
   sscSeatNo: "",
   remarks: "",
@@ -57,6 +95,10 @@ const DIRECT_TO_PRINT_KEY: Record<string, keyof LCPrintText> = {
   birthPlaceEn: "birthPlaceEn",
   birthGu: "birthPlaceGu",
   birthPlaceGu: "birthPlaceGu",
+  nativeEn: "nativeEn",
+  nativeGu: "nativeGu",
+  dobWordsEn: "dobWordsEn",
+  dobWordsGu: "dobWordsGu",
   lastEn: "lastSchoolEn",
   lastSchoolEn: "lastSchoolEn",
   lastGu: "lastSchoolGu",
@@ -74,6 +116,9 @@ const DIRECT_TO_EXTRA_KEY: Record<string, keyof ExtraFields> = {
   remarksEn: "remarks",
   leaving: "leavingDate",
   leavingDate: "leavingDate",
+  admission: "admissionDate",
+  admissionDate: "admissionDate",
+  dob: "dateOfBirth",
   outwardNo: "outwardNo",
   sscExam: "sscExam",
   sscSeatNo: "sscSeatNo",
@@ -81,7 +126,38 @@ const DIRECT_TO_EXTRA_KEY: Record<string, keyof ExtraFields> = {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+const REASON_PRESETS = [
+  { en: "Further Education", gu: "આગળ અભ્યાસ" },
+  { en: "Parent's Request", gu: "વાલીની વિનંતીથી" },
+  { en: "Change of Residence", gu: "રહેઠાણ ફેરફાર" },
+];
+
+const QUALITY_PRESETS = [
+  { en: "Good", gu: "સારી" },
+  { en: "Very Good", gu: "ખૂબ સારી" },
+  { en: "Excellent", gu: "ઉત્તમ" },
+];
+
+function formatHistoryDateTime(iso: string): string {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso;
+    const dd = String(dt.getDate()).padStart(2, "0");
+    const mm = String(dt.getMonth() + 1).padStart(2, "0");
+    const yyyy = dt.getFullYear();
+    const time = dt.toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+    return `${dd}/${mm}/${yyyy} · ${time}`;
+  } catch {
+    return iso;
+  }
+}
+
 function seedPrintFromStudent(s: LCData["student"], extra: ExtraFields): LCPrintText {
+  const dob = extra.dateOfBirth || s.dateOfBirth || "";
   return {
     nameEn: lcNameEn(s),
     nameGu: lcNameGu(s),
@@ -91,6 +167,11 @@ function seedPrintFromStudent(s: LCData["student"], extra: ExtraFields): LCPrint
     motherGu: lcMotherGu(s),
     birthPlaceEn: lcBirthPlaceEn(s),
     birthPlaceGu: lcBirthPlaceGu(s),
+    // Keep Native Place explicitly blank by default until edited by admin
+    nativeEn: "",
+    nativeGu: "",
+    dobWordsEn: dob ? dateToWords(dob, "en") : "",
+    dobWordsGu: dob ? dateToWords(dob, "gu") : "",
     reasonGu: lcGuText(extra.reason),
     progressGu: lcGuText(extra.progress),
     conductGu: lcGuText(extra.conduct),
@@ -103,7 +184,6 @@ function LCContent() {
   const searchParams = useSearchParams();
   const { formats, letterhead, ready } = useSchoolFeatures();
 
-  // Prefer Super Admin assigned pack; fall back to school code pack (403/404/405)
   const packId = useMemo(() => {
     const assigned = formats?.certificates?.trim();
     if (assigned && assigned !== "default") return assigned;
@@ -114,8 +194,6 @@ function LCContent() {
     return assigned || "default";
   }, [formats?.certificates, letterhead?.code, letterhead?.udiseCode]);
 
-  // Lock pack once resolved so a late features refetch cannot remount the LC mid-edit.
-  // Allow one upgrade from "default" → Songadh pack if letterhead arrives after first paint.
   const [stablePackId, setStablePackId] = useState(packId);
   useEffect(() => {
     if (!ready) return;
@@ -168,7 +246,15 @@ function LCContent() {
   const [print, setPrint] = useState<LCPrintText>({});
   const [directFields, setDirectFields] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [editorTab, setEditorTab] = useState<EditorTab>("main");
+  const [history, setHistory] = useState<LcHistoryPayload>({
+    lastEdit: null,
+    lastPrint: null,
+    recentLogs: [],
+  });
+
   const autoLoadedRef = useRef(false);
+  const lastPrintLogAtRef = useRef(0);
 
   const activeStudentId = source === "live" ? lcData?.student?.id || "" : "";
   const extraRef = useRef(extra);
@@ -177,6 +263,8 @@ function LCContent() {
   printRef.current = print;
   const directFieldsRef = useRef(directFields);
   directFieldsRef.current = directFields;
+  const lcDataRef = useRef(lcData);
+  lcDataRef.current = lcData;
   const activeStudentIdRef = useRef(activeStudentId);
   activeStudentIdRef.current = activeStudentId;
   const pendingSaveRef = useRef(false);
@@ -194,42 +282,54 @@ function LCContent() {
     uiSyncTimerRef.current = setTimeout(() => {
       uiSyncTimerRef.current = null;
       flushUiFromRefs();
-    }, 320);
+    }, 280);
   }, [flushUiFromRefs]);
 
-  const persistDraft = useCallback(async (opts?: { keepalive?: boolean }) => {
-    const sid = activeStudentIdRef.current;
-    if (!sid) return;
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    pendingSaveRef.current = false;
-    if (!opts?.keepalive) setSaveState("saving");
-    try {
-      const res = await fetch("/api/certificates/lc-draft", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        keepalive: opts?.keepalive,
-        body: JSON.stringify({
-          studentId: sid,
-          extra: extraRef.current,
-          print: printRef.current,
-          fields: directFieldsRef.current,
-        }),
-      });
-      if (!res.ok) throw new Error("Save failed");
-      if (activeStudentIdRef.current === sid && !pendingSaveRef.current && !opts?.keepalive) {
-        setSaveState("saved");
-        // Keep sidebar in sync after a successful save without thrashing mid-keystroke.
-        if (!uiSyncTimerRef.current) flushUiFromRefs();
+  const persistDraft = useCallback(
+    async (opts?: { keepalive?: boolean }) => {
+      const sid = activeStudentIdRef.current;
+      if (!sid) return;
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
       }
-    } catch {
-      if (activeStudentIdRef.current === sid && !opts?.keepalive) {
-        setSaveState("error");
+      pendingSaveRef.current = false;
+      if (!opts?.keepalive) setSaveState("saving");
+      try {
+        const res = await fetch("/api/certificates/lc-draft", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          keepalive: opts?.keepalive,
+          body: JSON.stringify({
+            studentId: sid,
+            extra: extraRef.current,
+            print: printRef.current,
+            fields: directFieldsRef.current,
+          }),
+        });
+        if (!res.ok) throw new Error("Save failed");
+        const data = (await res.json().catch(() => ({}))) as {
+          history?: LcHistoryPayload;
+          student?: LCData["student"];
+        };
+        if (activeStudentIdRef.current === sid && !opts?.keepalive) {
+          if (data.history) setHistory(data.history);
+          if (data.student && lcDataRef.current) {
+            setLcData((prev) => (prev ? { ...prev, student: { ...prev.student, ...data.student } } : prev));
+          }
+          if (!pendingSaveRef.current) {
+            setSaveState("saved");
+            if (!uiSyncTimerRef.current) flushUiFromRefs();
+          }
+        }
+      } catch {
+        if (activeStudentIdRef.current === sid && !opts?.keepalive) {
+          setSaveState("error");
+        }
       }
-    }
-  }, [flushUiFromRefs]);
+    },
+    [flushUiFromRefs],
+  );
 
   const scheduleAutoSave = useCallback(() => {
     if (!activeStudentIdRef.current) return;
@@ -242,7 +342,7 @@ function LCContent() {
   }, [persistDraft]);
 
   const flushAutoSave = useCallback(
-    (keepalive = false) => {
+    async (keepalive = false) => {
       if (!activeStudentIdRef.current) return;
       if (uiSyncTimerRef.current) {
         clearTimeout(uiSyncTimerRef.current);
@@ -250,17 +350,67 @@ function LCContent() {
         flushUiFromRefs();
       }
       if (!pendingSaveRef.current) return;
-      void persistDraft({ keepalive });
+      await persistDraft({ keepalive });
     },
     [persistDraft, flushUiFromRefs],
   );
 
+  const recordPrintEvent = useCallback(
+    async (keepalive = false) => {
+      const sid = activeStudentIdRef.current;
+      if (!sid) return;
+      const now = Date.now();
+      if (now - lastPrintLogAtRef.current < 3000) return;
+      lastPrintLogAtRef.current = now;
+      await flushAutoSave(keepalive);
+
+      const cur = lcDataRef.current;
+      const ex = extraRef.current;
+      const pr = printRef.current;
+      try {
+        const res = await fetch("/api/certificates/lc-draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive,
+          body: JSON.stringify({
+            action: "log_print",
+            studentId: sid,
+            packId: stablePackId,
+            snapshot: {
+              serialNo: cur?.serialNo || "",
+              outwardNo: ex.outwardNo || cur?.outwardNo || "",
+              issueDate: cur?.issueDate || formatToday(),
+              leavingDate: formatDateDMYSlash(ex.leavingDate || cur?.leavingDate || ""),
+              admissionDate: formatDateDMYSlash(ex.admissionDate || cur?.admissionDate || ""),
+              nativeEn: pr.nativeEn || "",
+              nativeGu: pr.nativeGu || "",
+              dob: formatDateDMYSlash(ex.dateOfBirth || cur?.student?.dateOfBirth || ""),
+              nameEn: pr.nameEn || "",
+              nameGu: pr.nameGu || "",
+            },
+          }),
+        });
+        if (!keepalive && res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { history?: LcHistoryPayload };
+          if (data.history && activeStudentIdRef.current === sid) {
+            setHistory(data.history);
+          }
+        }
+      } catch {
+        // never block printing
+      }
+    },
+    [flushAutoSave, stablePackId],
+  );
+
   useEffect(() => {
-    const onBeforeUnload = () => flushAutoSave(true);
-    const onPageHide = () => flushAutoSave(true);
-    const onBeforePrint = () => flushAutoSave(false);
+    const onBeforeUnload = () => void flushAutoSave(true);
+    const onPageHide = () => void flushAutoSave(true);
+    const onBeforePrint = () => {
+      void recordPrintEvent(true);
+    };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") flushAutoSave(true);
+      if (document.visibilityState === "hidden") void flushAutoSave(true);
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("pagehide", onPageHide);
@@ -274,16 +424,24 @@ function LCContent() {
       window.removeEventListener("beforeprint", onBeforePrint);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [flushAutoSave]);
+  }, [flushAutoSave, recordPrintEvent]);
 
   const updateExtra = useCallback(
     (patch: Partial<ExtraFields>) => {
       const prev = extraRef.current;
       const next = { ...prev, ...patch };
+      if ("admissionDate" in patch) {
+        next.admissionDate = formatDateDMYSlash(next.admissionDate);
+      }
+      if ("leavingDate" in patch) {
+        next.leavingDate = formatDateDMYSlash(next.leavingDate);
+      }
+      if ("dateOfBirth" in patch) {
+        next.dateOfBirth = formatDateDMYSlash(next.dateOfBirth);
+      }
       extraRef.current = next;
       setExtra(next);
 
-      // Keep corresponding Gujarati print text in sync unless user already customized it
       const printPatch: Partial<LCPrintText> = {};
       if ("reason" in patch) {
         const prevAuto = lcGuText(prev.reason);
@@ -316,6 +474,26 @@ function LCContent() {
       if ("leavingDate" in patch) {
         directFieldsRef.current = { ...directFieldsRef.current, leaving: next.leavingDate };
       }
+      if ("admissionDate" in patch) {
+        directFieldsRef.current = { ...directFieldsRef.current, admission: next.admissionDate };
+      }
+      if ("dateOfBirth" in patch && next.dateOfBirth) {
+        const enW = dateToWords(next.dateOfBirth, "en");
+        const guW = dateToWords(next.dateOfBirth, "gu");
+        printPatch.dobWordsEn = enW;
+        printPatch.dobWordsGu = guW;
+        const [d = "", m = "", y = ""] = next.dateOfBirth.split("/");
+        directFieldsRef.current = {
+          ...directFieldsRef.current,
+          dob: next.dateOfBirth,
+          dobDay: d,
+          dobMonth: m,
+          dobYear: y,
+          dobWordsEn: enW,
+          dobWordsGu: guW,
+          dobWords: [enW, guW].filter(Boolean).join(" / "),
+        };
+      }
       if ("outwardNo" in patch) {
         directFieldsRef.current = { ...directFieldsRef.current, outwardNo: next.outwardNo };
       }
@@ -329,9 +507,20 @@ function LCContent() {
         const nextPrint = { ...printRef.current, ...printPatch };
         printRef.current = nextPrint;
         setPrint(nextPrint);
+        if (printPatch.reasonGu !== undefined) {
+          directFieldsRef.current.reasonGu = printPatch.reasonGu;
+        }
+        if (printPatch.progressGu !== undefined) {
+          directFieldsRef.current.progressGu = printPatch.progressGu;
+        }
+        if (printPatch.conductGu !== undefined) {
+          directFieldsRef.current.conductGu = printPatch.conductGu;
+        }
+        if (printPatch.remarksGu !== undefined) {
+          directFieldsRef.current.remarksGu = printPatch.remarksGu;
+        }
       }
       setDirectFields({ ...directFieldsRef.current });
-
       scheduleAutoSave();
     },
     [scheduleAutoSave],
@@ -342,7 +531,6 @@ function LCContent() {
       const next = { ...printRef.current, [key]: value };
       printRef.current = next;
       setPrint(next);
-      // Mirror into fields draft so certificate reload always restores print edits.
       const mirrorKey =
         key === "religionCasteEn"
           ? "casteEn"
@@ -358,6 +546,14 @@ function LCContent() {
                     ? "lastGu"
                     : key;
       directFieldsRef.current = { ...directFieldsRef.current, [mirrorKey]: value };
+      if (key === "dobWordsEn" || key === "dobWordsGu") {
+        directFieldsRef.current.dobWords = [
+          key === "dobWordsEn" ? value : next.dobWordsEn || "",
+          key === "dobWordsGu" ? value : next.dobWordsGu || "",
+        ]
+          .filter(Boolean)
+          .join(" / ");
+      }
       setDirectFields({ ...directFieldsRef.current });
       scheduleAutoSave();
     },
@@ -366,7 +562,6 @@ function LCContent() {
 
   const handleDirectFieldChange = useCallback(
     (key: string, value: string) => {
-      // Always persist every certificate line in fieldsJson (labels + values).
       const nextDirect = { ...directFieldsRef.current, [key]: value };
       directFieldsRef.current = nextDirect;
 
@@ -379,7 +574,26 @@ function LCContent() {
         extraRef.current = { ...extraRef.current, [extraKey]: value };
       }
 
-      // Debounce React state that flows back as props — prevents full LC remount/jump.
+      if (key === "dobDay" || key === "dobMonth" || key === "dobYear") {
+        const d = (nextDirect.dobDay || "").trim();
+        const m = (nextDirect.dobMonth || "").trim();
+        const y = (nextDirect.dobYear || "").trim();
+        if (d && m && y && y.length === 4) {
+          const combined = formatDateDMYSlash(`${d}/${m}/${y}`);
+          const enW = dateToWords(combined, "en");
+          const guW = dateToWords(combined, "gu");
+          extraRef.current = { ...extraRef.current, dateOfBirth: combined };
+          printRef.current = { ...printRef.current, dobWordsEn: enW, dobWordsGu: guW };
+          directFieldsRef.current = {
+            ...nextDirect,
+            dob: combined,
+            dobWordsEn: enW,
+            dobWordsGu: guW,
+            dobWords: [enW, guW].filter(Boolean).join(" / "),
+          };
+        }
+      }
+
       scheduleUiSync();
       scheduleAutoSave();
     },
@@ -398,7 +612,11 @@ function LCContent() {
       uiSyncTimerRef.current = null;
     }
     pendingSaveRef.current = false;
-    const baseExtra: ExtraFields = { ...DEFAULT_EXTRA };
+    const baseExtra: ExtraFields = {
+      ...DEFAULT_EXTRA,
+      admissionDate: formatDateDMYSlash(student.startDate || ""),
+      dateOfBirth: formatDateDMYSlash(student.dateOfBirth || ""),
+    };
     const basePrint = seedPrintFromStudent(student, baseExtra);
     extraRef.current = baseExtra;
     printRef.current = basePrint;
@@ -429,7 +647,9 @@ function LCContent() {
       reason: SAMPLE_LC.reason || "Further Education",
       progress: SAMPLE_LC.progress || "Good",
       conduct: SAMPLE_LC.conduct || "Good",
-      leavingDate: SAMPLE_LC.leavingDate || "",
+      leavingDate: formatDateDMYSlash(SAMPLE_LC.leavingDate || ""),
+      admissionDate: formatDateDMYSlash(SAMPLE_LC.admissionDate || ""),
+      dateOfBirth: formatDateDMYSlash(SAMPLE_LC.student.dateOfBirth || ""),
       sscExam: SAMPLE_LC.sscExam || "2026",
       sscSeatNo: SAMPLE_LC.sscSeatNo || "",
       remarks: SAMPLE_LC.remarks || "",
@@ -447,7 +667,7 @@ function LCContent() {
   }, [searchParams, showPreview]);
 
   const load = useCallback(async () => {
-    flushAutoSave(false);
+    await flushAutoSave(false);
     const params = new URLSearchParams({ type: "students" });
     const sid = lockedStudentId || filters.studentId;
     if (sid) {
@@ -464,23 +684,41 @@ function LCContent() {
     const s = sid ? list.find((x: { id: string }) => x.id === sid) : list[0];
     if (s) {
       let draft: { extra?: Partial<ExtraFields>; print?: LCPrintText; fields?: Record<string, string> } | null = null;
+      let loadedHistory: LcHistoryPayload = { lastEdit: null, lastPrint: null, recentLogs: [] };
+      let grEntry: { admissionDate?: string; leavingDate?: string; progress?: string; conduct?: string; remarks?: string } | null = null;
       try {
         const draftRes = await fetch(`/api/certificates/lc-draft?studentId=${encodeURIComponent(s.id)}`);
         if (draftRes.ok) {
           const draftJson = await draftRes.json();
           draft = draftJson.draft || null;
+          if (draftJson.history) loadedHistory = draftJson.history;
+          grEntry = draftJson.grEntry || null;
         }
       } catch {
         draft = null;
       }
 
+      const defaultAdmissionDate = formatDateDMYSlash(
+        draft?.extra?.admissionDate || s.grAdmissionDate || grEntry?.admissionDate || s.startDate || "",
+      );
+      const defaultDob = formatDateDMYSlash(draft?.extra?.dateOfBirth || s.dateOfBirth || "");
+
       const nextExtra: ExtraFields = {
         ...DEFAULT_EXTRA,
         ...(draft?.extra || {}),
+        admissionDate: defaultAdmissionDate,
+        dateOfBirth: defaultDob,
+        leavingDate: formatDateDMYSlash(draft?.extra?.leavingDate || grEntry?.leavingDate || ""),
       };
+      const seededPrint = seedPrintFromStudent(
+        { ...s, dateOfBirth: defaultDob || s.dateOfBirth },
+        nextExtra,
+      );
       const nextPrint: LCPrintText = {
-        ...seedPrintFromStudent(s, nextExtra),
+        ...seededPrint,
         ...(draft?.print || {}),
+        nativeEn: draft?.print?.nativeEn ?? "",
+        nativeGu: draft?.print?.nativeGu ?? "",
       };
       const nextDirect = draft?.fields || {};
 
@@ -492,12 +730,14 @@ function LCContent() {
       setExtra(nextExtra);
       setPrint(nextPrint);
       setDirectFields(nextDirect);
+      setHistory(loadedHistory);
       setSaveState(draft ? "saved" : "idle");
 
       setLcData({
-        student: s,
+        student: { ...s, dateOfBirth: defaultDob || s.dateOfBirth },
         serialNo: data.lcSerialNo || "",
         issueDate: formatToday(),
+        admissionDate: defaultAdmissionDate,
         leavingDate: nextExtra.leavingDate || formatToday(),
         reason: nextExtra.reason,
         progress: nextExtra.progress,
@@ -510,7 +750,6 @@ function LCContent() {
         apaarId: s.apaarId || "",
       });
       setSource("live");
-      // Keep student dropdown in sync (class load → first student, or locked/picked id).
       setFilters((f) => (f.studentId === s.id ? f : { ...f, studentId: s.id }));
     }
   }, [
@@ -541,16 +780,39 @@ function LCContent() {
       isPreview={isPreview}
       onPreview={showPreview}
       onExitPreview={() => setSource(lcData ? "live" : "none")}
+      onBeforePrint={() => recordPrintEvent(false)}
       canPrint={!!displayData}
       printMargin={stablePackId === "24261004403" || stablePackId === "24261004404" ? "5mm" : "6mm"}
       packId={stablePackId}
     >
-      <p className="no-print text-xs text-violet-700 mb-2 font-medium">
-        Format pack: <span className="font-mono">{stablePackId}</span>
-        {stablePackId === "24261004403" || stablePackId === "24261004404"
-          ? " · Upper Primary LC (scan layout)"
-          : null}
-      </p>
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 mb-3">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 border border-violet-200 px-3 py-1 text-xs text-violet-800 font-semibold">
+          Format pack: <span className="font-mono">{stablePackId}</span>
+          {stablePackId === "24261004403" || stablePackId === "24261004404"
+            ? " · Upper Primary LC"
+            : null}
+        </span>
+
+        {source === "live" && lcData ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 font-medium text-slate-700">
+              <Edit3 className="h-3.5 w-3.5 text-blue-600" />
+              Last Edit:{" "}
+              <strong className="text-slate-900">
+                {history.lastEdit ? formatHistoryDateTime(history.lastEdit.createdAt) : "Not edited yet"}
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 font-medium text-slate-700">
+              <Printer className="h-3.5 w-3.5 text-emerald-600" />
+              Last Print:{" "}
+              <strong className="text-slate-900">
+                {history.lastPrint ? formatHistoryDateTime(history.lastPrint.createdAt) : "Not printed yet"}
+              </strong>
+            </span>
+          </div>
+        ) : null}
+      </div>
+
       <CertificateFilters
         value={filters}
         onChange={setFilters}
@@ -560,173 +822,498 @@ function LCContent() {
         lockedStudentId={lockedStudentId || undefined}
         lockedStudentLabel={lockedLabel}
       />
-      <div className="no-print grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div>
-          <DateField
-            label={t("certificates.leavingDate")}
-            value={extra.leavingDate}
-            onChange={(v) => updateExtra({ leavingDate: v })}
-            outputFormat="dmy-slash"
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">{t("certificates.reason")}</label>
-          <Input value={extra.reason} onChange={(e) => updateExtra({ reason: e.target.value })} />
-        </div>
-        <div>
-          <label className="text-sm font-medium">{t("certificates.progress")}</label>
-          <Input value={extra.progress} onChange={(e) => updateExtra({ progress: e.target.value })} />
-        </div>
-        <div>
-          <label className="text-sm font-medium">{t("certificates.conduct")}</label>
-          <Input value={extra.conduct} onChange={(e) => updateExtra({ conduct: e.target.value })} />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Remarks / વિશેષ નોંધ</label>
-          <Input value={extra.remarks} onChange={(e) => updateExtra({ remarks: e.target.value })} />
-        </div>
-        <div>
-          <label className="text-sm font-medium">School Outward No.</label>
-          <Input
-            value={extra.outwardNo}
-            onChange={(e) => updateExtra({ outwardNo: e.target.value })}
-            placeholder="જાવક નંબર"
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">{t("certificates.sscExam")}</label>
-          <Input
-            value={extra.sscExam}
-            onChange={(e) => updateExtra({ sscExam: e.target.value })}
-            placeholder="2026"
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">{t("certificates.sscSeatNo")}</label>
-          <Input
-            value={extra.sscSeatNo}
-            onChange={(e) => updateExtra({ sscSeatNo: e.target.value })}
-            placeholder="Seat No."
-          />
-        </div>
-      </div>
+
       {displayData ? (
-        <div className="no-print mb-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-amber-950">{t("certificates.printEditTitle")}</h3>
-              <p className="mt-0.5 text-xs text-amber-800">{t("certificates.printEditHint")}</p>
+        <div className="no-print mb-6 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          {/* Top Student Summary + Save Controls + Section Tabs */}
+          <div className="border-b border-slate-100 bg-gradient-to-r from-blue-50/70 via-white to-amber-50/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-10 w-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <User className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-slate-900 truncate font-gujarati">
+                    {print.nameGu || print.nameEn || studentListName(displayData.student as Parameters<typeof studentListName>[0])}
+                  </p>
+                  {displayData.student.grNumber ? (
+                    <span className="rounded-md bg-blue-100 px-2 py-0.5 font-mono text-xs font-bold text-blue-900">
+                      GR {displayData.student.grNumber}
+                    </span>
+                  ) : null}
+                  {displayData.student.standard ? (
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                      Std {displayData.student.standard}
+                      {displayData.student.section ? `-${displayData.student.section}` : ""}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  All edits auto-save permanently to LC, Student Profile &amp; General Register
+                </p>
+              </div>
             </div>
+
             {source === "live" ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {saveState === "saving" ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-1 text-xs font-medium text-amber-900">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-900">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    Auto-saving…
+                    Saving…
                   </span>
                 ) : saveState === "saved" ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-1 text-xs font-medium text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                     <Check className="h-3 w-3" />
-                    Auto-saved
+                    Saved permanently
                   </span>
                 ) : saveState === "error" ? (
                   <button
                     type="button"
                     onClick={() => void persistDraft()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-red-100 border border-red-300 px-2.5 py-1 text-xs font-medium text-red-800 hover:bg-red-200"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-red-100 border border-red-300 px-2.5 py-1 text-xs font-semibold text-red-800 hover:bg-red-200"
                   >
                     <AlertCircle className="h-3 w-3" />
                     Save failed · Retry
                   </button>
                 ) : (
-                  <span className="inline-flex items-center rounded-full bg-white/80 border border-amber-200 px-2.5 py-1 text-xs text-amber-800">
+                  <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2.5 py-1 text-xs text-slate-700">
                     Auto-save active
                   </span>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => void persistDraft()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Save Now
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleResetSaved()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 transition-colors"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                   title="Reset saved LC edits back to student profile"
                 >
-                  <RotateCcw className="h-3 w-3" />
+                  <RotateCcw className="h-3.5 w-3.5" />
                   Reset
                 </button>
               </div>
             ) : null}
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Input
-              label={t("certificates.nameEn")}
-              value={print.nameEn || ""}
-              onChange={(e) => setPrintField("nameEn", e.target.value)}
-            />
-            <Input
-              label={t("certificates.nameGu")}
-              className="font-gujarati"
-              value={print.nameGu || ""}
-              onChange={(e) => setPrintField("nameGu", e.target.value)}
-            />
-            <Input
-              label={t("certificates.religionCasteEn")}
-              value={print.religionCasteEn || ""}
-              onChange={(e) => setPrintField("religionCasteEn", e.target.value)}
-            />
-            <Input
-              label={t("certificates.religionCasteGu")}
-              className="font-gujarati"
-              value={print.religionCasteGu || ""}
-              onChange={(e) => setPrintField("religionCasteGu", e.target.value)}
-            />
-            <Input
-              label={t("certificates.motherEn")}
-              value={print.motherEn || ""}
-              onChange={(e) => setPrintField("motherEn", e.target.value)}
-            />
-            <Input
-              label={t("certificates.motherGu")}
-              className="font-gujarati"
-              value={print.motherGu || ""}
-              onChange={(e) => setPrintField("motherGu", e.target.value)}
-            />
-            <Input
-              label={t("certificates.birthPlaceEn")}
-              value={print.birthPlaceEn || ""}
-              onChange={(e) => setPrintField("birthPlaceEn", e.target.value)}
-            />
-            <Input
-              label={t("certificates.birthPlaceGu")}
-              className="font-gujarati"
-              value={print.birthPlaceGu || ""}
-              onChange={(e) => setPrintField("birthPlaceGu", e.target.value)}
-            />
-            <Input
-              label={t("certificates.reasonGu")}
-              className="font-gujarati"
-              value={print.reasonGu || ""}
-              onChange={(e) => setPrintField("reasonGu", e.target.value)}
-            />
-            <Input
-              label={t("certificates.progressGu")}
-              className="font-gujarati"
-              value={print.progressGu || ""}
-              onChange={(e) => setPrintField("progressGu", e.target.value)}
-            />
-            <Input
-              label={t("certificates.conductGu")}
-              className="font-gujarati"
-              value={print.conductGu || ""}
-              onChange={(e) => setPrintField("conductGu", e.target.value)}
-            />
-            <Input
-              label="વિશેષ નોંધ (ગુજરાતી)"
-              className="font-gujarati"
-              value={print.remarksGu || ""}
-              onChange={(e) => setPrintField("remarksGu", e.target.value)}
-            />
+
+          {/* Tabs */}
+          <div className="flex flex-wrap gap-1 border-b border-slate-100 bg-slate-50/70 px-4 py-2">
+            <button
+              type="button"
+              onClick={() => setEditorTab("main")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                editorTab === "main"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-white hover:text-slate-900"
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              Dates, Native Place &amp; Leaving Details
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorTab("bilingual")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                editorTab === "bilingual"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-white hover:text-slate-900"
+              }`}
+            >
+              <Languages className="h-3.5 w-3.5" />
+              Bilingual Student Details (Gujarati Typing + Suggestions)
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorTab("history")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                editorTab === "history"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-white hover:text-slate-900"
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              Last Edit &amp; Print History ({history.recentLogs.length})
+            </button>
+          </div>
+
+          <div className="p-4">
+            {editorTab === "main" ? (
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <DateField
+                    label="Date of Admission (DD/MM/YYYY)"
+                    value={extra.admissionDate}
+                    onChange={(v) => updateExtra({ admissionDate: v })}
+                    outputFormat="dmy-slash"
+                    placeholder="08/06/2026"
+                  />
+                  <DateField
+                    label="Date of Birth (DD/MM/YYYY)"
+                    value={extra.dateOfBirth}
+                    onChange={(v) => updateExtra({ dateOfBirth: v })}
+                    outputFormat="dmy-slash"
+                  />
+                  <DateField
+                    label={t("certificates.leavingDate")}
+                    value={extra.leavingDate}
+                    onChange={(v) => updateExtra({ leavingDate: v })}
+                    outputFormat="dmy-slash"
+                  />
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      School Outward No.
+                    </label>
+                    <Input
+                      value={extra.outwardNo}
+                      onChange={(e) => updateExtra({ outwardNo: e.target.value })}
+                      placeholder="જાવક નંબર"
+                    />
+                  </div>
+                </div>
+
+                {/* DOB Words Live Preview & Override */}
+                <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3 grid gap-3 sm:grid-cols-2">
+                  <Input
+                    label="DOB in Words (English)"
+                    value={print.dobWordsEn || ""}
+                    onChange={(e) => setPrintField("dobWordsEn", e.target.value)}
+                    placeholder="Fourth June Two Thousand Fourteen"
+                  />
+                  <GujaratiImeInput
+                    key={`dobWordsGu-${activeStudentId}`}
+                    label="ખ્રિસ્તી વર્ષ અનુસાર જન્મ તારીખ શબ્દોમાં (Gujarati)"
+                    value={print.dobWordsGu || ""}
+                    onChange={(v) => setPrintField("dobWordsGu", v)}
+                    placeholder="ચોથી જૂન બે હજાર ચૌદ"
+                    hint="Type in English for Gujarati word suggestions"
+                  />
+                </div>
+
+                {/* Native Place — Blank by default until Admin fills it */}
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 mb-2">
+                    <MapPin className="h-3.5 w-3.5" />
+                    5. Native Place / વતન (Blank by default — only admin-entered values show on LC)
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      label="Native Place (English)"
+                      value={print.nativeEn || ""}
+                      onChange={(e) => setPrintField("nativeEn", e.target.value)}
+                      placeholder="Leave blank or type e.g. Vyara, Dist. Tapi"
+                    />
+                    <GujaratiImeInput
+                      key={`nativeGu-${activeStudentId}`}
+                      label="વતન (Gujarati — type phonetically for suggestions)"
+                      value={print.nativeGu || ""}
+                      latinSource={print.nativeEn || ""}
+                      onChange={(v) => setPrintField("nativeGu", v)}
+                      placeholder="દા.ત. વ્યારા, જિ. તાપી"
+                      hint="Type in English (e.g. vyara tapi) to pick Gujarati suggestions"
+                    />
+                  </div>
+                </div>
+
+                {/* Reason / Progress / Conduct / Remarks / SSC */}
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <Input
+                      label={t("certificates.reason")}
+                      value={extra.reason}
+                      onChange={(e) => updateExtra({ reason: e.target.value })}
+                    />
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {REASON_PRESETS.map((p) => (
+                        <button
+                          key={p.en}
+                          type="button"
+                          onClick={() => {
+                            updateExtra({ reason: p.en });
+                            setPrintField("reasonGu", p.gu);
+                          }}
+                          className="rounded-md bg-slate-100 hover:bg-blue-50 border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700 cursor-pointer"
+                        >
+                          {p.gu}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <Input
+                      label={t("certificates.progress")}
+                      value={extra.progress}
+                      onChange={(e) => updateExtra({ progress: e.target.value })}
+                    />
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {QUALITY_PRESETS.map((p) => (
+                        <button
+                          key={p.en}
+                          type="button"
+                          onClick={() => {
+                            updateExtra({ progress: p.en });
+                            setPrintField("progressGu", p.gu);
+                          }}
+                          className="rounded-md bg-slate-100 hover:bg-blue-50 border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700 cursor-pointer"
+                        >
+                          {p.gu}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <Input
+                      label={t("certificates.conduct")}
+                      value={extra.conduct}
+                      onChange={(e) => updateExtra({ conduct: e.target.value })}
+                    />
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {QUALITY_PRESETS.map((p) => (
+                        <button
+                          key={p.en}
+                          type="button"
+                          onClick={() => {
+                            updateExtra({ conduct: p.en });
+                            setPrintField("conductGu", p.gu);
+                          }}
+                          className="rounded-md bg-slate-100 hover:bg-blue-50 border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700 cursor-pointer"
+                        >
+                          {p.gu}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <Input
+                      label="Remarks (English)"
+                      value={extra.remarks}
+                      onChange={(e) => updateExtra({ remarks: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <Input
+                      label={t("certificates.sscExam")}
+                      value={extra.sscExam}
+                      onChange={(e) => updateExtra({ sscExam: e.target.value })}
+                      placeholder="2026"
+                    />
+                  </div>
+                  <div>
+                    <Input
+                      label={t("certificates.sscSeatNo")}
+                      value={extra.sscSeatNo}
+                      onChange={(e) => updateExtra({ sscSeatNo: e.target.value })}
+                      placeholder="Seat No."
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : editorTab === "bilingual" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  label={t("certificates.nameEn")}
+                  value={print.nameEn || ""}
+                  onChange={(e) => setPrintField("nameEn", e.target.value)}
+                />
+                <GujaratiImeInput
+                  key={`nameGu-${activeStudentId}`}
+                  label={`${t("certificates.nameGu")} (with suggestions)`}
+                  value={print.nameGu || ""}
+                  onChange={(v) => setPrintField("nameGu", v)}
+                  hint="Type English phonetically for Gujarati name suggestions"
+                />
+                <Input
+                  label={t("certificates.religionCasteEn")}
+                  value={print.religionCasteEn || ""}
+                  onChange={(e) => setPrintField("religionCasteEn", e.target.value)}
+                />
+                <GujaratiImeInput
+                  key={`casteGu-${activeStudentId}`}
+                  label={t("certificates.religionCasteGu")}
+                  value={print.religionCasteGu || ""}
+                  onChange={(v) => setPrintField("religionCasteGu", v)}
+                />
+                <Input
+                  label={t("certificates.motherEn")}
+                  value={print.motherEn || ""}
+                  onChange={(e) => setPrintField("motherEn", e.target.value)}
+                />
+                <GujaratiImeInput
+                  key={`motherGu-${activeStudentId}`}
+                  label={t("certificates.motherGu")}
+                  value={print.motherGu || ""}
+                  onChange={(v) => setPrintField("motherGu", v)}
+                />
+                <Input
+                  label={t("certificates.birthPlaceEn")}
+                  value={print.birthPlaceEn || ""}
+                  onChange={(e) => setPrintField("birthPlaceEn", e.target.value)}
+                />
+                <GujaratiImeInput
+                  key={`birthGu-${activeStudentId}`}
+                  label={t("certificates.birthPlaceGu")}
+                  value={print.birthPlaceGu || ""}
+                  onChange={(v) => setPrintField("birthPlaceGu", v)}
+                />
+                <Input
+                  label="Last School Attended (English)"
+                  value={print.lastSchoolEn || ""}
+                  onChange={(e) => setPrintField("lastSchoolEn", e.target.value)}
+                />
+                <GujaratiImeInput
+                  key={`lastSchoolGu-${activeStudentId}`}
+                  label="છેલ્લી શાળા (Gujarati)"
+                  value={print.lastSchoolGu || ""}
+                  onChange={(v) => setPrintField("lastSchoolGu", v)}
+                />
+                <GujaratiImeInput
+                  key={`reasonGu-${activeStudentId}`}
+                  label={t("certificates.reasonGu")}
+                  value={print.reasonGu || ""}
+                  onChange={(v) => setPrintField("reasonGu", v)}
+                />
+                <GujaratiImeInput
+                  key={`progressGu-${activeStudentId}`}
+                  label={t("certificates.progressGu")}
+                  value={print.progressGu || ""}
+                  onChange={(v) => setPrintField("progressGu", v)}
+                />
+                <GujaratiImeInput
+                  key={`conductGu-${activeStudentId}`}
+                  label={t("certificates.conductGu")}
+                  value={print.conductGu || ""}
+                  onChange={(v) => setPrintField("conductGu", v)}
+                />
+                <GujaratiImeInput
+                  key={`remarksGu-${activeStudentId}`}
+                  label="વિશેષ નોંધ (ગુજરાતી)"
+                  value={print.remarksGu || ""}
+                  onChange={(v) => setPrintField("remarksGu", v)}
+                />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Last Edit Record
+                      </span>
+                      {history.lastEdit ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700">
+                          <Clock className="h-3 w-3" />
+                          {formatHistoryDateTime(history.lastEdit.createdAt)}
+                        </span>
+                      ) : null}
+                    </div>
+                    {history.lastEdit ? (
+                      <div className="space-y-1.5">
+                        <p className="text-xs text-slate-700">
+                          By <strong className="text-slate-900">{history.lastEdit.actorName}</strong>{" "}
+                          <span className="text-slate-500">({history.lastEdit.actorRole})</span>
+                        </p>
+                        <p className="text-xs font-medium text-slate-800">{history.lastEdit.summary}</p>
+                        {history.lastEdit.lines.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {history.lastEdit.lines.slice(0, 6).map((line, i) => (
+                              <span
+                                key={`${line.field}-${i}`}
+                                className="rounded-md bg-white border border-blue-200 px-2 py-0.5 text-[11px] text-slate-700"
+                              >
+                                <strong>{line.field}:</strong> {line.from} → {line.to}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">No edit history recorded yet for this student.</p>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                        <Printer className="h-3.5 w-3.5" />
+                        Last Print Record
+                      </span>
+                      {history.lastPrint ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                          <Clock className="h-3 w-3" />
+                          {formatHistoryDateTime(history.lastPrint.createdAt)}
+                        </span>
+                      ) : null}
+                    </div>
+                    {history.lastPrint ? (
+                      <div className="space-y-1.5">
+                        <p className="text-xs text-slate-700">
+                          Printed by <strong className="text-slate-900">{history.lastPrint.actorName}</strong>{" "}
+                          <span className="text-slate-500">({history.lastPrint.actorRole})</span>
+                        </p>
+                        <p className="text-xs font-medium text-slate-800">{history.lastPrint.summary}</p>
+                        {history.lastPrint.lines.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {history.lastPrint.lines.slice(0, 6).map((line, i) => (
+                              <span
+                                key={`${line.field}-${i}`}
+                                className="rounded-md bg-white border border-emerald-200 px-2 py-0.5 text-[11px] text-slate-700"
+                              >
+                                <strong>{line.field}:</strong> {line.to}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">No LC print recorded yet for this student.</p>
+                    )}
+                  </div>
+                </div>
+
+                {history.recentLogs.length > 0 ? (
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 border-b border-slate-200">
+                      Recent Activity Timeline ({history.recentLogs.length})
+                    </div>
+                    <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                      {history.recentLogs.map((entry) => (
+                        <div key={entry.id} className="px-3 py-2.5 flex flex-wrap items-start justify-between gap-2 text-xs">
+                          <div className="space-y-0.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  entry.action === "lc_print"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-blue-100 text-blue-800"
+                                }`}
+                              >
+                                {entry.action === "lc_print" ? "Print" : "Edit"}
+                              </span>
+                              <span className="font-semibold text-slate-900">{entry.actorName}</span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-slate-600">{entry.summary}</span>
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-slate-500 shrink-0">
+                            {formatHistoryDateTime(entry.createdAt)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
         </div>
       ) : null}
+
       {displayData ? (
         <LeavingCertificateView
           key={`lc-${stablePackId}-${activeStudentId || "preview"}`}
@@ -735,6 +1322,8 @@ function LCContent() {
               ? { ...SAMPLE_LC, print }
               : {
                   ...displayData,
+                  issueDate: formatToday(),
+                  admissionDate: extra.admissionDate || displayData.admissionDate || "",
                   leavingDate: extra.leavingDate || displayData.leavingDate,
                   reason: extra.reason,
                   progress: extra.progress,
@@ -751,7 +1340,7 @@ function LCContent() {
           onDirectFieldCommit={
             source === "live"
               ? () => {
-                  flushAutoSave(false);
+                  void flushAutoSave(false);
                 }
               : undefined
           }

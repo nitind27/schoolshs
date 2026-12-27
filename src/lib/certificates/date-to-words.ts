@@ -1,16 +1,16 @@
+import {
+  dateToWordsGuRegister,
+  parseFlexibleDateParts,
+} from "@/lib/certificates/gujarati-date";
+
 const onesEn = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
 const tensEn = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
-const onesGu = ["", "એક", "બે", "ત્રણ", "ચાર", "પાંચ", "છ", "સાત", "આઠ", "નવ", "દસ", "અગિયાર", "બાર", "તેર", "ચૌદ", "પંદર", "સોળ", "સત્તર", "અઢાર", "ઓગણીસ"];
-const tensGu = ["", "", "વીસ", "ત્રીસ", "ચાલીસ", "પચાસ", "સાઠ", "સિત્તેર", "એંસી", "નેવું"];
-
-function twoDigits(n: number, lang: "en" | "gu"): string {
-  if (n < 20) return lang === "en" ? onesEn[n] : onesGu[n];
+function twoDigitsEn(n: number): string {
+  if (n < 20) return onesEn[n] ?? String(n);
   const t = Math.floor(n / 10);
   const o = n % 10;
-  const tWord = lang === "en" ? tensEn[t] : tensGu[t];
-  const oWord = lang === "en" ? onesEn[o] : onesGu[o];
-  return oWord ? `${tWord} ${oWord}` : tWord;
+  return o ? `${tensEn[t]} ${onesEn[o]}` : tensEn[t];
 }
 
 const ordinalOnesEn = ["", "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth", "Thirteenth", "Fourteenth", "Fifteenth", "Sixteenth", "Seventeenth", "Eighteenth", "Nineteenth"];
@@ -32,24 +32,22 @@ function yearWordsEn(y: number): string {
   const parts: string[] = [];
   if (thousands) parts.push(`${onesEn[thousands]} Thousand`);
   if (hundreds) parts.push(`${onesEn[hundreds]} Hundred`);
-  if (rest) parts.push(twoDigits(rest, "en"));
+  if (rest) parts.push(twoDigitsEn(rest));
   return parts.join(" ");
 }
 
-/** DD/MM/YYYY → words (en: "Fourth January Two Thousand Fourteen") */
+/** DD/MM/YYYY or YYYY-MM-DD → words (en: "Fourth January Two Thousand Fourteen", gu: "ચોથી જાન્યુઆરી બે હજાર ચૌદ") */
 export function dateToWords(dateStr: string, lang: "en" | "gu" = "en"): string {
-  const parts = dateStr.split(/[\/\-\.]/);
-  if (parts.length < 3) return dateStr;
-  const [d, m, y] = parts.map((p) => parseInt(p, 10));
-  if (isNaN(d) || isNaN(m) || isNaN(y)) return dateStr;
-
-  const monthsEn = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const monthsGu = ["જાન્યુઆરી", "ફેબ્રુઆરી", "માર્ચ", "એપ્રિલ", "મે", "જૂન", "જુલાઈ", "ઑગસ્ટ", "સપ્ટેમ્બર", "ઑક્ટોબર", "નવેમ્બર", "ડિસેમ્બર"];
+  const parsed = parseFlexibleDateParts(dateStr);
+  if (!parsed) return dateStr;
+  const { d, m, y } = parsed;
 
   if (lang === "gu") {
-    return `${twoDigits(d, "gu")} ${monthsGu[m - 1]} ${y}`;
+    return dateToWordsGuRegister(`${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`) || dateStr;
   }
-  return `${dayOrdinalEn(d)} ${monthsEn[m - 1]} ${yearWordsEn(y)}`;
+
+  const monthsEn = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  return `${dayOrdinalEn(d)} ${monthsEn[m - 1] || ""} ${yearWordsEn(y)}`.replace(/\s+/g, " ").trim();
 }
 
 export function studentFullName(s: {

@@ -22,6 +22,7 @@ import {
   PATRAK_TYPE_ROWS,
 } from "@/lib/certificates/types";
 import { communityCasteKind } from "@/lib/certificates/lc-bilingual";
+import { formatDateDMYSlash } from "@/lib/certificates/gujarati-date";
 
 function countByGender(students: { gender: string }[]) {
   const boys = students.filter((s) => s.gender === "Male").length;
@@ -344,8 +345,45 @@ export async function GET(request: NextRequest) {
     }
 
     const serialBase = `${year.slice(-2)}${month.padStart(2, "0")}`;
+    const grRows = students.length
+      ? await prisma.generalRegisterEntry.findMany({
+          where: {
+            schoolId: session.schoolId,
+            OR: [
+              { studentId: { in: students.map((s) => s.id) } },
+              {
+                grNumber: {
+                  in: students
+                    .map((s) => s.grNumber?.trim())
+                    .filter((g): g is string => Boolean(g)),
+                },
+              },
+            ],
+          },
+          orderBy: { updatedAt: "desc" },
+          select: { studentId: true, grNumber: true, admissionDate: true },
+        })
+      : [];
+    const grAdmBySid = new Map<string, string>();
+    const grAdmByGr = new Map<string, string>();
+    for (const g of grRows) {
+      const adm = formatDateDMYSlash(g.admissionDate);
+      if (!adm) continue;
+      if (g.studentId && !grAdmBySid.has(g.studentId)) grAdmBySid.set(g.studentId, adm);
+      if (g.grNumber && !grAdmByGr.has(g.grNumber)) grAdmByGr.set(g.grNumber, adm);
+    }
+
+    const enrichedStudents = students.map((s) => ({
+      ...s,
+      grAdmissionDate:
+        grAdmBySid.get(s.id) ||
+        (s.grNumber ? grAdmByGr.get(s.grNumber.trim()) : undefined) ||
+        formatDateDMYSlash(s.startDate) ||
+        "",
+    }));
+
     return NextResponse.json({
-      students,
+      students: enrichedStudents,
       serialNo: `BC/${serialBase}/${(students[0]?.grNumber || "001").toString().padStart(3, "0")}`,
       lcSerialNo: `LC/${serialBase}/${(students[0]?.grNumber || "001").toString().padStart(3, "0")}`,
     });

@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useCertificateBrand } from "@/components/certificates/certificate-brand-context";
 import { CertEdit, CertFontScope, CertFontTools, useSheetState } from "@/components/certificates/inline-cert-edit";
 import { dateToWords } from "@/lib/certificates/date-to-words";
+import { formatDateDMYSlash } from "@/lib/certificates/gujarati-date";
 import {
   lcBirthPlaceEn,
   lcBirthPlaceGu,
@@ -34,6 +35,8 @@ export interface LCData {
     motherName: string;
     motherNameGu?: string | null;
     dateOfBirth: string;
+    birthPlace?: string | null;
+    startDate?: string | null;
     currentCity?: string | null;
     currentDistrict?: string | null;
     birthTaluka?: string | null;
@@ -208,9 +211,10 @@ export function LeavingCertificateView({
   const motherGu = lcPrinted(p?.motherGu, lcMotherGu(S));
   const birthPlaceEn = lcPrinted(p?.birthPlaceEn, lcBirthPlaceEn(S));
   const birthPlaceGu = lcPrinted(p?.birthPlaceGu, lcBirthPlaceGu(S));
-  const dob = S.dateOfBirth || "";
-  const dobWordsEn = dateToWords(dob, "en");
-  const dobWordsGu = dateToWords(dob, "gu");
+  const rawDob = S.dateOfBirth || "";
+  const dob = formatDateDMYSlash(rawDob);
+  const dobWordsEn = lcPrinted(p?.dobWordsEn, dateToWords(rawDob, "en"));
+  const dobWordsGu = lcPrinted(p?.dobWordsGu, dateToWords(rawDob, "gu"));
   const studying =
     data.studyingStandard ||
     [S.standard ? `Std ${S.standard}` : "", S.section].filter(Boolean).join("-");
@@ -286,10 +290,10 @@ export function LeavingCertificateView({
       lastSchoolGu,
       admEnLabel: "7. Date of Admission (With Class)",
       admGuLabel: "પ્રવેશ તારીખ (ધોરણ સહિત)",
-      admissionDate: data.admissionDate || "",
+      admissionDate: formatDateDMYSlash(data.admissionDate || S.startDate || ""),
       leaveEnLabel: "8. Date of Leaving the School",
       leaveGuLabel: "શાળા છોડ્યા તારીખ",
-      leavingDate: data.leavingDate || "",
+      leavingDate: formatDateDMYSlash(data.leavingDate || ""),
       studyEnLabel: "9. In which Standard he/she Studying & Since When?",
       studyGuLabel: "કયા ધોરણમાં અભ્યાસ કરે છે? ક્યારથી?",
       studying,
@@ -362,6 +366,7 @@ export function LeavingCertificateView({
       remarksGu,
       uid,
       S.grNumber,
+      S.startDate,
     ],
   );
   const mergedSeed = useMemo(() => {

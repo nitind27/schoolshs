@@ -5,6 +5,8 @@ export type LCExtraFields = {
   progress: string;
   conduct: string;
   leavingDate: string;
+  admissionDate: string;
+  dateOfBirth: string;
   sscExam: string;
   sscSeatNo: string;
   remarks: string;
@@ -22,6 +24,8 @@ const EXTRA_KEYS = new Set<keyof LCExtraFields>([
   "progress",
   "conduct",
   "leavingDate",
+  "admissionDate",
+  "dateOfBirth",
   "sscExam",
   "sscSeatNo",
   "remarks",
@@ -37,6 +41,10 @@ const PRINT_KEYS = new Set<keyof LCPrintText>([
   "motherGu",
   "birthPlaceEn",
   "birthPlaceGu",
+  "nativeEn",
+  "nativeGu",
+  "dobWordsEn",
+  "dobWordsGu",
   "lastSchoolEn",
   "lastSchoolGu",
   "reasonGu",

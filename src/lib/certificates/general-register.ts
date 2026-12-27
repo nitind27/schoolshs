@@ -1,6 +1,7 @@
 import {
   dobDisplayFromDate,
   dateToWordsGuRegister,
+  formatDateDMYSlash,
 } from "@/lib/certificates/gujarati-date";
 import { formatReligionCasteGu } from "@/lib/certificates/lc-bilingual";
 import {
@@ -225,9 +226,9 @@ export function mapStudentToGrRow(
     studentDisplayFirstName(student),
     studentDisplayMiddleName(student),
   ].filter(Boolean).join(" ");
-  let admissionDate = student.startDate || "";
+  let admissionDate = formatDateDMYSlash(student.startDate || "");
   if (!admissionDate && student.verifiedAt) {
-    admissionDate = new Date(student.verifiedAt).toLocaleDateString("en-GB");
+    admissionDate = formatDateDMYSlash(new Date(student.verifiedAt).toLocaleDateString("en-GB"));
   }
 
   const hasWaiver = student.scholarshipScheme && student.scholarshipScheme !== "None";

@@ -9,8 +9,10 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { cleanLcFonts, type LcFontMap } from "@/lib/certificates/lc-fonts";
 import { useCertificateBrand } from "@/components/certificates/certificate-brand-context";
 import { dateToWords } from "@/lib/certificates/date-to-words";
+import { formatDateDMYSlash, parseFlexibleDateParts } from "@/lib/certificates/gujarati-date";
 import type { LCData } from "@/components/certificates/leaving-certificate";
 import {
+  isImplicitSongadhTapiPlace,
   lcBirthPlaceEn,
   lcBirthPlaceGu,
   lcGuText,
@@ -18,7 +20,6 @@ import {
   lcMotherGu,
   lcNameEn,
   lcNameGu,
-  lcPlaceGu,
   lcPrinted,
   lcReligionCasteEn,
   lcReligionCasteGu,
@@ -29,43 +30,13 @@ const FONT =
   'var(--font-geist-sans), "Helvetica Neue", Arial, var(--font-noto-gujarati), "Noto Sans Gujarati", system-ui, sans-serif';
 
 function parseDobParts(dob: string): { d: string; m: string; y: string } {
-  const raw = (dob || "").trim();
-  if (!raw) return { d: "", m: "", y: "" };
-
-  // Strip time / ISO timestamp: 2018-08-08T00:00:00.000Z → 2018-08-08
-  const s = raw.includes("T") ? raw.slice(0, 10) : raw;
-
-  // yyyy-mm-dd / yyyy/mm/dd (try first — avoids "2018/08/08" matching as dd/mm)
-  const iso = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
-  if (iso) {
-    return {
-      d: iso[3].padStart(2, "0"),
-      m: iso[2].padStart(2, "0"),
-      y: iso[1],
-    };
-  }
-
-  // dd/mm/yyyy or dd-mm-yyyy
-  const dmy = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
-  if (dmy) {
-    return {
-      d: dmy[1].padStart(2, "0"),
-      m: dmy[2].padStart(2, "0"),
-      y: dmy[3],
-    };
-  }
-
-  // dd/mm/yy
-  const dmy2 = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2})$/);
-  if (dmy2) {
-    return {
-      d: dmy2[1].padStart(2, "0"),
-      m: dmy2[2].padStart(2, "0"),
-      y: `20${dmy2[3]}`,
-    };
-  }
-
-  return { d: "", m: "", y: "" };
+  const parsed = parseFlexibleDateParts(dob);
+  if (!parsed) return { d: "", m: "", y: "" };
+  return {
+    d: String(parsed.d).padStart(2, "0"),
+    m: String(parsed.m).padStart(2, "0"),
+    y: String(parsed.y),
+  };
 }
 
 const FONT_MIN = 8;
@@ -623,17 +594,20 @@ function buildFields(data: LCData, school: ReturnType<typeof useCertificateBrand
   const motherGu = lcPrinted(p?.motherGu, lcMotherGu(S));
   const birthPlaceEn = lcPrinted(p?.birthPlaceEn, lcBirthPlaceEn(S));
   const birthPlaceGu = lcPrinted(p?.birthPlaceGu, lcBirthPlaceGu(S));
-  const nativePlaceEn =
-    data.nativePlace ||
-    [S.permanentCity, S.permanentDistrict].filter(Boolean).join(", ") ||
-    birthPlaceEn;
-  const nativePlaceGu = data.nativePlace
-    ? lcGuText(data.nativePlace)
-    : lcPlaceGu([S.permanentCity, S.permanentDistrict]) || birthPlaceGu;
+  // Native place stays blank by default (never fallback to implicit Songadh/Tapi) unless explicitly edited.
+  const explicitNative =
+    data.nativePlace && !isImplicitSongadhTapiPlace(data.nativePlace)
+      ? data.nativePlace.trim()
+      : "";
+  const nativePlaceEn = lcPrinted(p?.nativeEn, explicitNative);
+  const nativePlaceGu = lcPrinted(
+    p?.nativeGu,
+    explicitNative ? lcGuText(explicitNative) : "",
+  );
   const dob = S.dateOfBirth || "";
   const dobParts = parseDobParts(dob);
-  const dobWordsEn = dateToWords(dob, "en");
-  const dobWordsGu = dateToWords(dob, "gu");
+  const dobWordsEn = lcPrinted(p?.dobWordsEn, dateToWords(dob, "en"));
+  const dobWordsGu = lcPrinted(p?.dobWordsGu, dateToWords(dob, "gu"));
   const studying =
     data.studyingStandard ||
     [S.standard ? `Std. ${S.standard}` : "", S.section].filter(Boolean).join("-");
@@ -704,10 +678,10 @@ function buildFields(data: LCData, school: ReturnType<typeof useCertificateBrand
     lastGu: lastSchoolGu,
     admEnLabel: "Date of Admission(With Class)",
     admGuLabel: "પ્રવેશ તારીખ (ધોરણ સહિત)",
-    admission: data.admissionDate || "",
+    admission: formatDateDMYSlash(data.admissionDate || S.startDate || ""),
     leaveEnLabel: "Date of Leaving the School",
     leaveGuLabel: "શાળા છોડ્યા તારીખ",
-    leaving: data.leavingDate || "",
+    leaving: formatDateDMYSlash(data.leavingDate || ""),
     studyEnLabel: "In which Standard he/she Studying & Since When?",
     studyGuLabel: "કયા ધોરણમાં અભ્યાસ કરે છે? ક્યારથી?",
     studyEn: studyingLine,
