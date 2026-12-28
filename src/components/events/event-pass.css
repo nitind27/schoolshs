@@ -282,10 +282,10 @@
 .ep-wp__trust {
   margin: 0;
   padding: 0.18em 0 0.06em;
-  font-size: 1.58cqw;
-  font-weight: 600;
+  font-size: 2.05cqw;
+  font-weight: 700;
   color: rgba(255, 255, 255, 0.96);
-  line-height: 1.6;
+  line-height: 1.45;
   white-space: nowrap;
   overflow: visible;
 }
@@ -304,10 +304,10 @@
 .ep-wp__school-sub {
   margin: 0;
   padding: 0.1em 0 0.12em;
-  font-size: 1.48cqw;
-  font-weight: 600;
+  font-size: 2.05cqw;
+  font-weight: 700;
   color: #f8e4b8;
-  line-height: 1.6;
+  line-height: 1.45;
   white-space: nowrap;
   overflow: visible;
 }
@@ -337,7 +337,7 @@
   position: relative;
   z-index: 1;
   font-family: var(--font-geist-sans), ui-monospace, monospace;
-  font-size: 2.35cqw;
+  font-size: 2.55cqw;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #3a1240;
@@ -403,7 +403,7 @@
   z-index: 1;
   margin: 0;
   padding: 0.14em 0.4cqw 0.1em;
-  font-size: 3.45cqw;
+  font-size: 3.75cqw;
   font-weight: 800;
   color: var(--ep-ink);
   line-height: 1.55;
@@ -413,7 +413,7 @@
 }
 
 .ep-wp__date-bar {
-  width: 54%;
+  width: 82%;
   display: flex;
   align-items: center;
   gap: 1.15cqw;
@@ -434,21 +434,21 @@
   border-radius: 999px;
   min-width: 22.5cqw;
   justify-content: center;
-  padding: 0.48cqw 1.7cqw;
+  padding: 0.5cqw 2cqw;
   background: #fff6e8;
   border-color: #e0bc78;
-  max-width: 92%;
+  max-width: 100%;
   overflow: visible;
 }
 
 .ep-wp__meta-item {
   display: inline-flex;
   align-items: center;
-  gap: 0.55cqw;
-  font-size: 1.7cqw;
+  gap: 0.6cqw;
+  font-size: 2.3cqw;
   font-weight: 800;
   color: var(--ep-ink);
-  line-height: 1.15;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
@@ -458,8 +458,8 @@
 }
 
 .ep-wp__ico-meta {
-  width: 2.15cqw;
-  height: 2.15cqw;
+  width: 2.6cqw;
+  height: 2.6cqw;
   color: var(--ep-navy-2);
   flex-shrink: 0;
 }
@@ -482,11 +482,11 @@
   background: rgba(255, 252, 247, 0.78);
   border: 0.22cqw solid var(--ep-line);
   border-radius: 1.8cqw;
-  padding: 1.15cqw 1.55cqw 1.05cqw;
+  padding: 1.05cqw 1.55cqw 0.8cqw;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.9cqw;
+  gap: 0.8cqw;
   overflow: visible;
 }
 
@@ -503,8 +503,8 @@
 }
 
 .ep-wp__lbl-icon {
-  width: 2.7cqw;
-  height: 2.7cqw;
+  width: 3cqw;
+  height: 3cqw;
   border-radius: 50%;
   background: var(--ep-navy-1);
   color: #ffffff;
@@ -520,7 +520,7 @@
 }
 
 .ep-wp__lbl {
-  font-size: 1.7cqw;
+  font-size: 2.05cqw;
   font-weight: 700;
   color: var(--ep-ink);
   line-height: 1.15;
@@ -529,7 +529,7 @@
 .ep-wp__name-pill {
   background: var(--ep-pill-bg);
   border-radius: 1.2cqw;
-  padding: 0.55cqw 1.6cqw 0.7cqw;
+  padding: 0.3cqw 1.6cqw 0.4cqw;
   display: flex;
   align-items: center;
   min-height: 7.4cqw;
@@ -538,7 +538,7 @@
 
 .ep-wp__student-name {
   font-family: var(--font-noto-gujarati), var(--font-geist-sans), sans-serif;
-  font-size: 3.85cqw;
+  font-size: 4.1cqw;
   font-weight: 800;
   color: var(--ep-ink);
   line-height: 1.6;
@@ -548,7 +548,7 @@
 }
 
 .ep-wp__specs {
-  padding-top: 0.75cqw;
+  padding-top: 0.5cqw;
   border-top: 0.16cqw solid var(--ep-line);
   display: flex;
   align-items: stretch;
@@ -567,24 +567,24 @@
   align-items: center;
   justify-content: center;
   gap: 0.5cqw;
-  font-size: 1.52cqw;
+  font-size: 1.95cqw;
   font-weight: 700;
   color: var(--ep-muted);
   line-height: 1.15;
 }
 
 .ep-wp__ico-spec {
-  width: 1.95cqw;
-  height: 1.95cqw;
+  width: 2.3cqw;
+  height: 2.3cqw;
   color: var(--ep-navy-2);
   flex-shrink: 0;
 }
 
 .ep-wp__spec strong {
   display: block;
-  margin-top: 0.15cqw;
+  margin-top: 0;
   padding: 0.12em 0 0.1em;
-  font-size: 3.05cqw;
+  font-size: 3.35cqw;
   font-weight: 800;
   color: var(--ep-ink);
   line-height: 1.55;
@@ -626,10 +626,10 @@
   color: #fff4cc;
   border: 0.16cqw solid #f0c85a;
   box-shadow: 0 0.25cqw 0.6cqw rgba(74, 18, 72, 0.22);
-  font-size: 1.72cqw;
+  font-size: 2cqw;
   font-weight: 800;
-  letter-spacing: 0.1em;
-  padding: 0.72cqw 0.4cqw;
+  letter-spacing: 0.08em;
+  padding: 0.7cqw 0.4cqw;
   border-radius: 999px;
   line-height: 1.2;
 }
@@ -674,7 +674,7 @@
 }
 
 .ep-wp__gate-line {
-  font-size: 1.85cqw;
+  font-size: 2.2cqw;
   font-weight: 700;
   color: var(--ep-ink);
   line-height: 1.15;
@@ -682,7 +682,7 @@
 }
 
 .ep-wp__gate-line strong {
-  font-size: 2.35cqw;
+  font-size: 2.7cqw;
   font-weight: 800;
   color: #4a1248;
 }
@@ -703,14 +703,14 @@
 }
 
 .ep-wp__gate-total span {
-  font-size: 1.7cqw;
+  font-size: 2cqw;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .ep-wp__gate-total strong {
-  font-size: 3.35cqw;
+  font-size: 3.75cqw;
   font-weight: 800;
 }
 
@@ -718,9 +718,9 @@
   position: relative;
   z-index: 3;
   flex-shrink: 0;
-  height: 8.9cqw;
-  min-height: 8.9cqw;
-  padding: 3.35cqw 2.6cqw 0.8cqw;
+  height: 9.4cqw;
+  min-height: 9.4cqw;
+  padding: 3.45cqw 2.6cqw 0.8cqw;
 }
 
 .ep-wp__foot-svg {
@@ -741,7 +741,7 @@
   min-height: 2.8cqw;
   gap: 1.5cqw;
   color: #ffffff;
-  font-size: 1.52cqw;
+  font-size: 2cqw;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -753,8 +753,8 @@
 }
 
 .ep-wp__ico-foot {
-  width: 1.65cqw;
-  height: 1.65cqw;
+  width: 2.1cqw;
+  height: 2.1cqw;
   color: #ffffff;
   flex-shrink: 0;
 }
@@ -769,488 +769,12 @@
   color: #fef08a;
 }
 
-/* A4 sheet cards use print-point sizes so text stays readable when scaled down */
+/* A4 print cards share the hero sizes; only the landscape ratio is pinned. */
 .ep-slot .ep-wp {
-  border-width: 0.45mm;
-  border-radius: 2.6mm;
-}
-
-.ep-slot .ep-wp__hdr {
-  height: auto;
-  min-height: 22.5cqw;
-  padding: 1.15cqw 2.2mm 0;
-}
-
-.ep-slot .ep-wp__hdr-inner {
-  gap: 1.6mm;
-}
-
-.ep-slot .ep-wp__crest {
-  width: 13.4mm;
-  height: 13.4mm;
-  padding: 0.5mm;
-  border-width: 0.4mm;
-}
-
-.ep-slot .ep-wp__hdr-sep {
-  width: 0.28mm;
-  height: 10.8mm;
-}
-
-.ep-slot .ep-wp__trust {
-  font-size: 6.1pt;
-  line-height: 1.6;
-  margin-bottom: 0;
-}
-
-.ep-slot .ep-wp__school-name {
-  font-size: 10.4pt;
-  line-height: 1.55;
-}
-
-.ep-slot .ep-wp__school-sub {
-  font-size: 6.3pt;
-  line-height: 1.6;
-  margin-top: 0;
-}
-
-.ep-slot .ep-wp__passno-wrap {
-  width: 21mm;
-  height: 6.6mm;
-}
-
-.ep-slot .ep-wp__passno {
-  font-size: 7.6pt;
-  padding-left: 1.6mm;
-  padding-right: 0;
-}
-
-.ep-slot .ep-wp__hdr {
-  height: auto;
-  min-height: 22.5cqw;
-  padding: 1.15cqw 2.35cqw 0;
-}
-
-.ep-slot .ep-wp__hdr-inner {
-  height: 14.6cqw;
-}
-
-.ep-slot .ep-wp__event-zone {
-  margin-top: -5.45cqw;
-  padding: 0.2mm 2.2mm 1.1mm;
-  gap: 1.1mm;
-}
-
-.ep-slot .ep-wp__event-row {
-  gap: 1.2mm;
-}
-
-.ep-slot .ep-wp__laurel {
-  width: 4.8mm;
-  height: 6.8mm;
-}
-
-.ep-slot .ep-wp__event-pill {
-  max-width: calc(100% - 13mm);
-  min-width: 0;
-  padding: 1mm 4.2mm;
-}
-
-.ep-slot .ep-wp__event-name {
-  font-size: 10.8pt;
-  line-height: 1.55;
-}
-
-.ep-slot .ep-wp__date-bar {
-  gap: 1.4mm;
-}
-
-.ep-slot .ep-wp__date-rule {
-  height: 0.22mm;
-}
-
-.ep-slot .ep-wp__date-pill {
-  gap: 1.6mm;
-  border-width: 0.22mm;
-  padding: 0.5mm 2.2mm;
-}
-
-.ep-slot .ep-wp__meta-item {
-  gap: 0.7mm;
-  font-size: 7.5pt;
-}
-
-.ep-slot .ep-wp__ico-meta {
-  width: 2.8mm;
-  height: 2.8mm;
-}
-
-.ep-slot .ep-wp__body {
-  padding: 0.4mm 2.2mm 1.4mm;
-  gap: 1.8mm;
-}
-
-.ep-slot .ep-wp__student-box {
-  border-width: 0.28mm;
-  border-radius: 2mm;
-  padding: 1.6mm 1.8mm 1.5mm;
-  gap: 1.2mm;
-}
-
-.ep-slot .ep-wp__name-sec {
-  gap: 0.9mm;
-}
-
-.ep-slot .ep-wp__lbl-row {
-  gap: 0.9mm;
-}
-
-.ep-slot .ep-wp__lbl-icon {
-  width: 3.6mm;
-  height: 3.6mm;
-}
-
-.ep-slot .ep-wp__ico-badge {
-  width: 2.2mm;
-  height: 2.2mm;
-}
-
-.ep-slot .ep-wp__lbl {
-  font-size: 7.4pt;
-}
-
-.ep-slot .ep-wp__name-pill {
-  border-radius: 1.4mm;
-  padding: 1.4mm 1.7mm 1.5mm;
-  min-height: 0;
-  overflow: visible;
-}
-
-.ep-slot .ep-wp__student-name {
-  font-size: 11.6pt;
-  line-height: 1.6;
-}
-
-.ep-slot .ep-wp__specs {
-  padding-top: 1.2mm;
-  border-top-width: 0.22mm;
-  gap: 1mm;
-}
-
-.ep-slot .ep-wp__spec-lbl {
-  gap: 0.6mm;
-  font-size: 6.5pt;
-  justify-content: center;
-}
-
-.ep-slot .ep-wp__ico-spec {
-  width: 2.5mm;
-  height: 2.5mm;
-}
-
-.ep-slot .ep-wp__spec strong {
-  margin-top: 0.2mm;
-  font-size: 9.6pt;
-  line-height: 1.55;
-}
-
-.ep-slot .ep-wp__spec-sep {
-  width: 0.22mm;
-}
-
-.ep-slot .ep-wp__foot {
-  height: auto;
-  min-height: 0;
-  padding: 2.9mm 2.2mm 1.3mm;
-}
-
-.ep-slot .ep-wp__foot-inner {
-  gap: 1.6mm;
-  font-size: 6.6pt;
-  line-height: 1.45;
-}
-
-.ep-slot .ep-wp__foot-note {
-  gap: 0.7mm;
-}
-
-.ep-slot .ep-wp__ico-foot {
-  width: 2.5mm;
-  height: 2.5mm;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__hdr {
-  padding: 2.4mm 2.8mm 4.2mm;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__crest {
-  width: 14.5mm;
-  height: 14.5mm;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__trust {
-  font-size: 7pt;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__school-name {
-  font-size: 12pt;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__school-sub {
-  font-size: 7.2pt;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__passno-wrap {
-  width: 21mm;
-  height: 7mm;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__passno {
-  font-size: 8.6pt;
-  padding-left: 1.8mm;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__event-name {
-  font-size: 12.6pt;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__student-name {
-  font-size: 13.4pt;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__spec strong {
-  font-size: 11.2pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__hdr {
-  padding: 1.2mm 1.7mm 2.4mm;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__crest {
-  width: 9.2mm;
-  height: 9.2mm;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__trust {
-  font-size: 5.1pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__school-name {
-  font-size: 8.2pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__school-sub {
-  font-size: 5.2pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__passno-wrap {
-  width: 15.5mm;
-  height: 5.2mm;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__passno {
-  font-size: 6.2pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__event-name {
-  font-size: 8.4pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__meta-item {
-  font-size: 6pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__lbl {
-  font-size: 5.8pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__student-name {
-  font-size: 9pt;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__spec-lbl {
-  font-size: 5.4pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__spec strong {
-  font-size: 7.4pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__foot-inner {
-  font-size: 5.3pt;
-}
-
-/* Print cards keep the stored pass.png landscape layout instead of stretching. */
-.ep-slot .ep-wp,
-.ep-slot .ep-wp--d4,
-.ep-slot .ep-wp--d8 {
   width: 100%;
   height: auto;
   max-height: 100%;
   aspect-ratio: 1465 / 957;
-}
-
-.ep-slot .ep-wp__hdr,
-.ep-slot .ep-wp--d4 .ep-wp__hdr,
-.ep-slot .ep-wp--d8 .ep-wp__hdr {
-  height: 22.55cqw;
-  min-height: 22.55cqw;
-  padding: 1.15cqw 2.35cqw 0;
-}
-
-.ep-slot .ep-wp__hdr-inner,
-.ep-slot .ep-wp--d4 .ep-wp__hdr-inner {
-  height: 14.6cqw;
-  gap: 1.35cqw;
-}
-
-.ep-slot .ep-wp__crest,
-.ep-slot .ep-wp--d4 .ep-wp__crest,
-.ep-slot .ep-wp--d8 .ep-wp__crest {
-  width: 13.8cqw;
-  height: 13.8cqw;
-  padding: 0.28cqw;
-  border-width: 0.38cqw;
-}
-
-.ep-slot .ep-wp__hdr-sep {
-  width: 0.18cqw;
-  height: 10.6cqw;
-}
-
-.ep-slot .ep-wp__trust,
-.ep-slot .ep-wp--d4 .ep-wp__trust,
-.ep-slot .ep-wp--d8 .ep-wp__trust {
-  font-size: 1.58cqw;
-}
-
-.ep-slot .ep-wp__school-name,
-.ep-slot .ep-wp--d4 .ep-wp__school-name,
-.ep-slot .ep-wp--d8 .ep-wp__school-name {
-  font-size: 4.2cqw;
-}
-
-.ep-slot .ep-wp__school-sub,
-.ep-slot .ep-wp--d4 .ep-wp__school-sub,
-.ep-slot .ep-wp--d8 .ep-wp__school-sub {
-  font-size: 1.48cqw;
-}
-
-.ep-slot .ep-wp__passno-wrap,
-.ep-slot .ep-wp--d4 .ep-wp__passno-wrap,
-.ep-slot .ep-wp--d8 .ep-wp__passno-wrap {
-  width: 19.4cqw;
-  height: 5.7cqw;
-}
-
-.ep-slot .ep-wp__passno,
-.ep-slot .ep-wp--d4 .ep-wp__passno,
-.ep-slot .ep-wp--d8 .ep-wp__passno {
-  font-size: 2.35cqw;
-  padding-left: 2.15cqw;
-}
-
-.ep-slot .ep-wp__event-zone {
-  margin-top: -5.45cqw;
-  padding: 0 2.1cqw 0.35cqw;
-  gap: 0.4cqw;
-}
-
-.ep-slot .ep-wp__laurel {
-  width: 6cqw;
-  height: 8.8cqw;
-}
-
-.ep-slot .ep-wp__event-pill {
-  max-width: calc(100% - 13cqw);
-  min-width: 52cqw;
-  min-height: 7.15cqw;
-  padding: 0.48cqw 4.4cqw;
-}
-
-.ep-slot .ep-wp__event-name,
-.ep-slot .ep-wp--d4 .ep-wp__event-name,
-.ep-slot .ep-wp--d8 .ep-wp__event-name {
-  font-size: 3.45cqw;
-}
-
-.ep-slot .ep-wp__meta-item,
-.ep-slot .ep-wp--d8 .ep-wp__meta-item {
-  font-size: 1.7cqw;
-}
-
-.ep-slot .ep-wp__body {
-  padding: 0.45cqw 2.35cqw 0.55cqw;
-  gap: 1.45cqw;
-}
-
-.ep-slot .ep-wp__student-box {
-  padding: 1.15cqw 1.55cqw 1.05cqw;
-  gap: 0.9cqw;
-}
-
-.ep-slot .ep-wp__lbl,
-.ep-slot .ep-wp--d8 .ep-wp__lbl {
-  font-size: 1.7cqw;
-}
-
-.ep-slot .ep-wp__name-pill {
-  min-height: 7.4cqw;
-  padding: 0.55cqw 1.6cqw 0.7cqw;
-}
-
-.ep-slot .ep-wp__student-name,
-.ep-slot .ep-wp--d4 .ep-wp__student-name,
-.ep-slot .ep-wp--d8 .ep-wp__student-name {
-  font-size: 3.85cqw;
-  line-height: 1.6;
-}
-
-.ep-slot .ep-wp__spec-lbl,
-.ep-slot .ep-wp--d8 .ep-wp__spec-lbl {
-  font-size: 1.52cqw;
-}
-
-.ep-slot .ep-wp__spec strong,
-.ep-slot .ep-wp--d4 .ep-wp__spec strong,
-.ep-slot .ep-wp--d8 .ep-wp__spec strong {
-  font-size: 3.05cqw;
-}
-
-.ep-slot .ep-wp__gate-box,
-.ep-slot .ep-wp--d4 .ep-wp__gate-box,
-.ep-slot .ep-wp--d8 .ep-wp__gate-box {
-  width: 28.2cqw;
-  padding: 0.7cqw 0.7cqw 0.75cqw;
-}
-
-.ep-slot .ep-wp__gate-pill,
-.ep-slot .ep-wp--d8 .ep-wp__gate-pill {
-  font-size: 1.72cqw;
-}
-
-.ep-slot .ep-wp__gate-line,
-.ep-slot .ep-wp--d8 .ep-wp__gate-line {
-  font-size: 1.85cqw;
-}
-
-.ep-slot .ep-wp__gate-total strong,
-.ep-slot .ep-wp--d4 .ep-wp__gate-total strong,
-.ep-slot .ep-wp--d8 .ep-wp__gate-total strong {
-  font-size: 3.35cqw;
-}
-
-.ep-slot .ep-wp__foot {
-  height: 8.9cqw;
-  min-height: 8.9cqw;
-  padding: 3.35cqw 2.6cqw 0.8cqw;
-}
-
-.ep-slot .ep-wp__foot-inner,
-.ep-slot .ep-wp--d8 .ep-wp__foot-inner {
-  font-size: 1.52cqw;
 }
 
 html.locale-gu .ep-wp,
