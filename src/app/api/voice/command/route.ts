@@ -30,9 +30,10 @@ import { gradeFromPercent } from "@/lib/results/exam-rules";
 import { computeResultStatus, computeStudentTotals } from "@/lib/results/calculations";
 import {
   SUBJECT_SYNONYMS,
-  parseVoiceCommand,
+  compileVoicePlan,
   type VoiceActionTarget,
   type VoiceEditableField,
+  type VoicePageActionKind,
 } from "@/lib/voice/assistant-parser";
 
 export type VoiceActionLink = {
@@ -389,6 +390,7 @@ const FIELD_LABELS: Record<VoiceEditableField, { en: string; gu: string }> = {
   progress: { en: "Progress", gu: "અભ્યાસ / પ્રગતિ" },
   conduct: { en: "Conduct", gu: "વર્તણૂક" },
   remarks: { en: "Remarks", gu: "નોંધ / રિમાર્ક્સ" },
+  outwardNo: { en: "Outward No.", gu: "જાવક નંબર" },
 };
 
 async function applyVoiceFieldUpdate(opts: {
@@ -488,6 +490,8 @@ async function applyVoiceFieldUpdate(opts: {
   } else if (field === "remarks") {
     nextExtra.remarks = enVal || nextExtra.remarks || value;
     nextPrint.remarksGu = guVal || value;
+  } else if (field === "outwardNo") {
+    nextExtra.outwardNo = value;
   }
 
   await prisma.studentLcDraft.upsert({
@@ -745,345 +749,332 @@ export async function POST(request: NextRequest) {
     }
 
     const supervisorClassIds = await getSupervisorClassIds(session);
-    const parsed: VoiceActionTarget = parseVoiceCommand(rawText, Boolean(body.activeStudentId));
+    const plan = compileVoicePlan(rawText, Boolean(body.activeStudentId));
 
-    if (parsed.type === "daily_summary") {
-      const now = new Date();
-      const istParts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Kolkata",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).formatToParts(now);
-      const y = Number(istParts.find((p) => p.type === "year")?.value || now.getFullYear());
-      const m = Number(istParts.find((p) => p.type === "month")?.value || now.getMonth() + 1);
-      const dKey = String(Number(istParts.find((p) => p.type === "day")?.value || now.getDate()));
+    let currentStudent: StudentRow = body.activeStudentId
+      ? await loadStudentById(body.activeStudentId, session.schoolId)
+      : null;
+    if (currentStudent && !canSupervisorSee(supervisorClassIds, currentStudent)) {
+      currentStudent = null;
+    }
 
-      const [enrolledCount, monthRows] = await Promise.all([
-        prisma.student.count({
-          where: {
-            schoolId: session.schoolId,
-            status: { notIn: ["archived", "left", "inactive"] },
-            ...(supervisorClassIds ? { classId: { in: supervisorClassIds } } : {}),
-          },
-        }),
-        prisma.studentAttendanceMonth.findMany({
-          where: {
-            schoolId: session.schoolId,
-            month: m,
-            year: y,
-            ...(supervisorClassIds ? { classId: { in: supervisorClassIds } } : {}),
-          },
-          select: { daysJson: true },
-          take: 5000,
-        }),
-      ]);
+    let candidatesList: VoiceStudentSummary[] = [];
+    let navigateTo: string | undefined;
+    let clientAction: "print" | "back" | "stop" | "help" | "locale_gu" | "locale_en" | undefined;
+    const pageActions: VoicePageActionKind[] = [];
+    let refreshEvent = false;
+    let overallOk = true;
+    let primaryIntent: VoiceActionTarget["type"] = plan.steps[0]?.type ?? "help";
+    const speechPartsGu: string[] = [];
+    const speechPartsEn: string[] = [];
 
-      let presentToday = 0;
-      let absentToday = 0;
-      for (const row of monthRows) {
-        try {
-          const days = JSON.parse(row.daysJson || "{}") as Record<string, string>;
-          const val = String(days[dKey] || "").toUpperCase();
-          if (val === "P" || val === "1" || val === "PRESENT") presentToday += 1;
-          else if (val === "A" || val === "0" || val === "ABSENT") absentToday += 1;
-        } catch {
-          /* ignore malformed daysJson */
-        }
+    for (const step of plan.steps) {
+      if (step.type === "stop") {
+        clientAction = "stop";
+        speechPartsGu.push("ઠીક છે, વોઇસ આસિસ્ટન્ટ થોભાવું છું. જરૂર હોય ત્યારે ફરી બોલો — હે સ્કૂલ.");
+        speechPartsEn.push("Paused voice assistant. Say 'Hey School' anytime.");
+        continue;
       }
 
-      const attendanceNoteGu =
-        presentToday + absentToday > 0
-          ? `આજે ${presentToday} વિદ્યાર્થી હાજર અને ${absentToday} ગેરહાજર નોંધાયેલા છે.`
-          : "આજની હાજરી હજી નોંધાઈ નથી.";
-      const attendanceNoteEn =
-        presentToday + absentToday > 0
-          ? `Today's attendance: ${presentToday} present, ${absentToday} absent.`
-          : "Today's attendance has not been marked yet.";
-
-      return NextResponse.json({
-        ok: true,
-        intent: "daily_summary",
-        speechGu: `શાળામાં કુલ ${enrolledCount} સક્રિય વિદ્યાર્થીઓ છે. ${attendanceNoteGu} તમે શું ખોલવા માંગો છો?`,
-        speechEn: `Total active students: ${enrolledCount}. ${attendanceNoteEn} What would you like to open?`,
-      });
-    }
-
-    if (parsed.type === "stop") {
-      return NextResponse.json({
-        ok: true,
-        intent: "stop",
-        clientAction: "stop",
-        speechGu: "ઠીક છે, વોઇસ આસિસ્ટન્ટ બંધ કરું છું. જરૂર હોય ત્યારે ફરી બોલો — હે સ્કૂલ.",
-        speechEn: "Okay, stopping voice assistant. Say 'Hey School' whenever you need me.",
-      });
-    }
-
-    if (parsed.type === "help") {
-      return NextResponse.json({
-        ok: true,
-        intent: "help",
-        clientAction: "help",
-        speechGu:
-          "તમે GR નંબર બોલી શકો છો, દા.ત. 'GR 6731', અથવા 'ગુજરાતીમાં 85 માર્ક્સ ઉમેરો', 'વતન વ્યારા લખો', 'LC ખોલો', અથવા 'રિઝલ્ટ ખોલો'.",
-        speechEn:
-          "Say a GR number like 'GR 6731', or say 'Add 85 marks in Gujarati', 'Set native place Vyara', 'Open LC', or 'Open Results'.",
-      });
-    }
-
-    if (parsed.type === "print") {
-      return NextResponse.json({
-        ok: true,
-        intent: "print",
-        clientAction: "print",
-        speechGu: "પ્રિન્ટ ડાયલોગ ખોલું છું.",
-        speechEn: "Opening print dialog.",
-      });
-    }
-
-    if (parsed.type === "back") {
-      return NextResponse.json({
-        ok: true,
-        intent: "back",
-        clientAction: "back",
-        speechGu: "પાછળના પેજ પર જાઉં છું.",
-        speechEn: "Going back.",
-      });
-    }
-
-    if (parsed.type === "locale") {
-      return NextResponse.json({
-        ok: true,
-        intent: "locale",
-        clientAction: parsed.locale === "gu" ? "locale_gu" : "locale_en",
-        speechGu: parsed.locale === "gu" ? "ભાષા ગુજરાતીમાં બદલી છે." : "Switched language to English.",
-        speechEn: parsed.locale === "gu" ? "Switched language to Gujarati." : "Switched language to English.",
-      });
-    }
-
-    if (parsed.type === "navigate") {
-      const perm = checkNavigationPermission(parsed.path, session.role);
-      if (!perm.allowed) {
-        return NextResponse.json({
-          ok: false,
-          intent: "navigate",
-          speechGu: perm.reasonGu,
-          speechEn: perm.reasonEn,
-        });
-      }
-      return NextResponse.json({
-        ok: true,
-        intent: "navigate",
-        navigateTo: parsed.path,
-        speechGu: `${parsed.labelGu} ખોલું છું.`,
-        speechEn: `Opening ${parsed.label}.`,
-      });
-    }
-
-    if (parsed.type === "lookup_student") {
-      const { student, candidates } = await resolveStudent(session, {
-        query: parsed.query,
-        isGr: parsed.isGr,
-        supervisorClassIds,
-      });
-
-      if (candidates.length > 1 && !parsed.isGr) {
-        const list = candidates.map(toStudentSummary);
-        return NextResponse.json({
-          ok: true,
-          intent: "lookup_student",
-          candidates: list,
-          speechGu: `${list.length} વિદ્યાર્થી મળ્યા છે. કૃપા કરીને સ્ક્રીન પરથી પસંદ કરો અથવા GR નંબર બોલો.`,
-          speechEn: `Found ${list.length} students. Please tap one or speak their GR number.`,
-        });
+      if (step.type === "help") {
+        clientAction = "help";
+        speechPartsGu.push(
+          "તમે બોલી શકો: 'GR 6731 નું LC ખોલો અને વતન વ્યારા લખો', 'ગુજરાતીમાં 85 માર્ક્સ ઉમેરો', 'આજની હાજરી કેટલી છે', અથવા 'પ્રિન્ટ કરો'.",
+        );
+        speechPartsEn.push(
+          "Try: 'Open LC for GR 6731 and set native place Vyara', 'Add 85 marks in Gujarati', 'Today attendance', or 'Print'.",
+        );
+        continue;
       }
 
-      if (!student) {
-        return NextResponse.json({
-          ok: false,
-          intent: "lookup_student",
-          speechGu: `"${parsed.query}" માટે કોઈ વિદ્યાર્થી મળ્યો નથી. કૃપા કરીને સાચો GR નંબર અથવા નામ બોલો.`,
-          speechEn: `No student found for "${parsed.query}". Please check the GR number or name.`,
-        });
+      if (step.type === "print") {
+        clientAction = "print";
+        speechPartsGu.push("પ્રિન્ટ ડાયલોગ ખોલું છું.");
+        speechPartsEn.push("Opening print dialog.");
+        continue;
       }
 
-      const summary = toStudentSummary(student);
-      const actions = buildStudentActions(student.id, session.role);
-      const exams = await loadExamsForStudent(session.schoolId, summary.standard);
-      return NextResponse.json({
-        ok: true,
-        intent: "lookup_student",
-        student: summary,
-        actions,
-        exams,
-        speechGu: `GR નંબર ${summary.grNumber || "-"}, ${summary.nameGu}, ધોરણ ${summary.standard || "-"}. તમે શું કરવા માંગો છો — લિવિંગ સર્ટિફિકેટ, બોનાફાઇડ, માર્ક્સ ઉમેરવા કે માહિતી સુધારવી?`,
-        speechEn: `Found ${summary.nameEn}, GR ${summary.grNumber || "-"}, Class ${summary.standard || "-"}. What would you like to do — Leaving Certificate, Bonafide, Marks Entry, or Edit Details?`,
-      });
-    }
-
-    if (parsed.type === "student_doc") {
-      const { student } = await resolveStudent(session, {
-        query: parsed.studentQuery,
-        isGr: parsed.studentQuery ? /^\d{1,8}$/.test(parsed.studentQuery) : false,
-        activeStudentId: body.activeStudentId,
-        supervisorClassIds,
-      });
-
-      if (!student) {
-        const genericPathMap: Record<typeof parsed.doc, string> = {
-          lc: "/certificates/lc",
-          bonafide: "/certificates/bonafide",
-          character: "/certificates/character",
-          gr: "/certificates/general-register",
-          profile: "/students",
-          edit: "/students",
-          analysis: "/results/student",
-          marks: "/results/entry",
+      if (step.type === "page_action") {
+        pageActions.push(step.action);
+        const labelMap: Record<VoicePageActionKind, { gu: string; en: string }> = {
+          load_data: { gu: "વિદ્યાર્થી ડેટા લોડ કરું છું.", en: "Loading student data." },
+          preview: { gu: "ટેમ્પલેટ પ્રિવ્યૂ બતાવું છું.", en: "Opening template preview." },
+          save: { gu: "ફેરફાર સેવ કરું છું.", en: "Saving changes." },
         };
-        const fallbackPath = genericPathMap[parsed.doc];
-        const perm = checkNavigationPermission(fallbackPath, session.role);
-        if (!perm.allowed) {
-          return NextResponse.json({
-            ok: false,
-            intent: "student_doc",
-            speechGu: perm.reasonGu,
-            speechEn: perm.reasonEn,
-          });
+        speechPartsGu.push(labelMap[step.action].gu);
+        speechPartsEn.push(labelMap[step.action].en);
+        continue;
+      }
+
+      if (step.type === "back") {
+        clientAction = "back";
+        speechPartsGu.push("પાછળના પેજ પર જાઉં છું.");
+        speechPartsEn.push("Going back.");
+        continue;
+      }
+
+      if (step.type === "locale") {
+        clientAction = step.locale === "gu" ? "locale_gu" : "locale_en";
+        speechPartsGu.push(step.locale === "gu" ? "ભાષા ગુજરાતીમાં બદલી છે." : "Switched language to English.");
+        speechPartsEn.push(step.locale === "gu" ? "Switched language to Gujarati." : "Switched language to English.");
+        continue;
+      }
+
+      if (step.type === "daily_summary") {
+        const now = new Date();
+        const istParts = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Kolkata",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).formatToParts(now);
+        const y = Number(istParts.find((p) => p.type === "year")?.value || now.getFullYear());
+        const m = Number(istParts.find((p) => p.type === "month")?.value || now.getMonth() + 1);
+        const dKey = String(Number(istParts.find((p) => p.type === "day")?.value || now.getDate()));
+
+        const [enrolledCount, monthRows] = await Promise.all([
+          prisma.student.count({
+            where: {
+              schoolId: session.schoolId,
+              status: { notIn: ["archived", "left", "inactive"] },
+              ...(supervisorClassIds ? { classId: { in: supervisorClassIds } } : {}),
+            },
+          }),
+          prisma.studentAttendanceMonth.findMany({
+            where: {
+              schoolId: session.schoolId,
+              month: m,
+              year: y,
+              ...(supervisorClassIds ? { classId: { in: supervisorClassIds } } : {}),
+            },
+            select: { daysJson: true },
+            take: 5000,
+          }),
+        ]);
+
+        let presentToday = 0;
+        let absentToday = 0;
+        for (const row of monthRows) {
+          try {
+            const days = JSON.parse(row.daysJson || "{}") as Record<string, string>;
+            const val = String(days[dKey] || "").toUpperCase();
+            if (val === "P" || val === "1" || val === "PRESENT") presentToday += 1;
+            else if (val === "A" || val === "0" || val === "ABSENT") absentToday += 1;
+          } catch {
+            /* ignore malformed daysJson */
+          }
         }
-        return NextResponse.json({
-          ok: true,
-          intent: "student_doc",
-          navigateTo: fallbackPath,
-          speechGu: "વિભાગ ખોલું છું. ચોક્કસ વિદ્યાર્થી માટે તેનો GR નંબર બોલો.",
-          speechEn: "Opening section. Speak a GR number to select a specific student.",
-        });
+
+        const attendanceNoteGu =
+          presentToday + absentToday > 0
+            ? `આજે ${presentToday} વિદ્યાર્થી હાજર અને ${absentToday} ગેરહાજર નોંધાયેલા છે.`
+            : "આજની હાજરી હજી નોંધાઈ નથી.";
+        const attendanceNoteEn =
+          presentToday + absentToday > 0
+            ? `Today's attendance: ${presentToday} present, ${absentToday} absent.`
+            : "Today's attendance has not been marked yet.";
+
+        speechPartsGu.push(`શાળામાં કુલ ${enrolledCount} સક્રિય વિદ્યાર્થીઓ છે. ${attendanceNoteGu}`);
+        speechPartsEn.push(`Total active students: ${enrolledCount}. ${attendanceNoteEn}`);
+        continue;
       }
 
-      const actions = buildStudentActions(student.id, session.role);
-      const chosen = actions.find((a) => a.id === parsed.doc);
-      if (!chosen) {
-        return NextResponse.json({
-          ok: false,
-          intent: "student_doc",
-          student: toStudentSummary(student),
-          actions,
-          speechGu: "આ વિભાગ તમારા રોલ માટે ઉપલબ્ધ નથી.",
-          speechEn: "This document or section is not enabled for your role.",
-        });
+      if (step.type === "navigate") {
+        const perm = checkNavigationPermission(step.path, session.role);
+        if (!perm.allowed) {
+          overallOk = false;
+          speechPartsGu.push(perm.reasonGu);
+          speechPartsEn.push(perm.reasonEn);
+        } else {
+          navigateTo = step.path;
+          speechPartsGu.push(`${step.labelGu} ખોલું છું.`);
+          speechPartsEn.push(`Opening ${step.label}.`);
+        }
+        continue;
       }
 
-      const summary = toStudentSummary(student);
-      return NextResponse.json({
-        ok: true,
-        intent: "student_doc",
-        student: summary,
-        actions,
-        navigateTo: chosen.href,
-        speechGu: `${summary.nameGu} માટે ${chosen.labelGu} ખોલું છું.`,
-        speechEn: `Opening ${chosen.label} for ${summary.nameEn}.`,
-      });
+      if (step.type === "lookup_student") {
+        const { student, candidates } = await resolveStudent(session, {
+          query: step.query,
+          isGr: step.isGr,
+          supervisorClassIds,
+        });
+        if (candidates.length > 1 && !step.isGr) {
+          candidatesList = candidates.map(toStudentSummary);
+          speechPartsGu.push(`${candidatesList.length} વિદ્યાર્થી મળ્યા છે. સ્ક્રીન પરથી પસંદ કરો અથવા GR નંબર બોલો.`);
+          speechPartsEn.push(`Found ${candidatesList.length} students. Tap one or speak GR number.`);
+          break;
+        }
+        if (!student) {
+          overallOk = false;
+          speechPartsGu.push(`"${step.query}" માટે કોઈ વિદ્યાર્થી મળ્યો નથી.`);
+          speechPartsEn.push(`No student found for "${step.query}".`);
+          break;
+        }
+        currentStudent = student;
+        if (plan.steps.length === 1) {
+          const sum = toStudentSummary(student);
+          speechPartsGu.push(
+            `GR ${sum.grNumber || "-"}, ${sum.nameGu}, ધોરણ ${sum.standard || "-"}. હવે બોલો — લિવિંગ સર્ટિફિકેટ, બોનાફાઇડ, માર્ક્સ કે કોઈ સુધારો.`,
+          );
+          speechPartsEn.push(
+            `Found ${sum.nameEn}, GR ${sum.grNumber || "-"}, Class ${sum.standard || "-"}. What would you like to do?`,
+          );
+        }
+        continue;
+      }
+
+      if (step.type === "student_doc") {
+        const resolved = step.studentQuery
+          ? await resolveStudent(session, {
+              query: step.studentQuery,
+              isGr: /^\d{1,8}$/.test(step.studentQuery),
+              activeStudentId: currentStudent?.id,
+              supervisorClassIds,
+            })
+          : { student: currentStudent, candidates: [] };
+
+        if (resolved.student) currentStudent = resolved.student;
+
+        if (!currentStudent) {
+          const genericPathMap: Record<typeof step.doc, string> = {
+            lc: "/certificates/lc",
+            bonafide: "/certificates/bonafide",
+            character: "/certificates/character",
+            gr: "/certificates/general-register",
+            profile: "/students",
+            edit: "/students",
+            analysis: "/results/student",
+            marks: "/results/entry",
+          };
+          const fallbackPath = genericPathMap[step.doc];
+          const perm = checkNavigationPermission(fallbackPath, session.role);
+          if (!perm.allowed) {
+            overallOk = false;
+            speechPartsGu.push(perm.reasonGu);
+            speechPartsEn.push(perm.reasonEn);
+          } else {
+            navigateTo = fallbackPath;
+            speechPartsGu.push("વિભાગ ખોલું છું. ચોક્કસ વિદ્યાર્થી માટે GR નંબર બોલો.");
+            speechPartsEn.push("Opening section. Speak a GR number to pick a student.");
+          }
+          continue;
+        }
+
+        const studentActions = buildStudentActions(currentStudent.id, session.role);
+        const chosen = studentActions.find((a) => a.id === step.doc);
+        if (!chosen) {
+          overallOk = false;
+          speechPartsGu.push("આ વિભાગ તમારા રોલ માટે ઉપલબ્ધ નથી.");
+          speechPartsEn.push("This document is not enabled for your role.");
+        } else {
+          navigateTo = chosen.href;
+          const sum = toStudentSummary(currentStudent);
+          speechPartsGu.push(`${sum.nameGu} માટે ${chosen.labelGu} ખોલું છું.`);
+          speechPartsEn.push(`Opening ${chosen.label} for ${sum.nameEn}.`);
+        }
+        continue;
+      }
+
+      if (step.type === "marks_update") {
+        primaryIntent = "marks_update";
+        if (!MARKS_ROLES.has(session.role)) {
+          overallOk = false;
+          speechPartsGu.push("માર્ક્સ ઉમેરવા માટે એડમિન, શિક્ષક અથવા ક્લાર્ક લોગિન જરૂરી છે.");
+          speechPartsEn.push("Marks updates require Admin, Teacher, or Clerk access.");
+          continue;
+        }
+        if (step.studentQuery) {
+          const resolved = await resolveStudent(session, {
+            query: step.studentQuery,
+            isGr: /^\d{1,8}$/.test(step.studentQuery),
+            activeStudentId: currentStudent?.id,
+            supervisorClassIds,
+          });
+          if (resolved.student) currentStudent = resolved.student;
+        }
+        if (!currentStudent) {
+          overallOk = false;
+          speechPartsGu.push("પહેલા વિદ્યાર્થીનો GR નંબર બોલો, પછી માર્ક્સ બોલો.");
+          speechPartsEn.push("Please speak a student GR number before updating marks.");
+          continue;
+        }
+        const res = await applyVoiceMarksUpdate({
+          session,
+          student: currentStudent,
+          examId: body.examId,
+          subjectQuery: step.subjectQuery,
+          marks: step.marks,
+          isAbsent: step.isAbsent,
+        });
+        if (!res.ok) overallOk = false;
+        else refreshEvent = true;
+        speechPartsGu.push(res.speechGu);
+        speechPartsEn.push(res.speechEn);
+        continue;
+      }
+
+      if (step.type === "field_update") {
+        primaryIntent = "field_update";
+        if (!CERT_ROLES.has(session.role)) {
+          overallOk = false;
+          speechPartsGu.push("વિદ્યાર્થી કે LC ની માહિતી સુધારવા માટે એડમિન અથવા ક્લાર્ક લોગિન જરૂરી છે.");
+          speechPartsEn.push("Editing student or LC records requires Admin or Clerk access.");
+          continue;
+        }
+        if (step.studentQuery) {
+          const resolved = await resolveStudent(session, {
+            query: step.studentQuery,
+            isGr: /^\d{1,8}$/.test(step.studentQuery),
+            activeStudentId: currentStudent?.id,
+            supervisorClassIds,
+          });
+          if (resolved.student) currentStudent = resolved.student;
+        }
+        if (!currentStudent) {
+          overallOk = false;
+          speechPartsGu.push("કયા વિદ્યાર્થીની માહિતી બદલવી છે? પહેલા GR નંબર બોલો.");
+          speechPartsEn.push("Which student should I update? Please say the GR number first.");
+          continue;
+        }
+        const res = await applyVoiceFieldUpdate({
+          session,
+          student: currentStudent,
+          field: step.field,
+          rawValue: step.value,
+        });
+        if (!res.ok) overallOk = false;
+        else {
+          refreshEvent = true;
+          currentStudent = (await loadStudentById(currentStudent.id, session.schoolId)) ?? currentStudent;
+        }
+        speechPartsGu.push(res.speechGu);
+        speechPartsEn.push(res.speechEn);
+      }
     }
 
-    if (parsed.type === "marks_update") {
-      if (!MARKS_ROLES.has(session.role)) {
-        return NextResponse.json({
-          ok: false,
-          intent: "marks_update",
-          speechGu: "માર્ક્સ ઉમેરવા માટે એડમિન, શિક્ષક અથવા ક્લાર્ક લોગિન જરૂરી છે.",
-          speechEn: "Marks updates require Admin, Teacher, or Clerk access.",
-        });
-      }
-
-      const { student } = await resolveStudent(session, {
-        query: parsed.studentQuery,
-        isGr: parsed.studentQuery ? /^\d{1,8}$/.test(parsed.studentQuery) : false,
-        activeStudentId: body.activeStudentId,
-        supervisorClassIds,
-      });
-
-      if (!student) {
-        return NextResponse.json({
-          ok: false,
-          intent: "marks_update",
-          speechGu: "પહેલા વિદ્યાર્થીનો GR નંબર બોલો — દા.ત. 'GR 6731' પછી માર્ક્સ બોલો.",
-          speechEn: "Please specify or select a student GR number first before updating marks.",
-        });
-      }
-
-      const summary = toStudentSummary(student);
-      const actions = buildStudentActions(student.id, session.role);
-      const exams = await loadExamsForStudent(session.schoolId, summary.standard);
-      const res = await applyVoiceMarksUpdate({
-        session,
-        student,
-        examId: body.examId,
-        subjectQuery: parsed.subjectQuery,
-        marks: parsed.marks,
-        isAbsent: parsed.isAbsent,
-      });
-      return NextResponse.json({
-        ok: res.ok,
-        intent: "marks_update",
-        student: summary,
-        actions,
-        exams,
-        refreshEvent: res.ok,
-        speechGu: res.speechGu,
-        speechEn: res.speechEn,
-      });
-    }
-
-    if (parsed.type === "field_update") {
-      if (!CERT_ROLES.has(session.role)) {
-        return NextResponse.json({
-          ok: false,
-          intent: "field_update",
-          speechGu: "વિદ્યાર્થી કે LC ની માહિતી સુધારવા માટે એડમિન અથવા ક્લાર્ક લોગિન જરૂરી છે.",
-          speechEn: "Editing student or LC records requires Admin or Clerk access.",
-        });
-      }
-
-      const { student } = await resolveStudent(session, {
-        query: parsed.studentQuery,
-        isGr: parsed.studentQuery ? /^\d{1,8}$/.test(parsed.studentQuery) : false,
-        activeStudentId: body.activeStudentId,
-        supervisorClassIds,
-      });
-
-      if (!student) {
-        return NextResponse.json({
-          ok: false,
-          intent: "field_update",
-          speechGu: "કયા વિદ્યાર્થીની માહિતી બદલવી છે? પહેલા GR નંબર બોલો.",
-          speechEn: "Which student should I update? Please say the GR number first.",
-        });
-      }
-
-      const res = await applyVoiceFieldUpdate({
-        session,
-        student,
-        field: parsed.field,
-        rawValue: parsed.value,
-      });
-      const updated = await loadStudentById(student.id, session.schoolId);
-      const summary = toStudentSummary(updated ?? student);
-      const actions = buildStudentActions(student.id, session.role);
-      return NextResponse.json({
-        ok: res.ok,
-        intent: "field_update",
-        student: summary,
-        actions,
-        refreshEvent: res.ok,
-        speechGu: res.speechGu,
-        speechEn: res.speechEn,
-      });
-    }
+    const summaryStudent = currentStudent ? toStudentSummary(currentStudent) : undefined;
+    const actions = currentStudent ? buildStudentActions(currentStudent.id, session.role) : undefined;
+    const exams = summaryStudent
+      ? await loadExamsForStudent(session.schoolId, summaryStudent.standard)
+      : undefined;
 
     return NextResponse.json({
-      ok: false,
-      intent: "help",
-      speechGu: "માફ કરશો, હું સમજી શક્યો નહીં. ફરી બોલો અથવા 'મદદ' કહો.",
-      speechEn: "Sorry, I did not catch that. Please try again or say 'Help'.",
+      ok: overallOk,
+      intent: primaryIntent,
+      planSummaryGu: plan.summaryGu,
+      planSummaryEn: plan.summaryEn,
+      stepsCount: plan.steps.length,
+      navigateTo,
+      clientAction,
+      pageActions: pageActions.length ? pageActions : undefined,
+      student: summaryStudent,
+      candidates: candidatesList.length > 1 ? candidatesList : undefined,
+      actions,
+      exams,
+      refreshEvent,
+      speechGu: speechPartsGu.join(" ") || "આદેશ પૂર્ણ થયો.",
+      speechEn: speechPartsEn.join(" ") || "Done.",
     });
   } catch (err) {
     if (err instanceof AuthError) {

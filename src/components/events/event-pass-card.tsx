@@ -558,7 +558,7 @@ export function EventPassCard({
           </div>
         </div>
 
-        <aside className="ep-wp__gate-box">
+        <div className="ep-wp__gate-box">
           <div className="ep-wp__gate-pill">
             <span aria-hidden>✦</span>
             {labels.entryPass}
@@ -586,7 +586,7 @@ export function EventPassCard({
               {totalCount} {labels.personUnit}
             </strong>
           </div>
-        </aside>
+        </div>
       </div>
 
       <footer className="ep-wp__foot">

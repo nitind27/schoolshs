@@ -54,10 +54,14 @@ type VoiceExamSummary = {
 type VoiceCommandResponse = {
   ok?: boolean;
   intent?: string;
+  planSummaryGu?: string;
+  planSummaryEn?: string;
+  stepsCount?: number;
   speechGu?: string;
   speechEn?: string;
   navigateTo?: string;
   clientAction?: "print" | "back" | "stop" | "help" | "locale_gu" | "locale_en";
+  pageActions?: Array<"load_data" | "preview" | "save">;
   student?: VoiceStudentSummary;
   candidates?: VoiceStudentSummary[];
   actions?: VoiceActionLink[];
@@ -170,6 +174,33 @@ function playWakeChime() {
   }
 }
 
+function runDomPageAction(action: "load_data" | "preview" | "save" | "print"): boolean {
+  if (typeof document === "undefined") return false;
+  const matcherByAction: Record<typeof action, RegExp[]> = {
+    load_data: [/ડેટા\s*લોડ/i, /\bload\s*(?:data|student)?\b/i],
+    preview: [/ટેમ્પલેટ\s*જુઓ/i, /\bpreview\b/i],
+    save: [/સેવ\s*(?:અને|કરો)?/i, /\bsave(?:\s*&\s*print|\s*changes|\s*draft)?\b/i],
+    print: [/છાપો/i, /\bprint\b/i],
+  };
+  const buttons = Array.from(document.querySelectorAll("main button, [role='dialog'] button"));
+  for (const pat of matcherByAction[action]) {
+    const match = buttons.find((btn) => {
+      const el = btn as HTMLButtonElement;
+      if (el.disabled || el.closest("[data-testid='voice-assistant-panel']")) return false;
+      return pat.test(el.innerText || el.getAttribute("aria-label") || "");
+    }) as HTMLButtonElement | undefined;
+    if (match) {
+      match.click();
+      return true;
+    }
+  }
+  if (action === "print") {
+    window.print();
+    return true;
+  }
+  return false;
+}
+
 export function VoiceAssistant() {
   const pathname = usePathname() || "";
   const router = useRouter();
@@ -184,6 +215,7 @@ export function VoiceAssistant() {
   const [interimText, setInterimText] = useState("");
   const [manualInput, setManualInput] = useState("");
   const [lastHeard, setLastHeard] = useState("");
+  const [planSummary, setPlanSummary] = useState("");
   const [replyText, setReplyText] = useState("");
   const [errorText, setErrorText] = useState("");
   const [activeStudent, setActiveStudent] = useState<VoiceStudentSummary | null>(null);
@@ -204,8 +236,11 @@ export function VoiceAssistant() {
   const localeRef = useRef(locale);
   const speakingRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
+  const wakeDebounceTimerRef = useRef<number | null>(null);
   const recSessionIdRef = useRef(0);
   const noSpeechRetriesRef = useRef(0);
+  const permissionDeniedRef = useRef(false);
+  const fatalRecErrorRef = useRef(false);
 
   useEffect(() => {
     panelOpenRef.current = panelOpen;
@@ -235,7 +270,7 @@ export function VoiceAssistant() {
   useEffect(() => {
     if (hidden) return;
     let active = true;
-    const savedHandsFree = localStorage.getItem(HANDSFREE_KEY) === "1";
+    const savedHandsFree = localStorage.getItem(HANDSFREE_KEY) !== "0";
     const savedLang = localStorage.getItem(LANG_KEY) as VoiceLang | null;
     const savedStudent = sessionStorage.getItem(STUDENT_KEY);
     const savedActions = sessionStorage.getItem(ACTIONS_KEY);
@@ -316,6 +351,10 @@ export function VoiceAssistant() {
     if (restartTimerRef.current) {
       window.clearTimeout(restartTimerRef.current);
       restartTimerRef.current = null;
+    }
+    if (wakeDebounceTimerRef.current) {
+      window.clearTimeout(wakeDebounceTimerRef.current);
+      wakeDebounceTimerRef.current = null;
     }
     const rec = recognitionRef.current;
     recognitionRef.current = null;
@@ -411,6 +450,7 @@ export function VoiceAssistant() {
       stopRecognition();
       setErrorText("");
       setLastHeard(cleaned);
+      setPlanSummary("");
       setInterimText("");
       setMode("processing");
       setPanelOpen(true);
@@ -428,11 +468,17 @@ export function VoiceAssistant() {
         });
         const data = (await res.json().catch(() => ({}))) as VoiceCommandResponse;
         if (!res.ok) {
-          const msg = data.error || "Voice command request failed.";
+          const msg = data.error || `Voice command error (HTTP ${res.status}).`;
           setErrorText(msg);
           keepLoopRef.current = false;
           speakResponse(msg, msg, false);
           return;
+        }
+
+        const compiledPlan =
+          localeRef.current === "en" ? data.planSummaryEn : data.planSummaryGu;
+        if (compiledPlan) {
+          setPlanSummary(compiledPlan);
         }
 
         if (data.student) {
@@ -470,14 +516,25 @@ export function VoiceAssistant() {
         }
         if (data.clientAction === "locale_gu") setLocale("gu");
         if (data.clientAction === "locale_en") setLocale("en");
-        if (data.clientAction === "print") {
-          window.setTimeout(() => window.print(), 350);
-        }
         if (data.clientAction === "back") {
           router.back();
         }
         if (data.navigateTo) {
           router.push(data.navigateTo);
+        }
+
+        const domDelay = data.navigateTo ? 750 : 250;
+        if (data.pageActions?.length) {
+          window.setTimeout(() => {
+            for (const act of data.pageActions || []) {
+              runDomPageAction(act);
+            }
+          }, domDelay);
+        }
+        if (data.clientAction === "print") {
+          window.setTimeout(() => {
+            runDomPageAction("print");
+          }, data.navigateTo ? 850 : 350);
         }
 
         const shouldContinue = !data.navigateTo && data.clientAction !== "print";
@@ -557,17 +614,40 @@ export function VoiceAssistant() {
           if (listenKind === "wake") {
             const { woke, trailingCommand } = parseWakeWord(live);
             if (woke) {
-              playWakeChime();
-              setPanelOpen(true);
-              keepLoopRef.current = true;
-              if (trailingCommand && finalSeg.trim()) {
-                void executeVoiceText(trailingCommand);
-              } else if (!trailingCommand) {
-                speakResponse(
-                  "હા જી, બોલો — GR નંબર કે કોઈ કામ કહો.",
-                  "Yes, I am listening. Speak a GR number or command.",
-                  true,
-                );
+              if (wakeDebounceTimerRef.current) {
+                window.clearTimeout(wakeDebounceTimerRef.current);
+                wakeDebounceTimerRef.current = null;
+              }
+              if (finalSeg.trim()) {
+                playWakeChime();
+                setPanelOpen(true);
+                keepLoopRef.current = true;
+                if (trailingCommand) {
+                  void executeVoiceText(trailingCommand);
+                } else {
+                  speakResponse(
+                    "હા જી, બોલો — GR નંબર કે કોઈ કામ કહો.",
+                    "Yes, I am listening. Speak a GR number or command.",
+                    true,
+                  );
+                }
+              } else {
+                // Interim wake heard — wait briefly in case the user is finishing a multi-word command
+                wakeDebounceTimerRef.current = window.setTimeout(() => {
+                  if (recSessionIdRef.current !== sessionId) return;
+                  playWakeChime();
+                  setPanelOpen(true);
+                  keepLoopRef.current = true;
+                  if (trailingCommand) {
+                    void executeVoiceText(trailingCommand);
+                  } else {
+                    speakResponse(
+                      "હા જી, બોલો — GR નંબર કે કોઈ કામ કહો.",
+                      "Yes, I am listening. Speak a GR number or command.",
+                      true,
+                    );
+                  }
+                }, 650);
               }
             }
             return;
@@ -591,16 +671,16 @@ export function VoiceAssistant() {
           if (ev.error === "aborted") return;
 
           if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            permissionDeniedRef.current = true;
             setErrorText(
-              "માઇક પરમિશન બ્લોક છે — બ્રાઉઝર સેટિંગ્સમાંથી Mic Allow કરો અથવા નીચે લખો. (Microphone permission blocked)",
+              "માઇક પરમિશન જરૂરી છે — ઉપર બારમાં Mic બટન દબાવો અથવા બ્રાઉઝરમાંથી Mic Allow કરો.",
             );
-            setHandsFree(false);
-            localStorage.setItem(HANDSFREE_KEY, "0");
             keepLoopRef.current = false;
             setMode("idle");
             return;
           }
           if (ev.error === "audio-capture") {
+            fatalRecErrorRef.current = true;
             setErrorText(
               "માઇક્રોફોન ડિવાઇસ મળ્યો નથી — Mic કનેક્ટ કરો અથવા નીચે લખીને ચલાવો. (No microphone found)",
             );
@@ -609,6 +689,7 @@ export function VoiceAssistant() {
             return;
           }
           if (ev.error === "network") {
+            fatalRecErrorRef.current = true;
             setErrorText(
               "બ્રાઉઝર વોઇસ-ટુ-ટેક્સ્ટ નેટવર્ક એરર (Speech API offline/blocked). ઇન્ટરનેટ ચકાસો અથવા નીચે ટાઇપ કરો.",
             );
@@ -644,20 +725,23 @@ export function VoiceAssistant() {
         };
 
         rec.onend = () => {
-          if (recSessionIdRef.current !== sessionId || speakingRef.current) return;
-          if (listenKind === "wake" && handsFreeRef.current && !panelOpenRef.current) {
-            restartTimerRef.current = window.setTimeout(() => {
-              if (handsFreeRef.current && !speakingRef.current) {
-                startRecognitionRef.current("wake");
-              }
-            }, 450);
-          } else if (listenKind === "active" && keepLoopRef.current && panelOpenRef.current) {
+          if (recSessionIdRef.current !== sessionId) return;
+          recognitionRef.current = null;
+          if (speakingRef.current) return;
+          if (listenKind === "active" && keepLoopRef.current && panelOpenRef.current) {
             restartTimerRef.current = window.setTimeout(() => {
               if (keepLoopRef.current && panelOpenRef.current && !speakingRef.current) {
                 startRecognitionRef.current("active");
               }
+            }, 250);
+          } else if (handsFreeRef.current && !permissionDeniedRef.current && !fatalRecErrorRef.current) {
+            // Keep background wake-word listening alive whether the panel is open or closed
+            restartTimerRef.current = window.setTimeout(() => {
+              if (handsFreeRef.current && !speakingRef.current && !keepLoopRef.current) {
+                startRecognitionRef.current("wake");
+              }
             }, 350);
-          } else if (!handsFreeRef.current) {
+          } else {
             setMode("idle");
           }
         };
@@ -687,16 +771,34 @@ export function VoiceAssistant() {
     startRecognitionRef.current = startRecognition;
   }, [startRecognition]);
 
-  // Keep background wake-word loop alive when Hands-Free is ON
+  // Keep background wake-word loop alive & self-heal if browser stops recognition silently
   useEffect(() => {
     if (hidden || !roleAllowed) return;
-    if (handsFree && !panelOpen && !speakingRef.current) {
+    if (handsFree && !panelOpen && !speakingRef.current && !permissionDeniedRef.current && !fatalRecErrorRef.current) {
       queueMicrotask(() => startRecognitionRef.current("wake"));
     } else if (!handsFree && !panelOpen) {
       stopRecognition();
       queueMicrotask(() => setMode("idle"));
     }
+
+    const watchdog = window.setInterval(() => {
+      if (
+        !handsFreeRef.current ||
+        speakingRef.current ||
+        permissionDeniedRef.current ||
+        fatalRecErrorRef.current
+      ) {
+        return;
+      }
+      if (!recognitionRef.current && !restartTimerRef.current) {
+        const nextKind: "active" | "wake" =
+          keepLoopRef.current && panelOpenRef.current ? "active" : "wake";
+        startRecognitionRef.current(nextKind);
+      }
+    }, 2500);
+
     return () => {
+      window.clearInterval(watchdog);
       if (!panelOpenRef.current && !handsFreeRef.current) stopRecognition();
     };
   }, [handsFree, hidden, panelOpen, roleAllowed, stopRecognition]);
@@ -706,6 +808,8 @@ export function VoiceAssistant() {
     if (hidden || !roleAllowed) return;
     const onToggle = (ev: Event) => {
       const detail = (ev as CustomEvent<{ openOnly?: boolean; startListening?: boolean }>).detail;
+      permissionDeniedRef.current = false;
+      fatalRecErrorRef.current = false;
       if (detail?.openOnly) {
         setPanelOpen(true);
         return;
@@ -713,7 +817,11 @@ export function VoiceAssistant() {
       if (panelOpenRef.current && mode === "active") {
         keepLoopRef.current = false;
         stopRecognition();
-        setMode(handsFreeRef.current ? "wake" : "idle");
+        if (handsFreeRef.current) {
+          startRecognitionRef.current("wake");
+        } else {
+          setMode("idle");
+        }
         return;
       }
       playWakeChime();
@@ -734,12 +842,14 @@ export function VoiceAssistant() {
   }, [executeVoiceText, hidden, mode, roleAllowed, stopRecognition]);
 
   const toggleHandsFree = () => {
+    permissionDeniedRef.current = false;
+    fatalRecErrorRef.current = false;
     const next = !handsFree;
     setHandsFree(next);
     localStorage.setItem(HANDSFREE_KEY, next ? "1" : "0");
     if (next) {
       playWakeChime();
-      if (!panelOpen) startRecognition("wake");
+      if (!keepLoopRef.current) startRecognition("wake");
     } else if (!panelOpen || mode === "wake") {
       stopRecognition();
       setMode("idle");
@@ -932,6 +1042,16 @@ export function VoiceAssistant() {
               </div>
             )}
 
+            {planSummary && (
+              <div
+                data-testid="voice-command-plan"
+                className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-[11px] font-medium text-emerald-900"
+              >
+                <span className="font-bold">Auto Plan: </span>
+                <span>{planSummary}</span>
+              </div>
+            )}
+
             {replyText && (
               <div
                 data-testid="voice-assistant-reply"
@@ -1104,10 +1224,16 @@ export function VoiceAssistant() {
               type="button"
               data-testid="voice-mic-action"
               onClick={() => {
+                permissionDeniedRef.current = false;
+                fatalRecErrorRef.current = false;
                 if (mode === "active") {
                   keepLoopRef.current = false;
                   stopRecognition();
-                  setMode(handsFree ? "wake" : "idle");
+                  if (handsFree) {
+                    startRecognition("wake");
+                  } else {
+                    setMode("idle");
+                  }
                 } else {
                   playWakeChime();
                   keepLoopRef.current = true;

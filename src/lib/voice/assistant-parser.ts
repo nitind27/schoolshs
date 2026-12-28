@@ -58,8 +58,12 @@ export function normalizeVoiceText(raw: string): string {
     .trim();
 }
 
+/**
+ * Phonetic + multi-script wake word regex:
+ * Covers Chrome gu-IN / hi-IN / en-IN transcripts for "Hey School", "Hyy School", "Hi School", etc.
+ */
 const WAKE_WORD_RE =
-  /(?:^|[\s,.;:!?])(?:(?:hey|hyy|hy|hi|hello|he|ok|okay)\s+)?(?:school|स्कूल|સ્કૂલ|સ્કુલ)(?=$|[\s,.;:!?])|(?:^|[\s,.;:!?])(?:હે|હાય|હેલો|ઓકે)\s*(?:સ્કૂલ|સ્કુલ)(?=$|[\s,.;:!?])|(?:^|[\s,.;:!?])(?:हे|हाय|हेलो|ओके)\s*(?:स्कूल|स्कुल)(?=$|[\s,.;:!?])/i;
+  /(?:^|[\s,.;:!?])(?:(?:hey|hyy|hy|hi|hii|he|ok|okay|high|my|i|a|ai|oye|hello)\s+)?(?:school|skool|scool|skul)(?=$|[\s,.;:!?])|(?:^|[\s,.;:!?])(?:hey|hyy|hi|હે|હેય|હાય|હાઈ)\s*(?:cool|કુલ|કૂલ)(?=$|[\s,.;:!?])|(?:^|[\s,.;:!?])(?:(?:હે|હેય|હેઈ|હાય|હાઈ|હૈ|હેલો|ઓકે|માય|એ|હાઇ)\s*)?(?:સ્કૂલ|સ્કુલ|સકુલ|ઈસ્કૂલ|ઇસ્કૂલ)(?=$|[\s,.;:!?])|(?:^|[\s,.;:!?])(?:(?:हे|हेय|हाय|हाई|है|हेलो|ओके|माय|ए)\s*)?(?:स्कूल|स्कुल|इस्कूल)(?=$|[\s,.;:!?])|(?:^|[\s,.;:!?])(?:હેસ્કૂલ|હાયસ્કૂલ|હેયસ્કૂલ|હાઈસ્કૂલ|હેસ્કુલ|हेस्कूल|हायस्कूल)(?=$|[\s,.;:!?])/i;
 
 /** Detects "Hey School" / "હે સ્કૂલ" / "हे स्कूल" wake phrase and extracts any trailing command. */
 export function parseWakeWord(raw: string): { woke: boolean; trailingCommand: string } {
@@ -83,7 +87,10 @@ export type VoiceEditableField =
   | "reason"
   | "progress"
   | "conduct"
-  | "remarks";
+  | "remarks"
+  | "outwardNo";
+
+export type VoicePageActionKind = "load_data" | "preview" | "save";
 
 export type VoiceActionTarget =
   | { type: "stop" }
@@ -91,6 +98,7 @@ export type VoiceActionTarget =
   | { type: "print" }
   | { type: "back" }
   | { type: "locale"; locale: "gu" | "en" }
+  | { type: "page_action"; action: VoicePageActionKind }
   | { type: "daily_summary"; focus?: "attendance" | "students" | "general" }
   | { type: "navigate"; path: string; label: string; labelGu: string }
   | {
@@ -113,9 +121,12 @@ export type VoiceActionTarget =
     }
   | { type: "lookup_student"; query: string; isGr: boolean };
 
-/**
- * Extracts explicit GR reference ("GR 6731", "જીઆર 6731") OR leading/possessive student GR ("6731 no lc", "6731 ka result", "6731 gujarati 85").
- */
+export type CompiledVoicePlan = {
+  steps: VoiceActionTarget[];
+  summaryEn: string;
+  summaryGu: string;
+};
+
 function extractStudentReference(text: string): { grNumber: string | null; cleanedWithoutGr: string } {
   const explicitGr = text.match(
     /(?:g\.?\s*r\.?\s*(?:no\.?|number|નંબર|નં\.?)?|જીઆર\s*(?:નંબર|નં\.?)?|जीआर\s*(?:नंबर|नं\.?)?)\s*[:#-]?\s*(\d{1,8})/i,
@@ -131,9 +142,8 @@ function extractStudentReference(text: string): { grNumber: string | null; clean
     return { grNumber: explicitGr[1], cleanedWithoutGr: cleaned };
   }
 
-  // Leading GR number paired with possessive/locative connectors ("6731 no lc", "6731 ka result", "6731 ma gujarati 85")
   const connectorGr = text.match(
-    /(?:^|\s)(\d{1,7})\s+(?:no|nu|ni|na|ne|ma|ka|ki|ke|ko|me|mein|નો|નું|ની|ના|ને|માં|કા|કી|કે|કો|में|का|की|के|को)(?=$|\s)/i,
+    /(?:^|\s)(\d{1,7})\s+(?:no|nu|ni|na|ne|ma|ka|ki|ke|ko|me|mein|નો|નું|ની|ના|ને|માં|માટે|કા|કી|કે|કો|में|का|की|के|को|के\s*लिए)(?=$|\s)/i,
   );
   if (connectorGr && connectorGr.index != null) {
     const num = connectorGr[1];
@@ -143,7 +153,6 @@ function extractStudentReference(text: string): { grNumber: string | null; clean
     return { grNumber: num, cleanedWithoutGr: cleaned };
   }
 
-  // Unprefixed 3-7 digit GR at start of a multi-word command ("6731 gujarati 85", "6731 leaving certificate")
   const leadingMultiWordGr = text.match(/^(\d{3,7})\s+(?=\S)/);
   if (leadingMultiWordGr) {
     const num = leadingMultiWordGr[1];
@@ -531,16 +540,20 @@ const FIELD_PATTERNS: Array<{
     field: "remarks",
     patterns: [/(?:remarks?|nondh|નોંધ|વિશેષ\s*નોંધ|રિમાર્ક|टिप्पणी)/i],
   },
+  {
+    field: "outwardNo",
+    patterns: [/(?:outward\s*(?:no\.?|number)?|જાવક\s*(?:નંબર|નં\.?)?)/i],
+  },
 ];
 
 function stripCommandFiller(value: string): string {
   return value
     .replace(
-      /^(?:is|as|to|in|at|for|no|nu|ni|na|ne|ma|ka|ki|ke|ko|me|mein|છે|કે|નો|નું|ની|ના|ને|માં|का|की|के|को|में|है)\s+/gi,
+      /^(?:is|as|to|in|at|for|no|nu|ni|na|ne|ma|ka|ki|ke|ko|me|mein|છે|કે|નો|નું|ની|ના|ને|માં|માટે|કા|કી|કે|કો|में|का|की|के|को|है|=|:|-)+\s+/gi,
       "",
     )
     .replace(
-      /\s+(?:karo|kardo|kar\s*do|rakh\s*do|rakho|likho|dal\s*do|daal\s*do|set|update|save|lakho|kholo|banao|nikalo|dikhao|કરો|લખો|રાખો|સેવ|સુધારો|બદલો|करो|लिखो|रखो|बदलो|है)\s*$/gi,
+      /(?:^|\s+)(?:karo|kardo|kar\s*do|rakh\s*do|rakho|likho|dal\s*do|daal\s*do|set|update|save|lakho|kholo|banao|nikalo|dikhao|muko|aapo|કરો|લખો|રાખો|સેવ|સુધારો|બદલો|મૂકો|આપો|કરી\s*નાખો|करो|लिखो|रखो|बदलो|है)\s*$/gi,
       "",
     )
     .trim();
@@ -584,36 +597,101 @@ export const SUBJECT_SYNONYMS: Array<{ canonical: string[]; match: RegExp }> = [
   },
 ];
 
-function extractMarksCommand(
+function extractAllMarksCommands(
   text: string,
   studentQuery?: string,
-): VoiceActionTarget | null {
+): VoiceActionTarget[] {
   const isAbsent = /(?:absent|\bab\b|ગેરહાજર|ગેર\s*હાજર|अनुपस्थित|गैर\s*हाजिर)/i.test(text);
   const marksCue =
-    /(?:marks?|score|number|ank|માર્ક(?:સ)?|માર્કસ|અંક|ઉમેરો|લખો|રાખો|નાખો|સુધારો|બદલો|dal|dalo|rakh|rakho|set|add|update|mark|करो|मार्क(?:्स)?|अंक|नंबर|में|मा|મા)/i.test(
+    /(?:marks?|score|number|ank|માર્ક(?:સ)?|માર્કસ|અંક|ઉમેરો|લખો|રાખો|નાખો|સુધારો|બદલો|મૂકો|આપો|dal|dalo|rakh|rakho|set|add|update|mark|करो|मार्क(?:्स)?|अंक|नंबर|में|मा|મા)/i.test(
       text,
     );
 
+  // Find every subject occurrence ordered by position so multiple subjects can be paired cleanly
+  const hits: Array<{ canonical: string; index: number; end: number }> = [];
   for (const subj of SUBJECT_SYNONYMS) {
     const m = subj.match.exec(text);
-    if (!m) continue;
-    const remainder = (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length)).trim();
-    const numMatch = remainder.match(/(\d{1,3}(?:\.\d+)?)/);
-    if (isAbsent) {
-      return {
+    if (m) {
+      hits.push({ canonical: subj.canonical[0], index: m.index, end: m.index + m[0].length });
+    }
+  }
+  if (!hits.length) return [];
+  hits.sort((a, b) => a.index - b.index);
+
+  const out: VoiceActionTarget[] = [];
+  for (let i = 0; i < hits.length; i++) {
+    const cur = hits[i];
+    const prevEnd = i === 0 ? 0 : hits[i - 1].end;
+    const nextStart = i + 1 < hits.length ? hits[i + 1].index : text.length;
+    const windowAfter = text.slice(cur.end, nextStart).trim();
+    const windowBefore = text.slice(prevEnd, cur.index).trim();
+    const numAfter = windowAfter.match(/(\d{1,3}(?:\.\d+)?)/);
+    const numBefore = !numAfter ? windowBefore.match(/(\d{1,3}(?:\.\d+)?)(?:\s*(?:marks?|માર્ક(?:સ)?|અંક|number)?)?\s*$/i) : null;
+    const numMatch = numAfter || numBefore;
+
+    if (isAbsent && hits.length === 1) {
+      out.push({
         type: "marks_update",
-        subjectQuery: subj.canonical[0],
+        subjectQuery: cur.canonical,
         marks: null,
         isAbsent: true,
         studentQuery,
-      };
-    }
-    if (numMatch && (marksCue || text.split(/\s+/).length <= 5)) {
-      return {
+      });
+    } else if (numMatch && (marksCue || hits.length > 1 || text.split(/\s+/).length <= 5)) {
+      out.push({
         type: "marks_update",
-        subjectQuery: subj.canonical[0],
+        subjectQuery: cur.canonical,
         marks: Number(numMatch[1]),
         isAbsent: false,
+        studentQuery,
+      });
+    }
+  }
+  return out;
+}
+
+function formatFieldVal(field: VoiceEditableField, rawVal: string): string {
+  let val = stripCommandFiller(rawVal);
+  if (!val) return "";
+  if (field === "admissionDate" || field === "leavingDate") {
+    if (parseFlexibleDateParts(val)) val = formatDateDMYSlash(val);
+  } else if (field === "mobileNumber") {
+    const digits = val.replace(/\D/g, "");
+    if (digits.length >= 10) val = digits.slice(-10);
+  } else if (field === "birthPlace" || field === "nativePlace" || field === "motherName") {
+    if (/[A-Za-z]/.test(val) && !/[\u0A80-\u0AFF]/.test(val)) {
+      val = `${val}|||${lcGuText(val)}`;
+    }
+  }
+  return val;
+}
+
+function extractFieldUpdate(
+  cleanedText: string,
+  studentQuery?: string,
+): VoiceActionTarget | null {
+  // Strip leading doc prefix words like "LC માં" / "in LC" / "એલસીમાં" when user says "LC માં વતન વ્યારા લખો"
+  const withoutDocPrefix = cleanedText
+    .replace(
+      /^(?:in\s*)?(?:l\.?\s*c\.?|leaving\s*cert(?:ificate)?|એલ\.?\s*સી|લિવિંગ\s*સર્ટિફિકેટ)(?:\s*(?:માં|મા|me|mein|par|પર))?\s+/i,
+      "",
+    )
+    .trim();
+
+  for (const fp of FIELD_PATTERNS) {
+    for (const pat of fp.patterns) {
+      const m = pat.exec(withoutDocPrefix);
+      if (!m) continue;
+      // Prefer text AFTER the keyword; if empty, support reverse phrasing like "વ્યારા વતન કરો"
+      const after = withoutDocPrefix.slice(m.index + m[0].length).trim();
+      const before = withoutDocPrefix.slice(0, m.index).trim();
+      const rawCandidate = stripCommandFiller(after) || stripCommandFiller(before);
+      const formatted = formatFieldVal(fp.field, rawCandidate);
+      if (!formatted) continue;
+      return {
+        type: "field_update",
+        field: fp.field,
+        value: formatted,
         studentQuery,
       };
     }
@@ -621,22 +699,31 @@ function extractMarksCommand(
   return null;
 }
 
-/**
- * Parse natural spoken Gujarati / Hindi / Hinglish / Gujlish / English text into a structured portal command.
- */
-export function parseVoiceCommand(
-  rawText: string,
-  hasActiveStudent = false,
-): VoiceActionTarget {
-  const normalized = normalizeVoiceText(rawText);
-  if (!normalized) return { type: "help" };
+function splitMultiStepClauses(normalized: string): string[] {
+  // Split explicit clause conjunctions ("અને", "પછી", "ત્યારબાદ", "and", "then", "aur")
+  const primary = normalized
+    .split(
+      /\s+(?:અને|પછી|ત્યારબાદ|ત્યાર\s*પછી|और|फिर|उसके\s*बाद|and|then|aur|pachi|pachhi)\s+|(?:\s*;\s*|\s+&\s+)/i,
+    )
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return primary.length ? primary : [normalized];
+}
+
+function parseSingleClause(
+  clause: string,
+  hasActiveStudent: boolean,
+  inheritedGr?: string,
+): VoiceActionTarget[] {
+  const normalized = clause.trim();
+  if (!normalized) return [];
 
   if (
     /^(?:stop|close|exit|cancel|bye(?:\s*school)?|બંધ\s*કરો|બસ|રદ\s*કરો|बंद\s*करो|रुको)$/i.test(
       normalized,
     )
   ) {
-    return { type: "stop" };
+    return [{ type: "stop" }];
   }
 
   if (
@@ -644,7 +731,7 @@ export function parseVoiceCommand(
       normalized,
     )
   ) {
-    return { type: "help" };
+    return [{ type: "help" }];
   }
 
   if (
@@ -652,11 +739,31 @@ export function parseVoiceCommand(
       normalized,
     )
   ) {
-    return { type: "print" };
+    return [{ type: "print" }];
+  }
+
+  if (
+    /^(?:load(?:\s*(?:data|student))?|fetch\s*data|ડેટા\s*લોડ(?:\s*કરો)?|લોડ\s*કરો|डेटा\s*लोड\s*करो)$/i.test(
+      normalized,
+    )
+  ) {
+    return [{ type: "page_action", action: "load_data" }];
+  }
+
+  if (
+    /^(?:preview|show\s*template|ટેમ્પલેટ\s*જુઓ|પ્રિવ્યૂ|टेम्पलेट\s*देखो)$/i.test(normalized)
+  ) {
+    return [{ type: "page_action", action: "preview" }];
+  }
+
+  if (
+    /^(?:save(?:\s*(?:changes|draft|karo|it))?|સેવ\s*કરો|સાચવો|सेव\s*करो)$/i.test(normalized)
+  ) {
+    return [{ type: "page_action", action: "save" }];
   }
 
   if (/^(?:go\s*back|back|pichhe|પાછા\s*જાઓ|પાછા|पीछे\s*जाओ)$/i.test(normalized)) {
-    return { type: "back" };
+    return [{ type: "back" }];
   }
 
   if (
@@ -665,7 +772,7 @@ export function parseVoiceCommand(
       normalized,
     )
   ) {
-    return { type: "locale", locale: "gu" };
+    return [{ type: "locale", locale: "gu" }];
   }
 
   if (
@@ -674,10 +781,9 @@ export function parseVoiceCommand(
       normalized,
     )
   ) {
-    return { type: "locale", locale: "en" };
+    return [{ type: "locale", locale: "en" }];
   }
 
-  // Spoken daily live school summary ("aaj ki hajri kitni hai", "આજની હાજરી બતાવો", "today summary", "ketla students che")
   if (
     /(?:aaj\s*(?:ki|ni|no|ka)?\s*(?:hajri|hajari|attendance|summary|report)|today(?:'s)?\s*(?:attendance|summary|report)|આજની\s*(?:હાજરી|સમરી|વિગત)|આજના\s*(?:સમાચાર|રિપોર્ટ)|કેટલા\s*વિદ્યાર્થી|કુલ\s*વિદ્યાર્થી|કુલ\s*હાજરી|कितने\s*छात्र|आज\s*की\s*हाजिरी)/i.test(
       normalized,
@@ -688,66 +794,59 @@ export function parseVoiceCommand(
       : /student|વિદ્યાર્થી|छात्र/i.test(normalized)
         ? "students"
         : "general";
-    return { type: "daily_summary", focus };
+    return [{ type: "daily_summary", focus }];
   }
 
   const pureDigits = isPureDigitsCommand(normalized);
   if (pureDigits) {
-    return { type: "lookup_student", query: pureDigits, isGr: true };
+    return [{ type: "lookup_student", query: pureDigits, isGr: true }];
   }
 
   const { grNumber, cleanedWithoutGr } = extractStudentReference(normalized);
+  const effectiveGr = grNumber || inheritedGr;
 
-  // Field updates ("native place વ્યારા લખો", "6731 no vatan songadh", "mother name sunitaben")
-  for (const fp of FIELD_PATTERNS) {
-    for (const pat of fp.patterns) {
-      const m = pat.exec(cleanedWithoutGr);
-      if (!m) continue;
-      let val = stripCommandFiller(cleanedWithoutGr.slice(m.index + m[0].length));
-      if (!val) continue;
-      if (fp.field === "admissionDate" || fp.field === "leavingDate") {
-        if (parseFlexibleDateParts(val)) val = formatDateDMYSlash(val);
-      } else if (fp.field === "mobileNumber") {
-        const digits = val.replace(/\D/g, "");
-        if (digits.length >= 10) val = digits.slice(-10);
-      } else if (fp.field === "birthPlace" || fp.field === "nativePlace" || fp.field === "motherName") {
-        if (/[A-Za-z]/.test(val) && !/[\u0A80-\u0AFF]/.test(val)) {
-          val = `${val}|||${lcGuText(val)}`;
-        }
-      }
-      return {
-        type: "field_update",
-        field: fp.field,
-        value: val,
-        studentQuery: grNumber || undefined,
-      };
+  // Check if clause mentions BOTH a student doc (e.g. "LC ખોલો") AND a field update (e.g. "વતન વ્યારા લખો") without "અને"!
+  const fieldStep = extractFieldUpdate(cleanedWithoutGr, effectiveGr);
+  if (fieldStep) {
+    // Also detect if clause explicitly said "LC ખોલો ... અને/માં"
+    const docStep = DOC_PATTERNS.find((dp) =>
+      dp.patterns.some((p) => p.test(cleanedWithoutGr)),
+    );
+    if (docStep && /(?:kholo|open|banao|nikalo|ખોલો|બનાવો|નિકાળો|खोलो|बनाओ)/i.test(cleanedWithoutGr)) {
+      return [
+        fieldStep,
+        { type: "student_doc", doc: docStep.doc, studentQuery: effectiveGr },
+      ];
     }
+    return [fieldStep];
   }
 
-  // Subject + marks update ("ગુજરાતીમાં 85 માર્ક્સ", "6731 gujarati me 85 marks", "math 92")
-  const marksIntent = extractMarksCommand(cleanedWithoutGr, grNumber || undefined);
-  if (marksIntent) {
-    return marksIntent;
+  // Subject + marks update (can extract 1 or multiple subjects in the clause)
+  const marksSteps = extractAllMarksCommands(cleanedWithoutGr, effectiveGr);
+  if (marksSteps.length > 0) {
+    return marksSteps;
   }
 
-  // General navigation when no specific student/GR is targeted
-  if (!grNumber && !hasActiveStudent) {
+  // General navigation when no student/GR is targeted
+  if (!effectiveGr && !hasActiveStudent) {
     for (const nav of NAV_ROUTES) {
       if (nav.patterns.some((p) => p.test(normalized))) {
-        return { type: "navigate", path: nav.path, label: nav.label, labelGu: nav.labelGu };
+        return [{ type: "navigate", path: nav.path, label: nav.label, labelGu: nav.labelGu }];
       }
     }
   }
 
-  // Student document / action keyword
+  // Student document or action keyword
   for (const dp of DOC_PATTERNS) {
     if (dp.patterns.some((p) => p.test(cleanedWithoutGr))) {
       const fallbackNum = cleanedWithoutGr.match(/\b(\d{2,8})\b/)?.[1];
-      return {
-        type: "student_doc",
-        doc: dp.doc,
-        studentQuery: grNumber || fallbackNum || undefined,
-      };
+      return [
+        {
+          type: "student_doc",
+          doc: dp.doc,
+          studentQuery: effectiveGr || fallbackNum || undefined,
+        },
+      ];
     }
   }
 
@@ -755,35 +854,146 @@ export function parseVoiceCommand(
   if (!grNumber) {
     for (const nav of NAV_ROUTES) {
       if (nav.patterns.some((p) => p.test(normalized))) {
-        return { type: "navigate", path: nav.path, label: nav.label, labelGu: nav.labelGu };
+        return [{ type: "navigate", path: nav.path, label: nav.label, labelGu: nav.labelGu }];
       }
     }
   }
 
   if (grNumber) {
-    return { type: "lookup_student", query: grNumber, isGr: true };
+    return [{ type: "lookup_student", query: grNumber, isGr: true }];
   }
 
-  // Student lookup by name ("વિદ્યાર્થી અંકિતા", "ankita shinde ko dhundo")
   const strippedLookup = normalized
     .replace(
-      /(?:^|[\s,.;:!?])(?:find|search|open|show|select|student|dhundo|dikhao|batao|kholo|nikaalo|nikalo|ko|ka|ki|ke|વિદ્યાર્થી|શોધો|બતાવો|ખોલો|ગોતો|छात्र|खोजो|दिखाओ|खोलो)(?=$|[\s,.;:!?])/gi,
+      /(?:^|[\s,.;:!?])(?:find|search|open|show|select|student|dhundo|dikhao|batao|kholo|nikaalo|nikalo|ko|ka|ki|ke|mate|માટે|વિદ્યાર્થી|શોધો|બતાવો|ખોલો|ગોતો|छात्र|खोजो|दिखाओ|खोलो)(?=$|[\s,.;:!?])/gi,
       " ",
     )
     .replace(/\s+/g, " ")
     .trim();
 
   if (strippedLookup.length >= 2) {
-    return {
-      type: "lookup_student",
-      query: strippedLookup,
-      isGr: /^\d+$/.test(strippedLookup),
-    };
+    return [
+      {
+        type: "lookup_student",
+        query: strippedLookup,
+        isGr: /^\d+$/.test(strippedLookup),
+      },
+    ];
   }
 
   if (!hasActiveStudent) {
-    return { type: "lookup_student", query: normalized, isGr: /^\d+$/.test(normalized) };
+    return [{ type: "lookup_student", query: normalized, isGr: /^\d+$/.test(normalized) }];
   }
 
-  return { type: "help" };
+  return [{ type: "help" }];
+}
+
+function describeStepEn(step: VoiceActionTarget): string {
+  switch (step.type) {
+    case "lookup_student":
+      return `Find student (${step.query})`;
+    case "student_doc":
+      return `Open ${step.doc.toUpperCase()}${step.studentQuery ? ` (${step.studentQuery})` : ""}`;
+    case "field_update":
+      return `Update ${step.field} = ${step.value.split("|||")[0]}`;
+    case "marks_update":
+      return step.isAbsent
+        ? `Mark ${step.subjectQuery} Absent`
+        : `Set ${step.subjectQuery} = ${step.marks}`;
+    case "navigate":
+      return `Open ${step.label}`;
+    case "daily_summary":
+      return "Check today's school summary";
+    case "print":
+      return "Print page";
+    case "page_action":
+      return step.action === "load_data" ? "Load student data" : step.action === "preview" ? "Show template preview" : "Save changes";
+    case "locale":
+      return `Switch language to ${step.locale.toUpperCase()}`;
+    case "back":
+      return "Go back";
+    case "stop":
+      return "Stop voice assistant";
+    default:
+      return "Show help";
+  }
+}
+
+function describeStepGu(step: VoiceActionTarget): string {
+  switch (step.type) {
+    case "lookup_student":
+      return `વિદ્યાર્થી શોધો (${step.query})`;
+    case "student_doc":
+      return `${step.doc.toUpperCase()} ખોલો${step.studentQuery ? ` (${step.studentQuery})` : ""}`;
+    case "field_update":
+      return `${step.field} → ${step.value.split("|||")[0]}`;
+    case "marks_update":
+      return step.isAbsent
+        ? `${step.subjectQuery}: ગેરહાજર`
+        : `${step.subjectQuery}: ${step.marks} માર્ક્સ`;
+    case "navigate":
+      return `${step.labelGu} ખોલો`;
+    case "daily_summary":
+      return "આજની શાળા વિગત";
+    case "print":
+      return "પ્રિન્ટ કરો";
+    case "page_action":
+      return step.action === "load_data" ? "ડેટા લોડ કરો" : step.action === "preview" ? "ટેમ્પલેટ જુઓ" : "સેવ કરો";
+    case "locale":
+      return `ભાષા: ${step.locale === "gu" ? "ગુજરાતી" : "English"}`;
+    case "back":
+      return "પાછા જાઓ";
+    case "stop":
+      return "બંધ કરો";
+    default:
+      return "મદદ";
+  }
+}
+
+/**
+ * Compiles any natural multi-part Gujarati / Hindi / Hinglish / English voice input
+ * into an ordered sequence of portal actions.
+ */
+export function compileVoicePlan(
+  rawText: string,
+  hasActiveStudent = false,
+): CompiledVoicePlan {
+  const normalized = normalizeVoiceText(rawText);
+  if (!normalized) {
+    return { steps: [{ type: "help" }], summaryEn: "Show help", summaryGu: "મદદ" };
+  }
+
+  const clauses = splitMultiStepClauses(normalized);
+  const steps: VoiceActionTarget[] = [];
+  let runningGr: string | undefined;
+  let runningActive = hasActiveStudent;
+
+  for (const clause of clauses) {
+    const clauseRef = extractStudentReference(clause);
+    if (clauseRef.grNumber) runningGr = clauseRef.grNumber;
+    const parsed = parseSingleClause(clause, runningActive, runningGr);
+    for (const st of parsed) {
+      steps.push(st);
+      if (st.type === "lookup_student" || st.type === "student_doc") {
+        runningActive = true;
+      }
+    }
+  }
+
+  const finalSteps: VoiceActionTarget[] = steps.length ? steps : [{ type: "help" }];
+  return {
+    steps: finalSteps,
+    summaryEn: finalSteps.map(describeStepEn).join(" → "),
+    summaryGu: finalSteps.map(describeStepGu).join(" → "),
+  };
+}
+
+/**
+ * Single-intent helper (returns first compiled step).
+ */
+export function parseVoiceCommand(
+  rawText: string,
+  hasActiveStudent = false,
+): VoiceActionTarget {
+  return compileVoicePlan(rawText, hasActiveStudent).steps[0];
 }

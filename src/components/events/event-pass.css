@@ -958,55 +958,6 @@
   width: 0.22mm;
 }
 
-.ep-slot .ep-wp__gate-box {
-  width: 29mm;
-  border-width: 0.28mm;
-  border-radius: 2mm;
-  padding: 1.1mm;
-  gap: 0.7mm;
-}
-
-.ep-slot .ep-wp__gate-rule {
-  height: 0.22mm;
-  margin: 0.2mm 0.5mm;
-}
-
-.ep-slot .ep-wp__gate-pill {
-  font-size: 6.8pt;
-  padding: 0.8mm 0.7mm;
-}
-
-.ep-slot .ep-wp__gate-mid {
-  gap: 1mm;
-}
-
-.ep-slot .ep-wp__ico-users {
-  width: 4.4mm;
-  height: 4.4mm;
-}
-
-.ep-slot .ep-wp__gate-line {
-  font-size: 6.8pt;
-}
-
-.ep-slot .ep-wp__gate-line strong {
-  font-size: 8pt;
-}
-
-.ep-slot .ep-wp__gate-total {
-  border-width: 0.22mm;
-  border-radius: 1.3mm;
-  padding: 0.8mm 0.7mm;
-}
-
-.ep-slot .ep-wp__gate-total span {
-  font-size: 6.3pt;
-}
-
-.ep-slot .ep-wp__gate-total strong {
-  font-size: 9.2pt;
-}
-
 .ep-slot .ep-wp__foot {
   height: auto;
   min-height: 0;
@@ -1071,14 +1022,6 @@
   font-size: 11.2pt;
 }
 
-.ep-slot .ep-wp--d4 .ep-wp__gate-box {
-  width: 32mm;
-}
-
-.ep-slot .ep-wp--d4 .ep-wp__gate-total strong {
-  font-size: 11pt;
-}
-
 .ep-slot .ep-wp--d8 .ep-wp__hdr {
   padding: 1.2mm 1.7mm 2.4mm;
 }
@@ -1132,19 +1075,6 @@
 }
 
 .ep-slot .ep-wp--d8 .ep-wp__spec strong {
-  font-size: 7.4pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__gate-box {
-  width: 24mm;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__gate-pill,
-.ep-slot .ep-wp--d8 .ep-wp__gate-line {
-  font-size: 5.6pt;
-}
-
-.ep-slot .ep-wp--d8 .ep-wp__gate-total strong {
   font-size: 7.4pt;
 }
 
